@@ -64,12 +64,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("settings", help="show the settings file location and values")
+
+    serve = commands.add_parser(
+        "serve",
+        help="run the local API server (token is read from the DATAOPT_TOKEN env variable)",
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="loopback address to bind")
+    serve.add_argument("--port", type=int, default=0, help="port (0 = pick a free port)")
+    serve.add_argument(
+        "--exit-on-stdin-close",
+        action="store_true",
+        help="shut down when stdin closes (used when started by the desktop app)",
+    )
+    serve.add_argument("--log-level", default="warning")
+
+    openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
+    openapi.add_argument("-o", "--output", type=Path, help="write to a file instead of stdout")
     return parser
 
 
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     args = build_parser().parse_args(argv)
+    if args.command == "serve":
+        return _cmd_serve(args)
+    if args.command == "openapi":
+        return _cmd_openapi(args, out)
+
     try:
         settings = load_settings(args.settings)
     except SettingsError as exc:
@@ -79,6 +100,36 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     if args.command == "settings":
         return _cmd_settings(args, settings, out)
     return _cmd_scan(args, settings, out)
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from dataopt.server.serve import ServeError, run_server
+
+    try:
+        run_server(
+            host=args.host,
+            port=args.port,
+            settings_path=args.settings,
+            exit_on_stdin_close=args.exit_on_stdin_close,
+            log_level=args.log_level,
+        )
+    except ServeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
+def _cmd_openapi(args: argparse.Namespace, out: TextIO) -> int:
+    from dataopt.server.api import ServerConfig, create_app
+
+    # The schema does not depend on the token; a placeholder is enough.
+    schema = create_app(ServerConfig(token="x" * 32)).openapi()
+    text = json.dumps(schema, indent=2, sort_keys=True) + "\n"
+    if args.output:
+        args.output.write_text(text, encoding="utf-8")
+    else:
+        out.write(text)
+    return EXIT_OK
 
 
 def _cmd_settings(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:

@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Local API server and command-line interface for Data Optimizer for AI"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["dataopt-core"]
+dependencies = [
+    "dataopt-core",
+    "fastapi>=0.165.1",
+    "uvicorn>=0.55.0",
+]
 
 [project.scripts]
 dataopt = "dataopt.server.cli:main"

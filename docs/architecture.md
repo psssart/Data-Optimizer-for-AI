@@ -31,6 +31,21 @@ docs/                    architecture, ADRs, licenses
 
 All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engine_sdk`, …).
 
+## Sidecar protocol (desktop app ↔ `dataopt serve`)
+
+1. The app generates a random token (≥ 32 chars) and starts
+   `dataopt serve --port 0 --exit-on-stdin-close` with `DATAOPT_TOKEN` in the environment
+   (never on the command line).
+2. The server binds `127.0.0.1` (non-loopback hosts are refused) and prints one JSON line
+   on stdout: `{"event":"ready","host":"127.0.0.1","port":<n>,"pid":<n>,"api_version":"v1"}`.
+   Logs go to stderr.
+3. Requests to `/api/v1/*` need `Authorization: Bearer <token>`; only `/api/v1/health` is
+   public. `Host` must be loopback; CORS allows only the Tauri origins and the Vite dev server.
+4. Errors use `{"error": {"code": ..., "message": ...}}` (request validation errors: FastAPI's 422).
+5. When the app exits or crashes, the server's stdin closes and it shuts down.
+
+`dataopt openapi -o <file>` exports the schema used to generate the TypeScript client.
+
 ## Output layout
 
 ```

@@ -21,6 +21,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "pikepdf>=10.18.3",
+    "httpx2>=2.18.0",
 ]
 
 [tool.ruff]
