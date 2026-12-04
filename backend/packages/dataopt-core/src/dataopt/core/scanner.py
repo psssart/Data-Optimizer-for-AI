@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+from pydantic import BaseModel, ConfigDict, field_validator
+
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, SkippedPath, SkipReason
 
 OUTPUT_EXTENSION = ".md"
@@ -23,9 +25,21 @@ class ScanConfigError(ValueError):
     """The input/output directory combination is unsafe or invalid."""
 
 
-@dataclass(frozen=True)
-class ScanOptions:
+class ScanOptions(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     extensions: frozenset[str] = frozenset({".pdf"})
+
+    @field_validator("extensions")
+    @classmethod
+    def _normalize_extensions(cls, value: frozenset[str]) -> frozenset[str]:
+        normalized = frozenset(
+            ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in value
+        )
+        if not normalized or any(len(ext) < 2 for ext in normalized):
+            raise ValueError("extensions must be non-empty, e.g. '.pdf'")
+        return normalized
+
     """Lower-case source extensions to collect; matching is case-insensitive."""
     follow_symlinks: bool = False
     skip_hidden: bool = True

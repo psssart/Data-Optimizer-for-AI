@@ -3,19 +3,25 @@ name = "dataopt-workspace"
 version = "0.0.0"
 description = "uv workspace root for the Data Optimizer for AI backend"
 requires-python = ">=3.11"
-dependencies = ["dataopt-core"]
+dependencies = ["dataopt-core", "dataopt-server"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/dataopt-core"]
+members = ["packages/dataopt-core", "packages/dataopt-server"]
 
 [tool.uv.sources]
 dataopt-core = { workspace = true }
+dataopt-server = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pikepdf>=10.18.3",
+]
 
 [tool.ruff]
 line-length = 100
@@ -31,10 +37,14 @@ known-first-party = ["dataopt"]
 strict = true
 python_version = "3.11"
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/dataopt-core/src"
+mypy_path = "packages/dataopt-core/src:packages/dataopt-server/src"
 explicit_package_bases = true
-files = ["packages/dataopt-core/src", "packages/dataopt-core/tests"]
+files = ["packages/*/src", "packages/*/tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]
 addopts = "-ra --import-mode=importlib"
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true

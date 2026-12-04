@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from dataopt.core.testing import PageSpec, build_pdf
+from dataopt.server.cli import EXIT_OK, EXIT_PROBLEMS, EXIT_USAGE, _page_ranges, main
+
+TEXT = ["Some lecture text that is long enough to count as a text layer."]
+
+
+@pytest.fixture
+def university(tmp_path: Path) -> Path:
+    root = tmp_path / "University"
+    documents: dict[str, list[PageSpec]] = {
+        "Lecture1.pdf": [TEXT],
+        "Math/Calculus.pdf": [TEXT, TEXT],
+        "Math/Algebra/Linear.pdf": [None, TEXT],
+    }
+    for rel, pages in documents.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(build_pdf(pages))
+    return root
+
+
+def run(*argv: str, settings: Path) -> tuple[int, str]:
+    out = io.StringIO()
+    code = main(["--settings", str(settings), *argv], out=out)
+    return code, out.getvalue()
+
+
+def test_scan_prints_tree(university: Path, tmp_path: Path) -> None:
+    code, output = run("scan", str(university), str(tmp_path / "out"), settings=tmp_path / "s.json")
+    assert code == EXIT_OK
+    assert "University/" in output
+    assert "├── Lecture1.pdf" in output
+    assert "└── Math/" in output
+    assert "Linear.pdf" in output
+    assert "3 files" in output
+    assert not (tmp_path / "out").exists()
+
+
+def test_scan_inspect_reports_text_layers(university: Path, tmp_path: Path) -> None:
+    code, output = run(
+        "scan", str(university), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert "2 pages, partial text, no text on pages 1" in output
+    assert "Pages: 5; text layer: 2 full, 1 partial, 0 none; 0 could not be opened" in output
+
+
+def test_scan_json_output(university: Path, tmp_path: Path) -> None:
+    code, output = run(
+        "scan",
+        str(university),
+        str(tmp_path / "out"),
+        "--inspect",
+        "--json",
+        settings=tmp_path / "s.json",
+    )
+    assert code == EXIT_OK
+    data = json.loads(output)
+    outputs = [e["output_relative_path"] for e in data["manifest"]["entries"]]
+    assert outputs == ["Lecture1.md", "Math/Algebra/Linear.md", "Math/Calculus.md"]
+    assert data["inspections"]["Math/Algebra/Linear.pdf"]["text_layer"] == "partial"
+
+
+def test_scan_reports_broken_pdf_with_exit_code(tmp_path: Path) -> None:
+    root = tmp_path / "in"
+    root.mkdir()
+    (root / "broken.pdf").write_bytes(b"not a pdf")
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_PROBLEMS
+    assert "⚠ invalid" in output
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="needs case-sensitive FS")
+def test_scan_reports_collisions_with_exit_code(tmp_path: Path) -> None:
+    root = tmp_path / "in"
+    root.mkdir()
+    for name in ("a.pdf", "A.PDF"):
+        (root / name).write_bytes(build_pdf([TEXT]))
+    code, output = run("scan", str(root), str(tmp_path / "out"), settings=tmp_path / "s.json")
+    assert code == EXIT_PROBLEMS
+    assert "collides" in output
+
+
+def test_unsafe_roots_are_a_usage_error(
+    university: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = run("scan", str(university), str(university), settings=tmp_path / "s.json")
+    assert code == EXIT_USAGE
+    assert "must differ" in capsys.readouterr().err
+
+
+def test_broken_settings_are_a_usage_error(
+    university: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / "s.json"
+    settings.write_text("{oops")
+    code, _ = run("scan", str(university), str(tmp_path / "out"), settings=settings)
+    assert code == EXIT_USAGE
+    assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_settings_command(tmp_path: Path) -> None:
+    code, output = run("settings", settings=tmp_path / "s.json")
+    assert code == EXIT_OK
+    assert '"schema_version": 1' in output
+
+
+@pytest.mark.parametrize(
+    "pages, expected",
+    [([], ""), ([4], "4"), ([1, 2, 3, 7, 9, 10], "1-3, 7, 9-10")],
+)
+def test_page_ranges(pages: list[int], expected: str) -> None:
+    assert _page_ranges(pages) == expected

@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Core domain models and processing pipeline for Data Optimizer for AI"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.7"]
+dependencies = [
+    "platformdirs>=4.14.9",
+    "pydantic>=2.7",
+    "pypdfium2>=5.15.2",
+]
 
 [build-system]
 requires = ["hatchling"]
