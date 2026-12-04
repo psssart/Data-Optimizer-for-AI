@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+
+import { baseName, humanSize, plural, suggestOutputDir } from "./format";
+
+describe("format helpers", () => {
+  it("formats sizes", () => {
+    expect(humanSize(512)).toBe("512 B");
+    expect(humanSize(1536)).toBe("1.5 KB");
+    expect(humanSize(5 * 1024 ** 3)).toBe("5.0 GB");
+  });
+
+  it("pluralizes", () => {
+    expect(plural(1, "file")).toBe("1 file");
+    expect(plural(0, "file")).toBe("0 files");
+  });
+
+  it("suggests a sibling output folder", () => {
+    expect(suggestOutputDir("/home/me/University/")).toBe("/home/me/University_MD");
+    expect(suggestOutputDir("C:\\Docs\\University")).toBe("C:\\Docs\\University_MD");
+    expect(suggestOutputDir("  ")).toBe("");
+  });
+
+  it("takes base names of POSIX and Windows paths", () => {
+    expect(baseName("/a/b/University/")).toBe("University");
+    expect(baseName("C:\\Docs\\Uni")).toBe("Uni");
+  });
+});

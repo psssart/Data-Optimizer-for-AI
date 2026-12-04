@@ -1,6 +1,6 @@
 # Architecture
 
-Status: approved plan (Phase 1 in progress). Requirements live in `CLAUDE.md`.
+Status: approved plan; Phase 1 done except the SQLite job store (added with the pipeline in Phase 2). Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -45,6 +45,28 @@ All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engi
 5. When the app exits or crashes, the server's stdin closes and it shuts down.
 
 `dataopt openapi -o <file>` exports the schema used to generate the TypeScript client.
+
+## Desktop app (`apps/desktop`)
+
+- The Rust side (`src-tauri/src/backend.rs`) implements the handshake above. It starts the server
+  on a background thread at launch and reports `starting | ready | failed` to the UI through the
+  `backend_status` command and `backend-status` events. `restart_backend` restarts the server.
+- Which server is started:
+  1. `DATAOPT_SERVER_CMD` (path to a `dataopt` executable), if set.
+  2. Otherwise, in debug builds, `uv run --frozen --project backend dataopt serve …`.
+  3. Release builds will bundle a frozen server (Phase 6). Until then they need the variable.
+- The UI calls the API directly over HTTP with a typed client
+  (`openapi-typescript` + `openapi-fetch`). The CSP allows `connect-src http://127.0.0.1:*`.
+- `npm run gen:api` regenerates `src/api/openapi.json` and `src/api/schema.d.ts` from the backend.
+  Both are committed, so API changes show up in review.
+
+Development (from `apps/desktop`):
+
+| Command | Purpose |
+|---|---|
+| `npm run tauri dev` | Run the app with hot reload; the backend starts automatically. |
+| `npm run check` | Type check, Prettier, and unit tests (vitest). |
+| `cargo test` / `cargo clippy` (in `src-tauri`) | Sidecar launcher tests. |
 
 ## Output layout
 
