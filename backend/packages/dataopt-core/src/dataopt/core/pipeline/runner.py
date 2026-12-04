@@ -1,0 +1,338 @@
+"""Run a conversion job: the stages in order, for every selected file."""
+
+from __future__ import annotations
+
+import secrets
+import shutil
+import threading
+import time
+import traceback
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+from dataopt.core.engines.client import WorkerClient
+from dataopt.core.engines.manager import EngineManager
+from dataopt.core.fsutil import atomic_write_text
+from dataopt.core.manifest import Manifest, ManifestEntry
+from dataopt.core.pipeline.models import (
+    FileError,
+    FileFinished,
+    FileProgress,
+    FileResult,
+    FileStarted,
+    FileStatus,
+    JobEvent,
+    JobFinished,
+    JobOptions,
+    JobReport,
+    JobStarted,
+    JobSummary,
+    PipelineWarning,
+    RunRecord,
+    Stage,
+)
+from dataopt.core.pipeline.stages import (
+    EnginePlan,
+    UnsafeOutputPathError,
+    check_assets,
+    convert_with_fallback,
+    export_markdown,
+    inspect_entry,
+    inspection_error,
+    new_staging_dir,
+    plan_engines,
+    precheck_entry,
+    raw_dir_relative,
+    reports_dir,
+    result_for,
+    save_raw,
+)
+from dataopt.engine_sdk.models import ConvertedDocument, ConvertRequest, EngineInfo
+
+EventHandler = Callable[[JobEvent], None]
+
+
+def dataopt_version() -> str:
+    try:
+        return version("dataopt-core")
+    except PackageNotFoundError:
+        return "0.0.0"
+
+
+def new_job_id() -> str:
+    return f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+
+
+class WorkerPool:
+    """One worker per engine, reused across files and restarted after a crash."""
+
+    def __init__(self, manager: EngineManager) -> None:
+        self.manager = manager
+        self._workers: dict[str, WorkerClient] = {}
+        self._infos: dict[str, EngineInfo] = {}
+
+    def worker(self, engine_id: str) -> WorkerClient:
+        current = self._workers.get(engine_id)
+        if current is not None and current.alive:
+            return current
+        if current is not None:
+            current.close()
+        worker = self.manager.open_worker(engine_id)
+        self._workers[engine_id] = worker
+        return worker
+
+    def info(self, engine_id: str) -> EngineInfo:
+        if engine_id not in self._infos:
+            self._infos[engine_id] = self.worker(engine_id).info()
+        return self._infos[engine_id]
+
+    def close(self) -> None:
+        for worker in self._workers.values():
+            worker.close()
+        self._workers.clear()
+
+
+@dataclass
+class _Job:
+    job_id: str
+    manifest: Manifest
+    options: JobOptions
+    plan: EnginePlan
+    pool: WorkerPool
+    cancel: threading.Event
+    emit: EventHandler
+    total: int
+
+
+def run_job(
+    manifest: Manifest,
+    options: JobOptions,
+    manager: EngineManager,
+    *,
+    entries: Sequence[ManifestEntry] | None = None,
+    cancel: threading.Event | None = None,
+    on_event: EventHandler | None = None,
+) -> JobReport:
+    """Convert the selected entries (all by default) and write a job report.
+
+    Raises ``EngineSelectionError`` before touching any file if the requested engine
+    cannot be used. Failures of single files are recorded in the report; they never
+    stop the job. Source files are only read.
+    """
+    selected = list(manifest.entries if entries is None else entries)
+    cancel = cancel or threading.Event()
+    emit = on_event or (lambda _event: None)
+    started_at = datetime.now(UTC)
+    pool = WorkerPool(manager)
+    results: list[FileResult] = []
+    try:
+        plan = plan_engines(options, pool.info)
+        job = _Job(
+            job_id=new_job_id(),
+            manifest=manifest,
+            options=options,
+            plan=plan,
+            pool=pool,
+            cancel=cancel,
+            emit=emit,
+            total=len(selected),
+        )
+        emit(JobStarted(job_id=job.job_id, total_files=job.total))
+        for index, entry in enumerate(selected):
+            if cancel.is_set():
+                result = result_for(entry, FileStatus.CANCELLED, time.monotonic())
+            else:
+                emit(FileStarted(index=index, total=job.total, relative_path=entry.relative_path))
+                result = _process_safely(job, index, entry)
+            results.append(result)
+            emit(FileFinished(index=index, result=result))
+    finally:
+        pool.close()
+        shutil.rmtree(manifest.output_root / ".dataopt" / "tmp", ignore_errors=True)
+
+    summary = JobSummary.of(results)
+    report = JobReport(
+        job_id=job.job_id,
+        started_at=started_at,
+        finished_at=datetime.now(UTC),
+        input_root=manifest.input_root,
+        output_root=manifest.output_root,
+        options=options.for_report(),
+        engines=plan.notes,
+        files=results,
+        cancelled=cancel.is_set(),
+        summary=summary,
+        dataopt_version=dataopt_version(),
+    )
+    report_path = write_report(report)
+    emit(
+        JobFinished(
+            job_id=job.job_id,
+            summary=summary,
+            cancelled=report.cancelled,
+            report_path=report_path,
+        )
+    )
+    return report
+
+
+def write_report(report: JobReport) -> Path | None:
+    """Store the report in the output tree. Returns ``None`` if nothing could be written."""
+    path = reports_dir(report.output_root) / f"{report.job_id}.json"
+    try:
+        atomic_write_text(path, report.model_dump_json(indent=2))
+    except OSError:
+        return None
+    return path
+
+
+def _process_safely(job: _Job, index: int, entry: ManifestEntry) -> FileResult:
+    """Run the stages for one file. An unexpected error fails the file, not the job."""
+    started = time.monotonic()
+    stage = [Stage.PREPARE]
+    try:
+        return _process(job, index, entry, started, stage)
+    except Exception as exc:
+        return result_for(
+            entry,
+            FileStatus.FAILED,
+            started,
+            error=FileError(
+                stage=stage[0],
+                code="internal",
+                message=f"{type(exc).__name__}: {exc}",
+                details=traceback.format_exc(),
+            ),
+        )
+
+
+def _process(
+    job: _Job, index: int, entry: ManifestEntry, started: float, stage: list[Stage]
+) -> FileResult:
+    manifest, options = job.manifest, job.options
+
+    precheck = precheck_entry(manifest, entry, options.existing_output)
+    if precheck is not None:
+        status, error, skip_reason = precheck
+        return result_for(entry, status, started, error=error, skip_reason=skip_reason)
+
+    stage[0] = Stage.INSPECT
+    inspection = inspect_entry(entry, options)
+    props = inspection.properties
+    failure = inspection_error(inspection)
+    if failure is not None:
+        return result_for(entry, FileStatus.FAILED, started, error=failure)
+    known = {"page_count": props.page_count, "text_layer": props.text_layer}
+
+    stage[0] = Stage.CONVERT
+    staging = new_staging_dir(manifest.output_root)
+    try:
+        request = ConvertRequest(
+            input_path=entry.source_path, workdir=staging, options=options.convert
+        )
+
+        def convert(engine_id: str, req: ConvertRequest) -> ConvertedDocument:
+            def on_progress(current: int, total: int | None, message: str | None) -> None:
+                job.emit(
+                    FileProgress(
+                        index=index,
+                        relative_path=entry.relative_path,
+                        engine_id=engine_id,
+                        current=current,
+                        total=total,
+                        message=message,
+                    )
+                )
+
+            return job.pool.worker(engine_id).convert(
+                req, on_progress=on_progress, cancel=job.cancel
+            )
+
+        outcome = convert_with_fallback(request, job.plan.chain, convert)
+        attempts = outcome.attempts
+        if outcome.cancelled:
+            return result_for(entry, FileStatus.CANCELLED, started, attempts=attempts, **known)
+        document, engine_id = outcome.document, outcome.engine_id
+        if document is None or engine_id is None:
+            return result_for(
+                entry,
+                FileStatus.FAILED,
+                started,
+                attempts=attempts,
+                error=outcome.last_error,
+                **known,
+            )
+
+        fallback_used = engine_id != job.plan.primary
+        warnings = check_assets(document, staging)
+        if fallback_used:
+            first = attempts[0].error
+            reason = f"{first.code}: {first.message}" if first else "unknown"
+            warnings.append(
+                PipelineWarning(
+                    code="fallback_used",
+                    message=f"Converted with fallback engine {engine_id!r} because "
+                    f"{job.plan.primary!r} failed ({reason}).",
+                )
+            )
+        raw_rel = raw_dir_relative(entry)
+        if document.assets:
+            warnings.append(
+                PipelineWarning(
+                    code="assets_not_exported",
+                    message=f"{len(document.assets)} extracted file(s) are kept in {raw_rel}; "
+                    "the exported Markdown does not link to them yet.",
+                )
+            )
+
+        engine_version = job.plan.infos[engine_id].version
+        record = RunRecord(
+            job_id=job.job_id,
+            converted_at=datetime.now(UTC),
+            dataopt_version=dataopt_version(),
+            source_relative_path=entry.relative_path,
+            source_sha256=props.sha256,
+            source_size_bytes=props.size_bytes,
+            source_modified_at=entry.modified_at,
+            page_count=props.page_count,
+            text_layer=props.text_layer,
+            pages_without_text=props.pages_without_text,
+            requested_engine=job.plan.primary,
+            engine_id=engine_id,
+            engine_version=engine_version,
+            fallback_used=fallback_used,
+            attempts=attempts,
+            options=options.for_report(),
+            effective_engine_options=document.effective_options,
+        )
+        converted = {
+            "attempts": attempts,
+            "engine_id": engine_id,
+            "engine_version": engine_version,
+            "fallback_used": fallback_used,
+            "engine_warnings": document.warnings,
+            "warnings": warnings,
+            **known,
+        }
+
+        stage[0] = Stage.SAVE_RAW
+        try:
+            save_raw(staging, manifest.output_root / raw_rel, document, inspection, record)
+        except OSError as exc:
+            error = FileError(stage=Stage.SAVE_RAW, code="write_failed", message=str(exc))
+            return result_for(entry, FileStatus.FAILED, started, error=error, **converted)
+
+        stage[0] = Stage.EXPORT
+        try:
+            export_markdown(manifest.output_root, manifest.output_path(entry), document.markdown)
+        except (OSError, UnsafeOutputPathError) as exc:
+            error = FileError(stage=Stage.EXPORT, code="write_failed", message=str(exc))
+            return result_for(
+                entry, FileStatus.FAILED, started, error=error, raw_dir=raw_rel, **converted
+            )
+        return result_for(entry, FileStatus.CONVERTED, started, raw_dir=raw_rel, **converted)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)

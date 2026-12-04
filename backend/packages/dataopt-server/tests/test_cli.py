@@ -122,3 +122,86 @@ def test_settings_command(tmp_path: Path) -> None:
 )
 def test_page_ranges(pages: list[int], expected: str) -> None:
     assert _page_ranges(pages) == expected
+
+
+# --- engines and convert ---------------------------------------------------------------
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "data"
+    monkeypatch.setenv("DATAOPT_DATA_DIR", str(path))
+    return path
+
+
+def test_engines_lists_fake(tmp_path: Path, data_dir: Path) -> None:
+    code, output = run("engines", settings=tmp_path / "s.json")
+    assert code == EXIT_OK
+    assert "fake 0.1.0: available  [testing]" in output
+
+    code, output = run("engines", "--json", settings=tmp_path / "s.json")
+    statuses = json.loads(output)
+    assert statuses[0]["id"] == "fake" and statuses[0]["state"] == "available"
+
+
+def test_convert(university: Path, tmp_path: Path, data_dir: Path) -> None:
+    out_dir = tmp_path / "University_MD"
+    settings = tmp_path / "s.json"
+    code, output = run(
+        "convert", str(university), str(out_dir), "--engine", "fake", settings=settings
+    )
+    assert code == EXIT_OK, output
+    assert "[1/3]" in output and "3 converted" in output and "Report: " in output
+    assert (out_dir / "Math/Algebra/Linear.md").is_file()
+
+    code, output = run(
+        "convert", str(university), str(out_dir), "--engine", "fake", "--json", settings=settings
+    )
+    assert code == EXIT_OK
+    assert json.loads(output)["summary"]["skipped"] == 3
+
+
+def test_convert_options_and_failures(university: Path, tmp_path: Path, data_dir: Path) -> None:
+    out_dir = str(tmp_path / "out")
+    settings = tmp_path / "s.json"
+    code, output = run(
+        "convert",
+        str(university),
+        out_dir,
+        "--engine",
+        "fake",
+        "--json",
+        "--file",
+        "Math/Calculus.pdf",
+        "--pages",
+        "2",
+        "--option",
+        "fail=true",
+        settings=settings,
+    )
+    assert code == EXIT_PROBLEMS
+    report = json.loads(output)
+    assert [f["relative_path"] for f in report["files"]] == ["Math/Calculus.pdf"]
+    assert report["files"][0]["error"]["code"] == "conversion_failed"
+    assert report["options"]["convert"]["pages"] == {"first": 2, "last": 2}
+    assert report["options"]["convert"]["engine_options"] == {"fail": True}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--engine", "no-such-engine"],
+        ["--engine", "fake", "--file", "Nope.pdf"],
+        ["--engine", "fake", "--option", "novalue"],
+        ["--engine", "fake", "--pages", "x-y"],
+        ["--engine", "fake", "--fallback", "fake", "--fallback", "fake"],
+    ],
+)
+def test_convert_usage_errors(
+    university: Path, tmp_path: Path, data_dir: Path, extra: list[str]
+) -> None:
+    code, _ = run(
+        "convert", str(university), str(tmp_path / "out"), *extra, settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_USAGE
+    assert not (tmp_path / "out").exists()

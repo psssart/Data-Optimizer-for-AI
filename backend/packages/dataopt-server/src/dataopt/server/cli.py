@@ -8,13 +8,32 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
-from collections.abc import Sequence
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from types import FrameType
 from typing import Any, TextIO
 
+from pydantic import ValidationError
+
+from dataopt.core.engines import EngineManager, EngineState, EngineStatus, UnknownEngineError
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
+from dataopt.core.pipeline import (
+    EngineSelectionError,
+    ExistingOutput,
+    FileFinished,
+    FileProgress,
+    FileStarted,
+    FileStatus,
+    JobEvent,
+    JobFinished,
+    JobOptions,
+    run_job,
+)
 from dataopt.core.scanner import ScanConfigError, scan_directory
 from dataopt.core.settings import (
     Settings,
@@ -23,6 +42,7 @@ from dataopt.core.settings import (
     default_settings_path,
     load_settings,
 )
+from dataopt.engine_sdk import ConversionProfile, ConvertOptions, OcrMode, PageRange
 
 EXIT_OK = 0
 EXIT_PROBLEMS = 1
@@ -65,6 +85,53 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("settings", help="show the settings file location and values")
 
+    engines = commands.add_parser("engines", help="list conversion engines and their status")
+    engines.add_argument("--json", action="store_true", help="machine-readable output")
+
+    convert = commands.add_parser(
+        "convert", help="convert the PDFs in a directory to Markdown, mirroring the tree"
+    )
+    convert.add_argument("input", type=Path, help="input directory (never modified)")
+    convert.add_argument("output", type=Path, help="output directory (created if missing)")
+    convert.add_argument("--engine", required=True, help="engine id (see `dataopt engines`)")
+    convert.add_argument(
+        "--fallback",
+        action="append",
+        default=[],
+        metavar="ENGINE",
+        help="engine to try when the main one fails on a file; repeatable, every use is reported",
+    )
+    convert.add_argument(
+        "--profile",
+        choices=[p.value for p in ConversionProfile],
+        default=ConversionProfile.BALANCED.value,
+    )
+    convert.add_argument("--ocr", choices=[m.value for m in OcrMode], default=OcrMode.AUTO.value)
+    convert.add_argument("--device", default="auto", help="auto, cpu, cuda or mps")
+    convert.add_argument("--pages", help="page range, e.g. 1-5, 3- or 7")
+    convert.add_argument(
+        "--option",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="engine-specific option; VALUE is parsed as JSON, else taken as text; repeatable",
+    )
+    convert.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="convert only this file (path relative to the input directory); repeatable",
+    )
+    convert.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace existing Markdown files (default: skip them)",
+    )
+    convert.add_argument("--json", action="store_true", help="print the job report as JSON")
+    convert.add_argument("--follow-symlinks", action="store_true")
+    convert.add_argument("--include-hidden", action="store_true")
+
     serve = commands.add_parser(
         "serve",
         help="run the local API server (token is read from the DATAOPT_TOKEN env variable)",
@@ -99,6 +166,10 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
 
     if args.command == "settings":
         return _cmd_settings(args, settings, out)
+    if args.command == "engines":
+        return _cmd_engines(args, out)
+    if args.command == "convert":
+        return _cmd_convert(args, settings, out)
     return _cmd_scan(args, settings, out)
 
 
@@ -139,7 +210,7 @@ def _cmd_settings(args: argparse.Namespace, settings: Settings, out: TextIO) -> 
     return EXIT_OK
 
 
-def _cmd_scan(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+def _scan(args: argparse.Namespace, settings: Settings) -> Manifest:
     options = settings.scan
     overrides: dict[str, Any] = {}
     if args.follow_symlinks:
@@ -148,9 +219,12 @@ def _cmd_scan(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
         overrides["skip_hidden"] = False
     if overrides:
         options = options.model_copy(update=overrides)
+    return scan_directory(args.input, args.output, options)
 
+
+def _cmd_scan(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
     try:
-        manifest = scan_directory(args.input, args.output, options)
+        manifest = _scan(args, settings)
     except ScanConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -292,6 +366,209 @@ def _page_ranges(pages: list[int]) -> str:
             ranges.append(str(start) if start == prev else f"{start}-{prev}")
         start = prev = page
     return ", ".join(ranges)
+
+
+# --- engines --------------------------------------------------------------------------
+
+_STATE_TEXT = {
+    EngineState.AVAILABLE: "available",
+    EngineState.UNAVAILABLE: "unavailable",
+    EngineState.NOT_INSTALLED: "not installed",
+    EngineState.BROKEN: "broken",
+}
+
+
+def _cmd_engines(args: argparse.Namespace, out: TextIO) -> int:
+    statuses = EngineManager(default_data_dir()).statuses()
+    if args.json:
+        json.dump([s.model_dump(mode="json") for s in statuses], out, indent=2)
+        out.write("\n")
+        return EXIT_OK
+    for status in statuses:
+        _print_engine(status, out)
+    return EXIT_OK
+
+
+def _print_engine(status: EngineStatus, out: TextIO) -> None:
+    testing = "  [testing]" if status.testing else ""
+    version = f" {status.info.version}" if status.info else ""
+    print(f"{status.id}{version}: {_STATE_TEXT[status.state]}{testing}", file=out)
+    print(f"  {status.name}", file=out)
+    if status.location:
+        print(f"  python: {status.location.python} ({status.location.source.value})", file=out)
+    if status.info:
+        info = status.info
+        print(f"  license: {info.license}; devices: {', '.join(info.devices) or '-'}", file=out)
+        for problem in info.problems:
+            print(f"  note: {problem}", file=out)
+    if status.error:
+        print(f"  error: {status.error}", file=out)
+
+
+# --- convert --------------------------------------------------------------------------
+
+
+class _UsageError(ValueError):
+    pass
+
+
+def _parse_pages(text: str) -> PageRange:
+    first, sep, last = text.partition("-")
+    try:
+        if not sep:
+            return PageRange(first=int(first), last=int(first))
+        return PageRange(first=int(first or 1), last=int(last) if last else None)
+    except ValueError as exc:
+        raise _UsageError(f"invalid page range {text!r}: use e.g. 1-5, 3- or 7") from exc
+
+
+def _parse_engine_options(items: list[str]) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    for item in items:
+        key, sep, raw = item.partition("=")
+        if not sep or not key:
+            raise _UsageError(f"invalid --option {item!r}: use KEY=VALUE")
+        try:
+            options[key] = json.loads(raw)
+        except json.JSONDecodeError:
+            options[key] = raw
+    return options
+
+
+def _job_options(args: argparse.Namespace, settings: Settings) -> JobOptions:
+    try:
+        return JobOptions(
+            engine=args.engine,
+            fallback_engines=args.fallback,
+            convert=ConvertOptions(
+                profile=ConversionProfile(args.profile),
+                ocr=OcrMode(args.ocr),
+                device=args.device,
+                pages=_parse_pages(args.pages) if args.pages else None,
+                engine_options=_parse_engine_options(args.option),
+            ),
+            existing_output=ExistingOutput.OVERWRITE if args.overwrite else ExistingOutput.SKIP,
+            min_chars_per_page=settings.inspection.min_chars_per_page,
+        )
+    except ValidationError as exc:
+        raise _UsageError(str(exc)) from exc
+
+
+def _select_entries(manifest: Manifest, files: list[str]) -> list[ManifestEntry]:
+    if not files:
+        return list(manifest.entries)
+    by_path = {e.relative_path: e for e in manifest.entries}
+    wanted = [f.replace("\\", "/").strip("/") for f in files]
+    missing = [f for f in wanted if f not in by_path]
+    if missing:
+        raise _UsageError(f"not among the scanned PDFs: {', '.join(missing)}")
+    return [by_path[f] for f in dict.fromkeys(wanted)]
+
+
+@contextmanager
+def _cancel_on_interrupt(cancel: threading.Event) -> Iterator[None]:
+    """First Ctrl-C cancels the job cleanly; a second one aborts."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def handle(signum: int, frame: FrameType | None) -> None:
+        if cancel.is_set():
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+            raise KeyboardInterrupt
+        cancel.set()
+        print("\nCancelling... (press Ctrl-C again to abort)", file=sys.stderr)
+
+    previous = signal.signal(signal.SIGINT, handle)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _cmd_convert(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+    try:
+        options = _job_options(args, settings)
+        manifest = _scan(args, settings)
+        entries = _select_entries(manifest, args.file)
+    except (_UsageError, ScanConfigError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if not entries:
+        print("No PDF files found.", file=sys.stderr if args.json else out)
+        return EXIT_OK
+
+    cancel = threading.Event()
+    printer = None if args.json else _ProgressPrinter(out)
+    try:
+        with _cancel_on_interrupt(cancel):
+            report = run_job(
+                manifest,
+                options,
+                EngineManager(default_data_dir()),
+                entries=entries,
+                cancel=cancel,
+                on_event=printer,
+            )
+    except (EngineSelectionError, UnknownEngineError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.json:
+        out.write(report.model_dump_json(indent=2) + "\n")
+    summary = report.summary
+    return EXIT_PROBLEMS if summary.failed or summary.cancelled else EXIT_OK
+
+
+class _ProgressPrinter:
+    def __init__(self, out: TextIO) -> None:
+        self.out = out
+        self.live = sys.stderr.isatty()
+
+    def __call__(self, event: JobEvent) -> None:
+        if isinstance(event, FileStarted):
+            print(f"[{event.index + 1}/{event.total}] {event.relative_path}", file=self.out)
+        elif isinstance(event, FileProgress) and self.live:
+            total = f"/{event.total}" if event.total else ""
+            print(
+                f"\r  {event.current}{total} {event.message or ''}\x1b[K",
+                end="",
+                file=sys.stderr,
+                flush=True,
+            )
+        elif isinstance(event, FileFinished):
+            if self.live:
+                print("\r\x1b[K", end="", file=sys.stderr, flush=True)
+            self._finished(event)
+        elif isinstance(event, JobFinished):
+            s = event.summary
+            print(
+                f"\nDone{' (cancelled)' if event.cancelled else ''}: {s.converted} converted, "
+                f"{s.skipped} skipped, {s.failed} failed, {s.cancelled} cancelled; "
+                f"{s.pages} pages; {s.fallbacks} with fallback engine",
+                file=self.out,
+            )
+            if event.report_path:
+                print(f"Report: {event.report_path}", file=self.out)
+
+    def _finished(self, event: FileFinished) -> None:
+        r = event.result
+        if r.status is FileStatus.CONVERTED:
+            pages = f"{r.page_count} page{'s' if r.page_count != 1 else ''}"
+            line = f"  converted -> {r.output_relative_path} ({r.engine_id} {r.engine_version}, "
+            line += f"{pages}, {r.duration_s:.1f} s)"
+        elif r.status is FileStatus.SKIPPED:
+            line = f"  skipped ({r.skip_reason})"
+        elif r.status is FileStatus.CANCELLED:
+            line = "  cancelled"
+        else:
+            assert r.error is not None
+            line = f"  FAILED at {r.error.stage.value}: [{r.error.code}] {r.error.message}"
+        print(line, file=self.out)
+        for warning in r.warnings:
+            print(f"  warning [{warning.code}]: {warning.message}", file=self.out)
+        if r.engine_warnings:
+            print(f"  {len(r.engine_warnings)} engine warning(s), see the report", file=self.out)
 
 
 if __name__ == "__main__":

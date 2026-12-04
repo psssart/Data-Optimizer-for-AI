@@ -1,0 +1,251 @@
+"""End-to-end pipeline runs with the fake engines in real worker processes."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from dataopt.core.engines import EngineManager, EngineSpec
+from dataopt.core.manifest import Manifest
+from dataopt.core.pipeline import (
+    EngineSelectionError,
+    ExistingOutput,
+    FileProgress,
+    FileStatus,
+    JobEvent,
+    JobFinished,
+    JobOptions,
+    JobReport,
+    JobStarted,
+    Stage,
+    run_job,
+)
+from dataopt.core.scanner import ScanOptions, scan_directory
+from dataopt.core.testing import PageSpec, build_pdf
+from dataopt.engine_sdk import ConvertOptions
+
+SPECS = {
+    spec.id: spec
+    for spec in [
+        EngineSpec("fake", "Fake", "dataopt.engines.fake", "dataopt-engine-fake", testing=True),
+        EngineSpec(
+            "fake-alt", "Fake alt", "dataopt.engines.fake.alt", "dataopt-engine-fake", testing=True
+        ),
+        EngineSpec("missing", "Missing", "dataopt.engines.does_not_exist", "nothing"),
+    ]
+}
+TEXT = "Some lecture text that is long enough to count as a text layer."
+DOCUMENTS: dict[str, list[PageSpec]] = {
+    "Lecture1.pdf": [["# Lecture 1", TEXT]],
+    "Math/Calculus.pdf": [[TEXT], ["Integrals"]],
+    "Math/Algebra/Linear.pdf": [None, ["Matrices", TEXT]],
+}
+
+
+@pytest.fixture
+def university(tmp_path: Path) -> Path:
+    root = tmp_path / "University"
+    for rel, pages in DOCUMENTS.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(build_pdf(pages))
+    return root
+
+
+@pytest.fixture
+def manager(tmp_path: Path) -> EngineManager:
+    return EngineManager(tmp_path / "data", specs=SPECS, cancel_grace=2.0)
+
+
+def _scan(university: Path) -> Manifest:
+    return scan_directory(university, university.parent / "University_MD", ScanOptions())
+
+
+def _options(engine: str = "fake", **engine_options: Any) -> JobOptions:
+    return JobOptions(engine=engine, convert=ConvertOptions(engine_options=engine_options))
+
+
+def _exported(output_root: Path) -> list[str]:
+    """Exported Markdown files, without the internal ``.dataopt`` data."""
+    return sorted(
+        p.relative_to(output_root).as_posix()
+        for p in output_root.rglob("*.md")
+        if ".dataopt" not in p.relative_to(output_root).parts
+    )
+
+
+def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
+    return {
+        str(p.relative_to(root)): (p.read_bytes(), p.stat().st_mtime_ns)
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManager) -> None:
+    before = _snapshot(university)
+    manifest = _scan(university)
+    events: list[JobEvent] = []
+    report = run_job(manifest, _options(), manager, on_event=events.append)
+    out = manifest.output_root
+
+    assert _snapshot(university) == before
+    assert report.summary.converted == 3 and report.summary.failed == 0
+    assert report.summary.pages == 5
+    assert (out / "Lecture1.md").read_text() == "# Lecture 1\n\n" + TEXT + "\n"
+    assert (out / "Math/Calculus.md").read_text() == f"{TEXT}\n\nIntegrals\n"
+    assert (out / "Math/Algebra/Linear.md").read_text() == f"Matrices\n\n{TEXT}\n"
+
+    linear = next(f for f in report.files if f.relative_path == "Math/Algebra/Linear.pdf")
+    assert linear.engine_id == "fake" and not linear.fallback_used
+    assert [(w.code, w.page) for w in linear.engine_warnings] == [("no_text_layer", 1)]
+    assert linear.raw_dir == ".dataopt/raw/Math/Algebra/Linear.pdf"
+
+    raw = out / linear.raw_dir
+    assert sorted(p.name for p in raw.iterdir()) == [
+        "baseline.json",
+        "document.json",
+        "raw.md",
+        "run.json",
+    ]
+    run = json.loads((raw / "run.json").read_text())
+    assert run["engine_id"] == "fake" and run["page_count"] == 2
+    assert run["source_relative_path"] == "Math/Algebra/Linear.pdf"
+    assert run["pages_without_text"] == [1]
+    document = json.loads((raw / "document.json").read_text())
+    assert "markdown" not in document and document["blocks"][0]["page"] == 2
+    baseline = json.loads((raw / "baseline.json").read_text())
+    assert [p["number"] for p in baseline["pages"]] == [1, 2]
+
+    assert not (out / ".dataopt" / "tmp").exists()
+    assert isinstance(events[0], JobStarted)
+    assert any(isinstance(e, FileProgress) for e in events)
+    finished = events[-1]
+    assert isinstance(finished, JobFinished) and finished.report_path is not None
+    stored = JobReport.model_validate_json(finished.report_path.read_text())
+    assert stored.summary == report.summary
+
+
+def test_skip_then_overwrite(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    run_job(manifest, _options(), manager)
+    target = manifest.output_root / "Lecture1.md"
+    target.write_text("edited by hand")
+
+    skipped = run_job(_scan(university), _options(), manager)
+    assert skipped.summary.skipped == 3
+    assert {f.skip_reason for f in skipped.files} == {"output_exists"}
+    assert target.read_text() == "edited by hand"
+
+    overwrite = _options().model_copy(update={"existing_output": ExistingOutput.OVERWRITE})
+    redone = run_job(_scan(university), overwrite, manager)
+    assert redone.summary.converted == 3
+    assert target.read_text().startswith("# Lecture 1")
+
+
+def test_one_bad_file_does_not_stop_the_job(university: Path, manager: EngineManager) -> None:
+    (university / "Broken.pdf").write_bytes(b"%PDF-1.4 this is not really a pdf")
+    report = run_job(_scan(university), _options(), manager)
+    broken = next(f for f in report.files if f.relative_path == "Broken.pdf")
+    assert broken.status is FileStatus.FAILED
+    assert broken.error is not None and broken.error.stage is Stage.INSPECT
+    assert report.summary.converted == 3
+    assert not (report.output_root / "Broken.md").exists()
+
+
+def test_engine_failure_is_reported(university: Path, manager: EngineManager) -> None:
+    report = run_job(_scan(university), _options(fail=True), manager)
+    assert report.summary.failed == 3
+    error = report.files[0].error
+    assert error is not None and error.stage is Stage.CONVERT
+    assert error.code == "conversion_failed" and error.engine_id == "fake"
+    assert _exported(report.output_root) == []
+
+
+def test_crashing_engine_is_restarted(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    first, *rest = manifest.entries
+    crashed = run_job(manifest, _options(crash=True), manager, entries=[first])
+    assert crashed.files[0].error is not None
+    assert crashed.files[0].error.code == "worker_crashed"
+    report = run_job(manifest, _options(), manager, entries=rest)
+    assert report.summary.converted == len(rest)
+
+
+def test_fallback_is_used_and_reported(university: Path, manager: EngineManager) -> None:
+    options = JobOptions(
+        engine="fake",
+        fallback_engines=["missing", "fake-alt"],
+        convert=ConvertOptions(engine_options={"fail_engines": ["fake"]}),
+    )
+    report = run_job(_scan(university), options, manager)
+    assert report.summary.converted == 3 and report.summary.fallbacks == 3
+    assert [(n.engine_id, n.used) for n in report.engines] == [
+        ("fake", True),
+        ("missing", False),
+        ("fake-alt", True),
+    ]
+    result = report.files[0]
+    assert result.engine_id == "fake-alt" and result.fallback_used
+    assert [a.engine_id for a in result.attempts] == ["fake", "fake-alt"]
+    assert result.attempts[0].error is not None and result.attempts[1].error is None
+    assert [w.code for w in result.warnings] == ["fallback_used"]
+    assert result.raw_dir is not None
+    run = json.loads((report.output_root / result.raw_dir / "run.json").read_text())
+    assert run["requested_engine"] == "fake" and run["engine_id"] == "fake-alt"
+
+
+def test_unusable_engine_stops_before_any_file(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    with pytest.raises(EngineSelectionError):
+        run_job(manifest, _options("missing"), manager)
+    assert not manifest.output_root.exists()
+
+
+def test_cancel(university: Path, manager: EngineManager) -> None:
+    cancel = threading.Event()
+
+    def on_event(event: JobEvent) -> None:
+        # Cancel during the second file (two pages, so the engine sees it mid-way).
+        if isinstance(event, FileProgress) and event.relative_path == "Math/Calculus.pdf":
+            cancel.set()
+
+    manifest = _scan(university)
+    order = ["Lecture1.pdf", "Math/Calculus.pdf", "Math/Algebra/Linear.pdf"]
+    entries = sorted(manifest.entries, key=lambda e: order.index(e.relative_path))
+    options = _options(delay_per_page=0.2)
+    report = run_job(manifest, options, manager, entries=entries, cancel=cancel, on_event=on_event)
+    assert report.cancelled
+    status = {f.relative_path: f.status for f in report.files}
+    assert status["Lecture1.pdf"] is FileStatus.CONVERTED
+    assert status["Math/Calculus.pdf"] is FileStatus.CANCELLED
+    assert status["Math/Algebra/Linear.pdf"] is FileStatus.CANCELLED
+    assert _exported(report.output_root) == ["Lecture1.md"]
+
+
+def test_assets_are_kept_in_raw_dir(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    report = run_job(manifest, _options(emit_asset=True), manager, entries=manifest.entries[:1])
+    result = report.files[0]
+    assert [w.code for w in result.warnings] == ["assets_not_exported"]
+    assert result.raw_dir is not None
+    assert (report.output_root / result.raw_dir / "assets" / "fake.png").is_file()
+
+
+def test_output_collision_fails_only_those_files(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "in"
+    root.mkdir()
+    (root / "a.pdf").write_bytes(build_pdf([["a"]]))
+    (root / "A.PDF").write_bytes(build_pdf([["A"]]))
+    (root / "b.pdf").write_bytes(build_pdf([["b"]]))
+    manifest = scan_directory(root, tmp_path / "out", ScanOptions())
+    report = run_job(manifest, _options(), manager)
+    by_status = {f.relative_path: f.status for f in report.files}
+    assert by_status["b.pdf"] is FileStatus.CONVERTED
+    assert by_status["a.pdf"] is FileStatus.FAILED and by_status["A.PDF"] is FileStatus.FAILED
+    collided = [f for f in report.files if f.status is FileStatus.FAILED]
+    assert all(f.error is not None and f.error.stage is Stage.PREPARE for f in collided)

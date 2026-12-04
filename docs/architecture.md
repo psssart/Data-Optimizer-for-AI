@@ -1,6 +1,6 @@
 # Architecture
 
-Status: approved plan; Phase 1 done except the SQLite job store (added with the pipeline in Phase 2). Requirements live in `CLAUDE.md`.
+Status: Phase 1 done except the SQLite job store. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager and the conversion pipeline (CLI only) are done; real adapters, engine installation and the job store come next. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -68,12 +68,85 @@ Development (from `apps/desktop`):
 | `npm run check` | Type check, Prettier, and unit tests (vitest). |
 | `cargo test` / `cargo clippy` (in `src-tauri`) | Sidecar launcher tests. |
 
+## Engine workers (`dataopt.engine_sdk`, `dataopt.core.engines`)
+
+An engine is a `ConversionEngine` subclass (`get_info()`, `convert(request, context)`) whose
+package runs `dataopt.engine_sdk.worker.main(engine)` as `python -m <module>`. The core starts it
+with `WorkerClient` and never imports engine code.
+
+- **Protocol** (`engine_sdk.protocol`, version 1): one JSON object per line.
+  - Requests on stdin: `get_info`, `convert`, `cancel`, `shutdown`.
+  - Messages on stdout: `hello` (first line, carries the protocol version; a mismatch is
+    refused), `info`, `progress`, `log`, `converted`, `error`.
+- **Stdout isolation:** the worker moves the protocol to a private copy of fd 1 and points
+  fd 1 at stderr, so `print()` and native libraries cannot corrupt the stream. Stderr is kept
+  (tail) for error details.
+- **Cancellation:** `cancel` sets the context flag (`context.raise_if_cancelled()`). If the
+  worker has not answered within `cancel_grace` (10 s) its whole process group is killed.
+  Request timeouts kill the same way. A crashed worker is restarted for the next file.
+- **Orphans:** when stdin closes (parent gone), the worker cancels the current request and
+  exits after 30 s at most.
+- **Work directory:** each conversion gets an empty `workdir`; engine assets must stay inside it
+  (`raw.md`, `document.json`, `baseline.json`, `run.json` are reserved names).
+
+Which Python runs an engine (`EngineManager`, first match wins):
+
+1. `DATAOPT_ENGINE_<ID>_PYTHON` (id upper-cased, `-` → `_`), e.g. `DATAOPT_ENGINE_DOCLING_PYTHON`.
+2. The managed venv `<data dir>/engines/<id>/venv` (created by the installer in a later step).
+3. The current interpreter, if the engine module is importable there (dev/test setups).
+
+The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
+Registered engines: `fake` (testing only; copies the PDF text layer).
+
+## Conversion pipeline (`dataopt.core.pipeline`)
+
+`run_job(manifest, options, manager)` runs per file:
+
+| # | Stage | Notes |
+|---|---|---|
+| 1–2 | scan, manifest | `dataopt.core.scanner` |
+| – | prepare | case-collision → failed; existing output → skipped (unless overwrite) |
+| 3 | inspect | page count, text layer, baseline text; unreadable/encrypted PDFs fail here |
+| 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
+| 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
+| 6 | save raw | written to staging, then renamed into place |
+| 7–9 | optimize, QA, report | later phases; the export is the raw Markdown for now |
+| 10 | export | atomic write; never outside the output tree or into `.dataopt/` |
+
+- One file's failure never stops the job; errors carry stage, code, engine and details.
+- **Fallback is always reported:** `fallback_used`, every `attempts[]` entry with its error,
+  and a `fallback_used` warning naming the reason.
+- **Cancel:** the running conversion is cancelled; files not started are `cancelled`. A file
+  whose engine already finished is still saved.
+- Progress is a stream of typed events (`job_started`, `file_started`, `file_progress`,
+  `file_finished`, `job_finished`) for the CLI now and the API/SSE later.
+
 ## Output layout
 
 ```
-<output>/                    mirrored tree of final .md files
-<output>/.dataopt/<rel>/     raw engine output, normalized blocks, change log, QA report
+<output>/                                mirrored tree of final .md files
+<output>/.dataopt/raw/<rel.pdf>/raw.md        engine Markdown, byte for byte
+                               document.json  blocks with page references, assets, warnings
+                               baseline.json  PDF text layer per page (for QA)
+                               run.json       provenance: source hash, engine + version, options, attempts
+                               assets/        extracted images etc.
+<output>/.dataopt/reports/<job_id>.json  job report (per-file results, summary)
+<output>/.dataopt/tmp/                   staging, removed after each file and job
 ```
+
+The raw directory keeps the `.pdf` suffix so `Calculus.pdf` never clashes with a folder `Calculus/`.
+Known gap: exported Markdown does not link extracted assets yet (`assets_not_exported` warning).
+
+## CLI
+
+| Command | Purpose |
+|---|---|
+| `dataopt scan IN OUT` | Show what would be converted. |
+| `dataopt engines [--json]` | List engines, where their Python comes from, availability, license. |
+| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--json` (print the report). |
+
+`convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
+2 usage error or unusable engine. The first Ctrl-C cancels cleanly, the second aborts.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
 

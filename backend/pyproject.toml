@@ -3,20 +3,23 @@ name = "dataopt-workspace"
 version = "0.0.0"
 description = "uv workspace root for the Data Optimizer for AI backend"
 requires-python = ">=3.11"
-dependencies = ["dataopt-core", "dataopt-server"]
+dependencies = ["dataopt-core", "dataopt-engine-sdk", "dataopt-server"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/dataopt-core", "packages/dataopt-server"]
+members = ["packages/dataopt-core", "packages/dataopt-engine-sdk", "packages/dataopt-server", "packages/engines/*"]
 
 [tool.uv.sources]
 dataopt-core = { workspace = true }
 dataopt-server = { workspace = true }
+dataopt-engine-sdk = { workspace = true }
+dataopt-engine-fake = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "dataopt-engine-fake",
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.11",
@@ -38,9 +41,9 @@ known-first-party = ["dataopt"]
 strict = true
 python_version = "3.11"
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/dataopt-core/src:packages/dataopt-server/src"
+mypy_path = "packages/dataopt-core/src:packages/dataopt-engine-sdk/src:packages/dataopt-server/src:packages/engines/dataopt-engine-fake/src"
 explicit_package_bases = true
-files = ["packages/*/src", "packages/*/tests"]
+files = ["packages/*/src", "packages/*/tests", "packages/engines/*/src", "packages/engines/*/tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]

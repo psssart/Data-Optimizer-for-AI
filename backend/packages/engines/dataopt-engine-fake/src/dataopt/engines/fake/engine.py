@@ -1,0 +1,195 @@
+"""The fake engine.
+
+Each non-empty text line becomes a block (``# `` lines become headings), so tests get
+real page references from real PDFs. ``engine_options`` switch on failure modes the
+application must handle: slow pages, errors, crashes, stray stdout output, ignored
+cancellation.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from importlib.metadata import PackageNotFoundError, version
+
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from dataopt.engine_sdk import (
+    Asset,
+    Block,
+    BlockType,
+    Capabilities,
+    ConversionContext,
+    ConversionEngine,
+    ConvertedDocument,
+    ConvertRequest,
+    EngineError,
+    EngineInfo,
+    EngineWarning,
+    ErrorCode,
+    LogLevel,
+)
+
+ENGINE_ID = "fake"
+ALT_ENGINE_ID = "fake-alt"
+
+
+class FakeOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    delay_per_page: float = Field(default=0.0, ge=0)
+    fail: bool = False
+    """Raise an ``EngineError`` after reading the document."""
+    fail_engines: list[str] = []
+    """Like ``fail``, but only in the engines with these ids (for fallback tests)."""
+    crash: bool = False
+    """Exit the process abruptly, like a segfault in a native library."""
+    stdout_noise: bool = False
+    """Write to stdout from Python and from the C level, like chatty libraries do."""
+    ignore_cancel: bool = False
+    """Keep working after cancellation (the application must kill the worker)."""
+    emit_asset: bool = False
+    """Write ``assets/fake.png`` and link it from the Markdown."""
+
+
+def _version() -> str:
+    try:
+        return version("dataopt-engine-fake")
+    except PackageNotFoundError:
+        return "0.0.0"
+
+
+class FakeEngine(ConversionEngine):
+    id = ENGINE_ID
+    name = "Fake (testing only)"
+
+    def get_info(self) -> EngineInfo:
+        return EngineInfo(
+            id=self.id,
+            name=self.name,
+            version=_version(),
+            license="MIT",
+            capabilities=Capabilities(page_refs=True),
+            devices=["cpu"],
+            problems=["Testing engine: copies the PDF text layer, no layout or OCR."],
+        )
+
+    def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
+        try:
+            options = FakeOptions.model_validate(request.options.engine_options)
+        except ValidationError as exc:
+            raise EngineError(ErrorCode.INVALID_OPTIONS, str(exc)) from exc
+
+        if options.crash:
+            os._exit(70)
+        if options.stdout_noise:
+            print("fake engine: noise from print()")
+            sys.stdout.flush()
+            os.write(1, b"fake engine: noise from the C level\n")
+
+        try:
+            pdf = pdfium.PdfDocument(str(request.input_path), password=request.options.password)
+        except pdfium.PdfiumError as exc:
+            code = (
+                ErrorCode.PASSWORD_REQUIRED
+                if exc.err_code == pdfium_c.FPDF_ERR_PASSWORD
+                else ErrorCode.UNSUPPORTED_DOCUMENT
+            )
+            raise EngineError(code, str(exc)) from exc
+
+        try:
+            page_count = len(pdf)
+            page_numbers = (
+                request.options.pages.pages(page_count)
+                if request.options.pages
+                else range(1, page_count + 1)
+            )
+            blocks: list[Block] = []
+            warnings: list[EngineWarning] = []
+            for done, number in enumerate(page_numbers, start=1):
+                if options.delay_per_page:
+                    time.sleep(options.delay_per_page)  # stands in for real work
+                if not options.ignore_cancel:
+                    context.raise_if_cancelled()
+                text = _page_text(pdf, number)
+                page_blocks = _blocks(text, number, start=len(blocks))
+                if not page_blocks:
+                    warnings.append(
+                        EngineWarning(
+                            code="no_text_layer",
+                            message="Page has no text layer and this engine does no OCR.",
+                            page=number,
+                        )
+                    )
+                blocks.extend(page_blocks)
+                context.report_progress(done, len(page_numbers), f"page {number}")
+        finally:
+            pdf.close()
+
+        if options.fail or self.id in options.fail_engines:
+            raise EngineError(ErrorCode.CONVERSION_FAILED, "Failure requested by the test.")
+
+        assets: list[Asset] = []
+        if options.emit_asset:
+            (request.workdir / "assets").mkdir(parents=True, exist_ok=True)
+            (request.workdir / "assets" / "fake.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            assets.append(Asset(path="assets/fake.png", kind="image", page=1))
+            blocks.append(
+                Block(
+                    id=f"b{len(blocks)}",
+                    type=BlockType.IMAGE,
+                    page=1,
+                    text="![](assets/fake.png)",
+                )
+            )
+
+        context.log(LogLevel.INFO, f"converted {len(page_numbers)} pages")
+        return ConvertedDocument(
+            engine_id=self.id,
+            engine_version=_version(),
+            page_count=page_count,
+            markdown="\n\n".join(block.text for block in blocks) + "\n",
+            blocks=blocks,
+            assets=assets,
+            warnings=warnings,
+            effective_options=options.model_dump(),
+        )
+
+
+class AltFakeEngine(FakeEngine):
+    """The fake engine under a second id, so tests can exercise fallback chains."""
+
+    id = ALT_ENGINE_ID
+    name = "Fake, second id (testing only)"
+
+
+def _page_text(pdf: pdfium.PdfDocument, number: int) -> str:
+    page = pdf[number - 1]
+    try:
+        textpage = page.get_textpage()
+        try:
+            text: str = textpage.get_text_range()
+        finally:
+            textpage.close()
+    finally:
+        page.close()
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _blocks(text: str, page: int, start: int) -> list[Block]:
+    blocks: list[Block] = []
+    for line in (raw.strip() for raw in text.split("\n")):
+        if not line:
+            continue
+        block_id = f"b{start + len(blocks)}"
+        if line.startswith("#"):
+            hashes = len(line) - len(line.lstrip("#"))
+            blocks.append(
+                Block(id=block_id, type=BlockType.HEADING, page=page, text=line, level=hashes)
+            )
+        else:
+            blocks.append(Block(id=block_id, type=BlockType.PARAGRAPH, page=page, text=line))
+    return blocks

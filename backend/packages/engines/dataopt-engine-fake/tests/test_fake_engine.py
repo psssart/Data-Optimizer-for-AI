@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from dataopt.core.testing import build_pdf
+from dataopt.engine_sdk import (
+    BlockType,
+    ConversionCancelled,
+    ConversionContext,
+    ConvertOptions,
+    ConvertRequest,
+    EngineError,
+    ErrorCode,
+    PageRange,
+)
+from dataopt.engines.fake import AltFakeEngine, FakeEngine
+
+
+def _request(tmp_path: Path, content: list[list[str] | None], **options: object) -> ConvertRequest:
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(build_pdf(content))
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return ConvertRequest(
+        input_path=pdf, workdir=workdir, options=ConvertOptions.model_validate(options)
+    )
+
+
+def test_converts_lines_to_blocks_with_pages(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["# Title", "First line"], None, ["Last"]])
+    progress: list[tuple[int, int | None]] = []
+    context = ConversionContext(
+        workdir=request.workdir, report_progress=lambda c, t, _m: progress.append((c, t))
+    )
+    document = FakeEngine().convert(request, context)
+
+    assert document.engine_id == "fake" and document.page_count == 3
+    assert [(b.type, b.page, b.text) for b in document.blocks] == [
+        (BlockType.HEADING, 1, "# Title"),
+        (BlockType.PARAGRAPH, 1, "First line"),
+        (BlockType.PARAGRAPH, 3, "Last"),
+    ]
+    assert document.blocks[0].level == 1
+    assert document.markdown == "# Title\n\nFirst line\n\nLast\n"
+    assert [(w.code, w.page) for w in document.warnings] == [("no_text_layer", 2)]
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_page_range(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["a"], ["b"], ["c"]], pages=PageRange(first=2, last=2))
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert document.markdown == "b\n"
+
+
+def test_failure_switches(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["a"]], engine_options={"fail_engines": ["fake"]})
+    context = ConversionContext(workdir=request.workdir)
+    with pytest.raises(EngineError) as failed:
+        FakeEngine().convert(request, context)
+    assert failed.value.code == ErrorCode.CONVERSION_FAILED
+    assert AltFakeEngine().convert(request, context).engine_id == "fake-alt"
+
+    bad = request.model_copy(
+        update={"options": ConvertOptions(engine_options={"no_such_option": 1})}
+    )
+    with pytest.raises(EngineError) as invalid:
+        FakeEngine().convert(bad, context)
+    assert invalid.value.code == ErrorCode.INVALID_OPTIONS
+
+
+def test_cancellation(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["a"], ["b"]])
+    context = ConversionContext(workdir=request.workdir, is_cancelled=lambda: True)
+    with pytest.raises(ConversionCancelled):
+        FakeEngine().convert(request, context)
+
+
+def test_asset(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["a"]], engine_options={"emit_asset": True})
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert [a.path for a in document.assets] == ["assets/fake.png"]
+    assert (request.workdir / "assets" / "fake.png").is_file()
+
+
+def test_not_a_pdf(tmp_path: Path) -> None:
+    request = _request(tmp_path, [["a"]])
+    request.input_path.write_bytes(b"not a pdf")
+    with pytest.raises(EngineError) as failed:
+        FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+
+
+def test_info() -> None:
+    info = FakeEngine().get_info()
+    assert info.id == "fake" and info.available
+    assert AltFakeEngine().get_info().id == "fake-alt"

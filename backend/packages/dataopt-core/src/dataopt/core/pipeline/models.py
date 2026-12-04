@@ -1,0 +1,217 @@
+"""Job options, per-file results, reports and progress events."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE, TextLayer
+from dataopt.engine_sdk.models import ConvertOptions, EngineWarning
+
+
+class ExistingOutput(StrEnum):
+    SKIP = "skip"
+    """Keep files that already exist in the output tree."""
+    OVERWRITE = "overwrite"
+
+
+class JobOptions(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    engine: str
+    fallback_engines: list[str] = []
+    """Tried in order when the engine fails on a file. Every fallback is reported."""
+    convert: ConvertOptions = ConvertOptions()
+    existing_output: ExistingOutput = ExistingOutput.SKIP
+    min_chars_per_page: int = Field(default=DEFAULT_MIN_CHARS_PER_PAGE, ge=1)
+
+    @field_validator("fallback_engines")
+    @classmethod
+    def _no_duplicates(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("fallback engines must not repeat")
+        return value
+
+    def for_report(self) -> dict[str, Any]:
+        data = self.model_dump(mode="json")
+        data["convert"] = self.convert.for_report()
+        return data
+
+
+class Stage(StrEnum):
+    PREPARE = "prepare"
+    INSPECT = "inspect"
+    SELECT_ENGINE = "select_engine"
+    CONVERT = "convert"
+    SAVE_RAW = "save_raw"
+    EXPORT = "export"
+
+
+class FileStatus(StrEnum):
+    CONVERTED = "converted"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class FileError(BaseModel):
+    stage: Stage
+    code: str
+    message: str
+    engine_id: str | None = None
+    details: str | None = None
+    """Traceback or worker stderr, for diagnostics."""
+
+
+class EngineAttempt(BaseModel):
+    engine_id: str
+    duration_s: float
+    error: FileError | None = None
+    """``None`` when the attempt succeeded."""
+
+
+class PipelineWarning(BaseModel):
+    """A problem found by the pipeline itself (not by the engine)."""
+
+    code: str
+    message: str
+
+
+class FileResult(BaseModel):
+    relative_path: str
+    output_relative_path: str
+    status: FileStatus
+    engine_id: str | None = None
+    engine_version: str | None = None
+    fallback_used: bool = False
+    """True when the result comes from a fallback engine, not the requested one."""
+    attempts: list[EngineAttempt] = []
+    error: FileError | None = None
+    skip_reason: str | None = None
+    page_count: int | None = None
+    text_layer: TextLayer | None = None
+    engine_warnings: list[EngineWarning] = []
+    warnings: list[PipelineWarning] = []
+    raw_dir: str | None = None
+    """POSIX path of the raw output directory, relative to the output root."""
+    duration_s: float = 0.0
+
+
+class EngineNote(BaseModel):
+    engine_id: str
+    version: str | None = None
+    used: bool
+    """False when a fallback engine was dropped before the job started."""
+    reason: str | None = None
+
+
+class JobSummary(BaseModel):
+    total: int = 0
+    converted: int = 0
+    skipped: int = 0
+    failed: int = 0
+    cancelled: int = 0
+    fallbacks: int = 0
+    pages: int = 0
+
+    @classmethod
+    def of(cls, files: list[FileResult]) -> JobSummary:
+        def count(status: FileStatus) -> int:
+            return sum(f.status is status for f in files)
+
+        return cls(
+            total=len(files),
+            converted=count(FileStatus.CONVERTED),
+            skipped=count(FileStatus.SKIPPED),
+            failed=count(FileStatus.FAILED),
+            cancelled=count(FileStatus.CANCELLED),
+            fallbacks=sum(f.fallback_used for f in files),
+            pages=sum(f.page_count or 0 for f in files if f.status is FileStatus.CONVERTED),
+        )
+
+
+class JobReport(BaseModel):
+    job_id: str
+    started_at: datetime
+    finished_at: datetime
+    input_root: Path
+    output_root: Path
+    options: dict[str, Any]
+    engines: list[EngineNote]
+    files: list[FileResult]
+    cancelled: bool
+    summary: JobSummary
+    dataopt_version: str
+
+
+class RunRecord(BaseModel):
+    """Provenance of one raw output, stored as ``run.json`` next to ``raw.md``."""
+
+    job_id: str
+    converted_at: datetime
+    dataopt_version: str
+    source_relative_path: str
+    source_sha256: str | None
+    source_size_bytes: int | None
+    source_modified_at: datetime
+    page_count: int
+    text_layer: TextLayer | None
+    pages_without_text: list[int]
+    requested_engine: str
+    engine_id: str
+    engine_version: str
+    fallback_used: bool
+    attempts: list[EngineAttempt]
+    options: dict[str, Any]
+    effective_engine_options: dict[str, Any]
+
+
+# --- progress events -------------------------------------------------------------------
+
+
+class JobStarted(BaseModel):
+    type: Literal["job_started"] = "job_started"
+    job_id: str
+    total_files: int
+
+
+class FileStarted(BaseModel):
+    type: Literal["file_started"] = "file_started"
+    index: int
+    """0-based position in the job."""
+    total: int
+    relative_path: str
+
+
+class FileProgress(BaseModel):
+    type: Literal["file_progress"] = "file_progress"
+    index: int
+    relative_path: str
+    engine_id: str
+    current: int
+    total: int | None
+    message: str | None
+
+
+class FileFinished(BaseModel):
+    type: Literal["file_finished"] = "file_finished"
+    index: int
+    result: FileResult
+
+
+class JobFinished(BaseModel):
+    type: Literal["job_finished"] = "job_finished"
+    job_id: str
+    summary: JobSummary
+    cancelled: bool
+    report_path: Path | None
+
+
+JobEvent = Annotated[
+    JobStarted | FileStarted | FileProgress | FileFinished | JobFinished,
+    Field(discriminator="type"),
+]

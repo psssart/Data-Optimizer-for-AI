@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 from pathlib import Path
 
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.scanner import ScanOptions
 
@@ -45,8 +45,17 @@ def default_settings_path() -> Path:
     return platformdirs.user_config_path(APP_NAME, appauthor=False) / SETTINGS_FILE_NAME
 
 
+DATA_DIR_ENV_VAR = "DATAOPT_DATA_DIR"
+
+
 def default_data_dir() -> Path:
-    """Where engines, models, the job database and logs will live."""
+    """Where engines, models, the job database and logs live.
+
+    ``DATAOPT_DATA_DIR`` overrides the platform default (tests, portable setups).
+    """
+    override = os.environ.get(DATA_DIR_ENV_VAR)
+    if override:
+        return Path(override).expanduser()
     return platformdirs.user_data_path(APP_NAME, appauthor=False)
 
 
@@ -79,14 +88,5 @@ def load_settings(path: Path | None = None) -> Settings:
 def save_settings(settings: Settings, path: Path | None = None) -> Path:
     """Write settings atomically (temp file + rename) and return the path."""
     path = path or default_settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = settings.model_dump_json(indent=2) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".settings-", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    atomic_write_text(path, settings.model_dump_json(indent=2) + "\n")
     return path

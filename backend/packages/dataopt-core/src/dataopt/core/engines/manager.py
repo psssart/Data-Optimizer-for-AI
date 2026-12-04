@@ -1,0 +1,134 @@
+"""Engine discovery and status."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from dataopt.core.engines.client import (
+    DEFAULT_CANCEL_GRACE,
+    DEFAULT_HELLO_TIMEOUT,
+    WorkerClient,
+    WorkerError,
+)
+from dataopt.core.engines.registry import (
+    ENGINE_SPECS,
+    EngineLocation,
+    EngineSpec,
+    locate_engine,
+)
+from dataopt.engine_sdk.models import EngineInfo
+
+
+class UnknownEngineError(ValueError):
+    def __init__(self, engine_id: str, known: list[str]) -> None:
+        super().__init__(f"Unknown engine {engine_id!r}. Known engines: {', '.join(known)}.")
+        self.engine_id = engine_id
+
+
+class EngineNotInstalled(WorkerError):
+    code = "engine_not_installed"
+
+
+class EngineState(StrEnum):
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    """Installed, but the engine reports it cannot run (see ``info.problems``)."""
+    NOT_INSTALLED = "not_installed"
+    BROKEN = "broken"
+    """Installed, but the worker failed to start or answer."""
+
+
+class EngineStatus(BaseModel):
+    id: str
+    name: str
+    testing: bool
+    state: EngineState
+    location: EngineLocation | None = None
+    info: EngineInfo | None = None
+    error: str | None = None
+    error_details: str | None = None
+
+    @property
+    def available(self) -> bool:
+        return self.state is EngineState.AVAILABLE
+
+
+class EngineManager:
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        specs: Mapping[str, EngineSpec] = ENGINE_SPECS,
+        environ: Mapping[str, str] | None = None,
+        hello_timeout: float = DEFAULT_HELLO_TIMEOUT,
+        cancel_grace: float = DEFAULT_CANCEL_GRACE,
+    ) -> None:
+        self.data_dir = data_dir
+        self.specs = dict(specs)
+        self.environ = dict(os.environ if environ is None else environ)
+        self.hello_timeout = hello_timeout
+        self.cancel_grace = cancel_grace
+
+    def spec(self, engine_id: str) -> EngineSpec:
+        try:
+            return self.specs[engine_id]
+        except KeyError:
+            raise UnknownEngineError(engine_id, sorted(self.specs)) from None
+
+    def locate(self, engine_id: str) -> EngineLocation | None:
+        return locate_engine(self.spec(engine_id), self.data_dir, self.environ)
+
+    def open_worker(self, engine_id: str) -> WorkerClient:
+        """Start the engine's worker. The caller closes it."""
+        spec = self.spec(engine_id)
+        location = locate_engine(spec, self.data_dir, self.environ)
+        if location is None:
+            raise EngineNotInstalled(f"Engine {spec.name!r} is not installed.")
+        client = WorkerClient(
+            [str(location.python), "-m", spec.module],
+            name=f"engine {spec.id!r}",
+            env=self.environ,
+            hello_timeout=self.hello_timeout,
+            cancel_grace=self.cancel_grace,
+        )
+        client.start()
+        if client.hello is not None and client.hello.engine_id != spec.id:
+            client.close()
+            raise WorkerError(
+                f"{location.python} -m {spec.module} reports engine "
+                f"{client.hello.engine_id!r}, expected {spec.id!r}."
+            )
+        return client
+
+    def status(self, engine_id: str) -> EngineStatus:
+        """Locate the engine and ask its worker for ``EngineInfo``. Starts a process."""
+        spec = self.spec(engine_id)
+        base = {"id": spec.id, "name": spec.name, "testing": spec.testing}
+        location = locate_engine(spec, self.data_dir, self.environ)
+        if location is None:
+            return EngineStatus(**base, state=EngineState.NOT_INSTALLED)
+        try:
+            with self.open_worker(engine_id) as worker:
+                info = worker.info()
+        except WorkerError as exc:
+            return EngineStatus(
+                **base,
+                state=EngineState.BROKEN,
+                location=location,
+                error=exc.message,
+                error_details=exc.details,
+            )
+        state = EngineState.AVAILABLE if info.available else EngineState.UNAVAILABLE
+        return EngineStatus(**base, state=state, location=location, info=info)
+
+    def statuses(self, *, include_testing: bool = True) -> list[EngineStatus]:
+        return [
+            self.status(spec.id)
+            for spec in self.specs.values()
+            if include_testing or not spec.testing
+        ]

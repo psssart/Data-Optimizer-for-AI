@@ -10,6 +10,8 @@ resolution-markers = [
 [manifest]
 members = [
     "dataopt-core",
+    "dataopt-engine-fake",
+    "dataopt-engine-sdk",
     "dataopt-server",
     "dataopt-workspace",
 ]
@@ -132,6 +134,7 @@ name = "dataopt-core"
 version = "0.1.0"
 source = { editable = "packages/dataopt-core" }
 dependencies = [
+    { name = "dataopt-engine-sdk" },
     { name = "platformdirs" },
     { name = "pydantic" },
     { name = "pypdfium2" },
@@ -139,10 +142,37 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dataopt-engine-sdk", editable = "packages/dataopt-engine-sdk" },
     { name = "platformdirs", specifier = ">=4.14.9" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
 ]
+
+[[package]]
+name = "dataopt-engine-fake"
+version = "0.1.0"
+source = { editable = "packages/engines/dataopt-engine-fake" }
+dependencies = [
+    { name = "dataopt-engine-sdk" },
+    { name = "pypdfium2" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dataopt-engine-sdk", editable = "packages/dataopt-engine-sdk" },
+    { name = "pypdfium2", specifier = ">=5.15.2" },
+]
+
+[[package]]
+name = "dataopt-engine-sdk"
+version = "0.1.0"
+source = { editable = "packages/dataopt-engine-sdk" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "dataopt-server"
@@ -167,11 +197,13 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "dataopt-core" },
+    { name = "dataopt-engine-sdk" },
     { name = "dataopt-server" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "dataopt-engine-fake" },
     { name = "httpx2" },
     { name = "mypy" },
     { name = "pikepdf" },
@@ -182,11 +214,13 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dataopt-core", editable = "packages/dataopt-core" },
+    { name = "dataopt-engine-sdk", editable = "packages/dataopt-engine-sdk" },
     { name = "dataopt-server", editable = "packages/dataopt-server" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "dataopt-engine-fake", editable = "packages/engines/dataopt-engine-fake" },
     { name = "httpx2", specifier = ">=2.18.0" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "pikepdf", specifier = ">=10.18.3" },
