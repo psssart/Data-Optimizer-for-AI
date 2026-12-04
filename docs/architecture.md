@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done except the SQLite job store. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager and the conversion pipeline (CLI only) are done; real adapters, engine installation and the job store come next. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done except the SQLite job store. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline (CLI only), engine installer and the Docling adapter are done; MinerU, Marker and the job store come next. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -13,7 +13,7 @@ Status: Phase 1 done except the SQLite job store. Phase 2 in progress: engine SD
 | Engine output | Raw Markdown **plus** a normalized block document with page references. | Provenance, header/footer detection, and QA all need page-level blocks. |
 | Quality checks | Every check returns `pass | warn | fail | unverifiable`. | Scanned PDFs, PDF-level formula correctness, etc. cannot always be verified; uncertainty must be explicit. |
 | Default engine | None until reproducible benchmarks exist. | Requirement §9. |
-| First adapter | Docling (MIT code, Apache-2.0 models, CPU-friendly). | Lowest license and install risk. |
+| First adapter | Docling (MIT code; Apache-2.0 / CDLA-Permissive-2.0 models, CPU-friendly). | Lowest license and install risk. |
 
 ## Repository layout
 
@@ -70,14 +70,19 @@ Development (from `apps/desktop`):
 
 ## Engine workers (`dataopt.engine_sdk`, `dataopt.core.engines`)
 
-An engine is a `ConversionEngine` subclass (`get_info()`, `convert(request, context)`) whose
+An engine is a `ConversionEngine` subclass (`get_info()`, `prepare(context)`, `convert(request, context)`) whose
 package runs `dataopt.engine_sdk.worker.main(engine)` as `python -m <module>`. The core starts it
 with `WorkerClient` and never imports engine code.
 
 - **Protocol** (`engine_sdk.protocol`, version 1): one JSON object per line.
-  - Requests on stdin: `get_info`, `convert`, `cancel`, `shutdown`.
+  - Requests on stdin: `get_info`, `prepare`, `convert`, `cancel`, `shutdown`.
   - Messages on stdout: `hello` (first line, carries the protocol version; a mismatch is
-    refused), `info`, `progress`, `log`, `converted`, `error`.
+    refused), `info`, `progress`, `log`, `prepared`, `converted`, `error`.
+- **Models:** `prepare` downloads or verifies everything the engine needs to convert
+  offline, into `DATAOPT_ENGINE_MODELS_DIR` (`models_dir()` in the SDK), which the manager
+  sets for every worker. It reports progress and can be cancelled like a conversion.
+  `get_info` must stay cheap and report `available=False` with a reason while models are
+  missing.
 - **Stdout isolation:** the worker moves the protocol to a private copy of fd 1 and points
   fd 1 at stderr, so `print()` and native libraries cannot corrupt the stream. Stderr is kept
   (tail) for error details.
@@ -92,11 +97,78 @@ with `WorkerClient` and never imports engine code.
 Which Python runs an engine (`EngineManager`, first match wins):
 
 1. `DATAOPT_ENGINE_<ID>_PYTHON` (id upper-cased, `-` → `_`), e.g. `DATAOPT_ENGINE_DOCLING_PYTHON`.
-2. The managed venv `<data dir>/engines/<id>/venv` (created by the installer in a later step).
+2. The managed venv `<data dir>/engines/<id>/venv` (created by the installer, below).
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer).
+Registered engines: `fake` (testing only; copies the PDF text layer), `docling`.
+
+## Engine installation (`dataopt.core.engines.installer`)
+
+`EngineInstaller` builds an engine's environment with uv (`DATAOPT_UV`, else the `uv`
+PyPI package's binary, else `uv` on `PATH`):
+
+```
+<data dir>/engines/<id>/
+  venv/          uv venv --relocatable, Python from the spec (3.12); interpreters uv
+                 downloads go to <data dir>/python
+  models/        filled by the worker's `prepare`
+  install.json   source, torch backend, `uv pip freeze`, models_prepared / models_error
+  .lock          held during install / uninstall (stale locks of dead processes are taken over)
+```
+
+1. Create `venv.partial-*`, `uv pip install` the adapter: from the source checkout
+   (editable SDK + adapter) or, when `DATAOPT_ENGINE_WHEELS` is set, from that wheel directory
+   (packaged app). Engines that use PyTorch get `--torch-backend` (`auto` lets uv pick the CUDA
+   build from the driver; `cpu`, `cu118` … `cu130` force one).
+2. Start the worker from the new environment and ask for `get_info`. Only if that works does
+   it replace `venv/`, so a failed, broken or cancelled install leaves the previous one working.
+   This catches builds that install but crash: on a WSL machine (driver 621.47), uv 0.13's
+   `auto` picked PyTorch `cu132` wheels that segfault in `torch.cuda.is_available()`; `cu130`
+   works.
+3. Run `prepare`. A model download failure keeps the install and is recorded in
+   `models_error`; `dataopt engines prepare <id>` retries.
+
+Uninstall removes the directory (optionally keeping `models/`). Cancellation kills uv's process
+group or cancels `prepare`.
+
+## Docling adapter (`dataopt-engine-docling`)
+
+Not a uv workspace member: its dependencies (torch, transformers 5, …) are resolved only in its
+own environment. Its tests run from source in the main environment (options, model-marker
+logic); `tests/test_conversion.py` needs Docling and a prepared models directory
+(`DATAOPT_DOCLING_TEST_MODELS`) and is run with the engine's Python.
+
+| Profile | PDF backend | Tables | Formulas → LaTeX | Code blocks |
+|---|---|---|---|---|
+| fast | pypdfium2 | TableFormer fast | off | off |
+| balanced | docling-parse | TableFormer accurate | off | off |
+| high_accuracy | docling-parse | TableFormer accurate | on | on |
+| mathematics | docling-parse | TableFormer accurate | on | off |
+
+`--option` overrides single settings (`backend`, `tables`, `table_mode`, `formulas`, `code`,
+`num_threads`, `document_timeout`). OCR is RapidOCR in `auto` mode (`--ocr force` → full-page
+OCR); `languages` are ignored and reported. Formulas not decoded appear as
+`<!-- formula-not-decoded -->` and are reported per page. Measured on an RTX 3070 Ti (mathematics
+profile, models loaded): an 11-page formula-heavy PDF in 28 s, a 38-page lecture in 5 s.
+
+- **Models** (`prepare`, ~1.2 GB, Docling 2.156.0) with the licenses from their model cards:
+  docling-layout-heron (Apache-2.0), docling-models / TableFormer (CDLA-Permissive-2.0),
+  CodeFormulaV2 (CDLA-Permissive-2.0), PP-OCRv6 via RapidOCR (Apache-2.0; downloaded from
+  modelscope.cn, not Hugging Face). A marker file records the Docling version; a mismatch makes
+  the engine unavailable until `prepare` runs again. Downloads use `HF_HUB_DISABLE_XET=1`
+  (Xet transfers stalled).
+- **Offline:** conversions load models only from the models directory
+  (`artifacts_path`, remote services off). `USE_HUB_KERNELS=NO` stops transformers from
+  fetching compiled kernels from Hugging Face when the formula model loads on a GPU.
+- **Cancellation:** Docling ignores exceptions from progress callbacks, so a watcher sets the
+  running pipeline's `document_timeout` to 0. Docling stops feeding pages, drains the queued ones
+  (~8 s for a 200-page PDF on a GPU) and returns a partial result, which is discarded. The
+  converter stays usable; the 10 s grace kill is the backstop.
+- **Output notes:** Markdown comes from Docling's own export (`<` in text becomes `&lt;`; block
+  text is not escaped). Page headers/footers are excluded from the Markdown but kept as blocks.
+  Converters are cached per settings (models load once per worker), except for password-
+  protected files.
 
 ## Conversion pipeline (`dataopt.core.pipeline`)
 
@@ -142,11 +214,15 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | Command | Purpose |
 |---|---|
 | `dataopt scan IN OUT` | Show what would be converted. |
-| `dataopt engines [--json]` | List engines, where their Python comes from, availability, license. |
+| `dataopt engines [--json]` | List engines, where their Python comes from, install record, model state, licenses. |
+| `dataopt engines install ID [--torch-backend B] [--skip-models]` | Create the managed environment and download models. |
+| `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
+| `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
 | `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--json` (print the report). |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
-2 usage error or unusable engine. The first Ctrl-C cancels cleanly, the second aborts.
+2 usage error or unusable engine. `engines install/prepare/uninstall`: 0 done, 1 failed
+(details printed), 2 usage error, uv missing or engine locked, 130 cancelled. The first Ctrl-C cancels cleanly, the second aborts.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
 

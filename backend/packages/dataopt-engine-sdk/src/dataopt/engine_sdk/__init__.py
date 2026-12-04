@@ -10,6 +10,8 @@ from dataopt.engine_sdk.engine import (
     EngineError,
     ErrorCode,
     LogLevel,
+    TaskContext,
+    models_dir,
 )
 from dataopt.engine_sdk.models import (
     Asset,
@@ -47,4 +49,6 @@ __all__ = [
     "LogLevel",
     "OcrMode",
     "PageRange",
+    "TaskContext",
+    "models_dir",
 ]

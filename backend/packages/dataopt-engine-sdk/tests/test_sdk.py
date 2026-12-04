@@ -21,6 +21,7 @@ from dataopt.engine_sdk import (
     EngineInfo,
     ErrorCode,
     PageRange,
+    TaskContext,
 )
 from dataopt.engine_sdk.protocol import (
     PROTOCOL_VERSION,
@@ -31,6 +32,8 @@ from dataopt.engine_sdk.protocol import (
     GetInfoMessage,
     HelloMessage,
     InfoMessage,
+    PreparedMessage,
+    PrepareMessage,
     ProgressMessage,
     ShutdownMessage,
     WorkerMessage,
@@ -95,6 +98,15 @@ class SlowEngine(ConversionEngine):
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(id=self.id, name="Slow", version="1.0", license="MIT")
+
+    prepare_fails = False
+
+    def prepare(self, context: TaskContext) -> None:
+        for step in (1, 2):
+            context.raise_if_cancelled()
+            context.report_progress(step, 2, f"model {step}")
+        if self.prepare_fails:
+            raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, "no network")
 
     def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
         opts = request.options.engine_options
@@ -216,6 +228,24 @@ def test_worker_cancels(worker: WorkerHarness, tmp_path: Path) -> None:
     worker.send(encode(CancelMessage(id="c")))
     last = worker.until(ConvertedMessage)[-1]
     assert isinstance(last, ErrorMessage) and last.code == ErrorCode.CANCELLED
+
+
+def test_worker_prepares(worker: WorkerHarness, monkeypatch: pytest.MonkeyPatch) -> None:
+    worker.receive()
+    worker.send(encode(PrepareMessage(id="p")))
+    messages = worker.until(PreparedMessage)
+    progress = [m for m in messages if isinstance(m, ProgressMessage)]
+    assert [(p.message, p.current, p.total) for p in progress] == [
+        ("model 1", 1, 2),
+        ("model 2", 2, 2),
+    ]
+    assert isinstance(messages[-1], PreparedMessage) and messages[-1].id == "p"
+
+    monkeypatch.setattr(SlowEngine, "prepare_fails", True)
+    worker.send(encode(PrepareMessage(id="q")))
+    failed = worker.until(PreparedMessage)[-1]
+    assert isinstance(failed, ErrorMessage) and failed.id == "q"
+    assert failed.code == ErrorCode.ENGINE_UNAVAILABLE and failed.message == "no network"
 
 
 def test_worker_stops_on_shutdown_and_eof(worker: WorkerHarness) -> None:

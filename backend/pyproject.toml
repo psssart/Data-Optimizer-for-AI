@@ -10,6 +10,8 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/dataopt-core", "packages/dataopt-engine-sdk", "packages/dataopt-server", "packages/engines/*"]
+# Docling pulls in torch: it is installed into its own environment (dataopt engines install).
+exclude = ["packages/engines/dataopt-engine-docling"]
 
 [tool.uv.sources]
 dataopt-core = { workspace = true }
@@ -41,14 +43,26 @@ known-first-party = ["dataopt"]
 strict = true
 python_version = "3.11"
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/dataopt-core/src:packages/dataopt-engine-sdk/src:packages/dataopt-server/src:packages/engines/dataopt-engine-fake/src"
+mypy_path = "packages/dataopt-core/src:packages/dataopt-engine-sdk/src:packages/dataopt-server/src:packages/engines/dataopt-engine-fake/src:packages/engines/dataopt-engine-docling/src"
 explicit_package_bases = true
 files = ["packages/*/src", "packages/*/tests", "packages/engines/*/src", "packages/engines/*/tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]
 addopts = "-ra --import-mode=importlib"
+# The Docling adapter is not a workspace member; its option and adapter tests run from
+# source (tests that need Docling itself skip unless it is installed).
+pythonpath = ["packages/engines/dataopt-engine-docling/src"]
 
 [[tool.mypy.overrides]]
 module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["docling", "docling.*", "docling_core", "docling_core.*", "torch", "torch.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# docling_core's public package re-exports its types without __all__.
+module = ["docling_core", "docling_core.*"]
+implicit_reexport = true

@@ -17,11 +17,13 @@ from typing import NoReturn, TextIO
 from pydantic import BaseModel, ValidationError
 
 from dataopt.engine_sdk.engine import (
+    ConversionCancelled,
     ConversionContext,
     ConversionEngine,
     EngineError,
     ErrorCode,
     LogLevel,
+    TaskContext,
 )
 from dataopt.engine_sdk.protocol import (
     PROTOCOL_VERSION,
@@ -33,6 +35,8 @@ from dataopt.engine_sdk.protocol import (
     HelloMessage,
     InfoMessage,
     LogMessage,
+    PreparedMessage,
+    PrepareMessage,
     ProgressMessage,
     ShutdownMessage,
     decode_parent_message,
@@ -49,7 +53,9 @@ class _Worker:
         self.output = output
         self.write_lock = threading.Lock()
         self.state_lock = threading.Lock()
-        self.requests: queue.Queue[GetInfoMessage | ConvertMessage | None] = queue.Queue()
+        self.requests: queue.Queue[GetInfoMessage | PrepareMessage | ConvertMessage | None] = (
+            queue.Queue()
+        )
         self.cancelled_ids: set[str] = set()
         self.current_id: str | None = None
         self.current_cancel: threading.Event | None = None
@@ -113,7 +119,7 @@ class _Worker:
             if isinstance(message, GetInfoMessage):
                 self.handle_get_info(message)
             else:
-                self.handle_convert(message)
+                self.handle_task(message)
 
     def handle_get_info(self, message: GetInfoMessage) -> None:
         try:
@@ -123,7 +129,8 @@ class _Worker:
             return
         self.send(InfoMessage(id=message.id, info=info))
 
-    def handle_convert(self, message: ConvertMessage) -> None:
+    def handle_task(self, message: PrepareMessage | ConvertMessage) -> None:
+        """Run a long, cancellable request: ``prepare`` or ``convert``."""
         request_id = message.id
         cancel = threading.Event()
         with self.state_lock:
@@ -138,21 +145,37 @@ class _Worker:
         def log(level: LogLevel, text: str) -> None:
             self.send(LogMessage(id=request_id, level=level, message=text))
 
-        context = ConversionContext(
-            workdir=message.request.workdir,
-            report_progress=report_progress,
-            log=log,
-            is_cancelled=cancel.is_set,
-        )
+        result: BaseModel
         try:
-            context.raise_if_cancelled()
-            document = self.engine.convert(message.request, context)
+            if cancel.is_set():
+                raise ConversionCancelled()
+            if isinstance(message, PrepareMessage):
+                self.engine.prepare(
+                    TaskContext(
+                        report_progress=report_progress, log=log, is_cancelled=cancel.is_set
+                    )
+                )
+                result = PreparedMessage(id=request_id)
+            else:
+                context = ConversionContext(
+                    workdir=message.request.workdir,
+                    report_progress=report_progress,
+                    log=log,
+                    is_cancelled=cancel.is_set,
+                )
+                document = self.engine.convert(message.request, context)
+                result = ConvertedMessage(id=request_id, document=document)
         except EngineError as exc:
             self.send(ErrorMessage(id=request_id, code=exc.code, message=exc.message))
         except Exception as exc:
-            self.send(_unexpected_error(request_id, ErrorCode.CONVERSION_FAILED, exc))
+            code = (
+                ErrorCode.INTERNAL
+                if isinstance(message, PrepareMessage)
+                else ErrorCode.CONVERSION_FAILED
+            )
+            self.send(_unexpected_error(request_id, code, exc))
         else:
-            self.send(ConvertedMessage(id=request_id, document=document))
+            self.send(result)
         finally:
             with self.state_lock:
                 self.current_id = None

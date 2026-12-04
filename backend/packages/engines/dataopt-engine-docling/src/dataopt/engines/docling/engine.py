@@ -1,0 +1,551 @@
+"""The Docling adapter.
+
+Docling is imported inside methods: the worker answers ``hello`` and ``get_info``
+quickly, and this module imports cleanly where Docling is not installed.
+
+Cancellation: Docling ignores exceptions raised in progress callbacks, so the adapter
+cannot stop it from there. Instead a watcher sets the running pipeline's
+``document_timeout`` to zero; Docling then stops feeding pages, finishes the pages
+already queued in its stages (seconds, measured ~8 s on a GPU for a 200-page PDF) and
+returns a partial result, which the adapter discards. If it takes longer than the
+grace period, the application kills the worker.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from collections import Counter
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ValidationError
+
+from dataopt.engine_sdk import (
+    BBox,
+    Block,
+    BlockType,
+    Capabilities,
+    ConversionCancelled,
+    ConversionContext,
+    ConversionEngine,
+    ConvertedDocument,
+    ConvertRequest,
+    EngineError,
+    EngineInfo,
+    EngineWarning,
+    ErrorCode,
+    LogLevel,
+    TaskContext,
+    models_dir,
+)
+from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
+
+if TYPE_CHECKING:
+    from docling_core.types.doc import DoclingDocument, NodeItem
+
+    from docling.datamodel.document import ConversionResult
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.document_converter import DocumentConverter
+
+# Transformers 5 otherwise fetches compiled "hub kernels" from Hugging Face when the
+# formula model loads on a GPU: a network access at conversion time, outside the
+# prepared models, that fails offline. Must be set before transformers is imported.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
+ENGINE_ID = "docling"
+PREPARED_MARKER = ".dataopt-prepared.json"
+FORMULA_PLACEHOLDER = "<!-- formula-not-decoded -->"
+IMAGE_PLACEHOLDER = "<!-- image -->"
+
+# Checked against the model cards (README front matter) of the downloaded models and
+# rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
+MODEL_LICENSES = [
+    "docling-layout-heron (layout): Apache-2.0",
+    "docling-models / TableFormer (tables): CDLA-Permissive-2.0",
+    "CodeFormulaV2 (formulas, code): CDLA-Permissive-2.0",
+    "PP-OCRv6 via RapidOCR (OCR): Apache-2.0",
+]
+
+_POLL_SECONDS = 0.1
+
+
+def _docling_version() -> str:
+    try:
+        return version("docling")
+    except PackageNotFoundError:
+        return "not installed"
+
+
+def _cuda_available() -> bool:
+    try:
+        import torch
+    except ImportError:
+        return False
+    return bool(torch.cuda.is_available())
+
+
+class DoclingEngine(ConversionEngine):
+    id = ENGINE_ID
+    name = "Docling"
+
+    def __init__(self) -> None:
+        self._converters: dict[DoclingSettings, tuple[DocumentConverter, PdfPipelineOptions]] = {}
+
+    # --- info and models ---------------------------------------------------------------
+
+    def get_info(self) -> EngineInfo:
+        docling_version = _docling_version()
+        problems: list[str] = []
+        available = True
+        devices = ["cpu"]
+        if docling_version == "not installed":
+            available = False
+            problems.append("The docling package is not installed in this environment.")
+        else:
+            if _cuda_available():
+                devices.append("cuda")
+            problem = _models_problem(docling_version)
+            if problem is not None:
+                available = False
+                problems.append(problem)
+        return EngineInfo(
+            id=self.id,
+            name=self.name,
+            version=docling_version,
+            license="MIT",
+            model_licenses=MODEL_LICENSES,
+            homepage="https://github.com/docling-project/docling",
+            capabilities=Capabilities(
+                formulas=True,
+                tables=True,
+                ocr=True,
+                layout=True,
+                gpu=True,
+                bbox=True,
+                page_refs=True,
+            ),
+            devices=devices,
+            available=available,
+            problems=problems,
+        )
+
+    def prepare(self, context: TaskContext) -> None:
+        """Download the models every profile needs into the models directory."""
+        target = models_dir()
+        if target is None:
+            raise EngineError(
+                ErrorCode.INTERNAL, "No models directory: DATAOPT_ENGINE_MODELS_DIR is not set."
+            )
+        # Hugging Face's Xet transfer stalled indefinitely in testing; plain HTTP works.
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        target.mkdir(parents=True, exist_ok=True)
+        steps = _prepare_steps()
+        for number, (label, download) in enumerate(steps, start=1):
+            context.raise_if_cancelled()
+            context.report_progress(number - 1, len(steps), f"downloading {label}")
+            context.log(LogLevel.INFO, f"downloading {label}")
+            try:
+                download(target)
+            except Exception as exc:
+                raise EngineError(
+                    ErrorCode.INTERNAL, f"Cannot download the {label}: {exc}"
+                ) from exc
+        context.report_progress(len(steps), len(steps), "models ready")
+        marker = {
+            "docling": _docling_version(),
+            "prepared_at": datetime.now(UTC).isoformat(),
+            "steps": [label for label, _ in steps],
+        }
+        (target / PREPARED_MARKER).write_text(json.dumps(marker, indent=2), encoding="utf-8")
+
+    # --- conversion --------------------------------------------------------------------
+
+    def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
+        try:
+            settings = resolve_settings(request.options)
+        except (ValidationError, InvalidOptions) as exc:
+            raise EngineError(ErrorCode.INVALID_OPTIONS, str(exc)) from exc
+        problem = _models_problem(_docling_version())
+        if problem is not None:
+            raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
+
+        warnings: list[EngineWarning] = []
+        if request.options.languages:
+            warnings.append(
+                EngineWarning(
+                    code="ocr_languages_ignored",
+                    message="Docling picks its OCR models itself; language hints are not used.",
+                )
+            )
+        converter, pipeline_options = self._converter(settings, request.options.password)
+        pages = request.options.pages
+        page_range = (pages.first, pages.last or sys.maxsize) if pages else (1, sys.maxsize)
+
+        cancelled = threading.Event()
+        finished = threading.Event()
+        configured_timeout = pipeline_options.document_timeout
+
+        def watch_cancel() -> None:
+            while not finished.wait(_POLL_SECONDS):
+                if context.is_cancelled():
+                    cancelled.set()
+                    pipeline_options.document_timeout = 0.0
+                    return
+
+        watcher = threading.Thread(target=watch_cancel, name="docling-cancel", daemon=True)
+        watcher.start()
+        try:
+            result = converter.convert(
+                request.input_path,
+                raises_on_error=False,
+                page_range=page_range,
+                progress_callback=_progress_reporter(context),
+            )
+        except Exception as exc:
+            if cancelled.is_set():
+                raise ConversionCancelled() from exc
+            raise _engine_error(exc, request.options.password is not None) from exc
+        finally:
+            finished.set()
+            watcher.join()
+            pipeline_options.document_timeout = configured_timeout
+        if cancelled.is_set() or context.is_cancelled():
+            raise ConversionCancelled()
+        return _to_document(result, settings, warnings, context)
+
+    def _converter(
+        self, settings: DoclingSettings, password: str | None
+    ) -> tuple[DocumentConverter, PdfPipelineOptions]:
+        """Converters load models when first used, so they are kept per settings.
+
+        Converters for password-protected files are not kept.
+        """
+        if password is None and settings in self._converters:
+            return self._converters[settings]
+        built = _build_converter(settings, password)
+        if password is None:
+            self._converters[settings] = built
+        return built
+
+
+# --- models ------------------------------------------------------------------------------
+
+
+def _models_problem(docling_version: str) -> str | None:
+    """Why conversion cannot run offline yet, or ``None`` if the models are in place."""
+    target = models_dir()
+    if target is None:
+        return None  # outside the application: Docling downloads to its own cache
+    try:
+        marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "Models are not downloaded yet. Run: dataopt engines prepare docling"
+    if marker.get("docling") != docling_version:
+        return (
+            f"Models were downloaded for Docling {marker.get('docling')}, but "
+            f"{docling_version} is installed. Run: dataopt engines prepare docling"
+        )
+    return None
+
+
+def _download_only(flag: str) -> Any:
+    """A ``download_models`` call that fetches one model group (all flags default to on)."""
+
+    def download(target: Path) -> None:
+        from docling.utils.model_downloader import download_models
+
+        download_models(
+            target,
+            progress=False,
+            with_layout=False,
+            with_tableformer=flag == "tableformer",
+            with_code_formula=flag == "code_formula",
+            with_picture_classifier=False,
+            with_rapidocr=flag == "rapidocr",
+        )
+
+    return download
+
+
+def _download_layout(target: Path) -> None:
+    """The layout model, without the ONNX variant that ``download_models`` adds."""
+    from docling.datamodel.pipeline_options import LayoutObjectDetectionOptions
+    from docling.models.utils.hf_model_download import download_hf_model
+
+    spec = LayoutObjectDetectionOptions().model_spec
+    download_hf_model(
+        repo_id=spec.repo_id,
+        revision=spec.revision,
+        local_dir=target / spec.repo_id.replace("/", "--"),
+        force=False,
+        progress=False,
+    )
+
+
+def _prepare_steps() -> list[tuple[str, Any]]:
+    return [
+        ("layout model", _download_layout),
+        ("table structure model", _download_only("tableformer")),
+        ("formula and code model", _download_only("code_formula")),
+        ("OCR models", _download_only("rapidocr")),
+    ]
+
+
+# --- converter -----------------------------------------------------------------------------
+
+
+def _build_converter(
+    settings: DoclingSettings, password: str | None
+) -> tuple[DocumentConverter, PdfPipelineOptions]:
+    from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+    from docling.datamodel.backend_options import PdfBackendOptions
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import (
+        OcrAutoOptions,
+        OcrMode,
+        PdfPipelineOptions,
+        TableFormerMode,
+        TableStructureOptions,
+    )
+    from docling.document_converter import DocumentConverter, PdfFormatOption
+
+    accelerator: dict[str, Any] = {"device": AcceleratorDevice(settings.device)}
+    if settings.num_threads is not None:
+        accelerator["num_threads"] = settings.num_threads
+    pipeline_options = PdfPipelineOptions(
+        artifacts_path=models_dir(),
+        enable_remote_services=False,
+        accelerator_options=AcceleratorOptions(**accelerator),
+        do_ocr=settings.ocr,
+        ocr_options=OcrAutoOptions(
+            mode=OcrMode.FULL_PAGE if settings.ocr_full_page else OcrMode.DEFAULT
+        ),
+        do_table_structure=settings.tables,
+        table_structure_options=TableStructureOptions(
+            mode=TableFormerMode.FAST if settings.table_mode == "fast" else TableFormerMode.ACCURATE
+        ),
+        do_formula_enrichment=settings.formulas,
+        do_code_enrichment=settings.code,
+        document_timeout=settings.document_timeout,
+    )
+    format_option: dict[str, Any] = {"pipeline_options": pipeline_options}
+    if settings.backend == "pypdfium2":
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+        format_option["backend"] = PyPdfiumDocumentBackend
+    if password is not None:
+        format_option["backend_options"] = PdfBackendOptions(password=password)
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.PDF],
+        format_options={InputFormat.PDF: PdfFormatOption(**format_option)},
+    )
+    return converter, pipeline_options
+
+
+def _progress_reporter(context: ConversionContext) -> Any:
+    from docling.datamodel.progress import (
+        EnrichmentProgress,
+        PageCompletedProgress,
+        PhaseStartedProgress,
+    )
+
+    def report(event: object) -> None:
+        if isinstance(event, PageCompletedProgress):
+            context.report_progress(
+                event.completed_pages, event.total_pages, f"page {event.page_no}"
+            )
+        elif isinstance(event, EnrichmentProgress):
+            context.report_progress(event.completed_items, event.total_items, event.label)
+        elif isinstance(event, PhaseStartedProgress):
+            context.log(LogLevel.DEBUG, f"phase: {event.phase.value}")
+
+    return report
+
+
+def _engine_error(exc: Exception, has_password: bool) -> EngineError:
+    text = f"{type(exc).__name__}: {exc}"
+    if "password" in text.lower() or "encrypt" in text.lower():
+        message = "Wrong password." if has_password else "The PDF is password-protected."
+        return EngineError(ErrorCode.PASSWORD_REQUIRED, f"{message} ({text})")
+    return EngineError(ErrorCode.CONVERSION_FAILED, text)
+
+
+# --- result --------------------------------------------------------------------------------
+
+
+def _to_document(
+    result: ConversionResult,
+    settings: DoclingSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    from docling.datamodel.base_models import ConversionStatus
+
+    errors = [_error_text(e.module_name, e.error_message) for e in result.errors]
+    if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
+        detail = "; ".join(errors) or result.status.value
+        if "password" in detail.lower():
+            raise EngineError(ErrorCode.PASSWORD_REQUIRED, detail)
+        raise EngineError(ErrorCode.CONVERSION_FAILED, f"Docling failed: {detail}")
+    for error in result.errors:
+        page = error.page_no if error.page_no and error.page_no > 0 else None
+        warnings.append(
+            EngineWarning(
+                code="docling_error",
+                message=_error_text(error.module_name, error.error_message),
+                page=page,
+            )
+        )
+    if result.status is ConversionStatus.PARTIAL_SUCCESS:
+        warnings.append(
+            EngineWarning(
+                code="partial_conversion",
+                message="Docling converted only part of the document; see the other "
+                "warnings for the pages that failed.",
+            )
+        )
+
+    document = result.document
+    blocks = _blocks(document)
+    undecoded = Counter(
+        b.page for b in blocks if b.type is BlockType.FORMULA and b.text == FORMULA_PLACEHOLDER
+    )
+    for page, count in sorted(undecoded.items(), key=lambda item: item[0] or 0):
+        hint = "" if settings.formulas else " Use the mathematics profile to decode formulas."
+        warnings.append(
+            EngineWarning(
+                code="formula_not_decoded",
+                message=f"{count} formula(s) were detected but not converted to LaTeX.{hint}",
+                page=page,
+            )
+        )
+    markdown = document.export_to_markdown()
+    context.log(LogLevel.INFO, f"{len(blocks)} blocks, status {result.status.value}")
+    return ConvertedDocument(
+        engine_id=ENGINE_ID,
+        engine_version=_docling_version(),
+        page_count=result.input.page_count,
+        markdown=markdown if markdown.endswith("\n") else markdown + "\n",
+        blocks=blocks,
+        warnings=warnings,
+        effective_options={
+            **settings.model_dump(mode="json"),
+            "markdown_excludes_furniture": True,
+            "images": "placeholder",
+        },
+    )
+
+
+def _error_text(module: str, message: str) -> str:
+    return f"{module}: {message}" if module else message
+
+
+def _blocks(document: DoclingDocument) -> list[Block]:
+    """Body and furniture (page headers and footers) in reading order.
+
+    The Markdown leaves out furniture, as Docling exports it; the blocks keep it so
+    later stages can verify what was dropped.
+    """
+    from docling_core.types.doc import ContentLayer
+
+    layers = {ContentLayer.BODY, ContentLayer.FURNITURE}
+    blocks: list[Block] = []
+    seen: set[str] = set()
+    for item, _depth in document.iterate_items(included_content_layers=layers):
+        for block_item in _with_captions(item, document):
+            if block_item.self_ref in seen:
+                continue
+            seen.add(block_item.self_ref)
+            block = _block(block_item, document, f"b{len(blocks)}")
+            if block is not None:
+                blocks.append(block)
+    return blocks
+
+
+def _with_captions(item: NodeItem, document: DoclingDocument) -> list[NodeItem]:
+    """A picture's captions are not visited (its children are skipped), so add them."""
+    from docling_core.types.doc import PictureItem
+
+    if not isinstance(item, PictureItem):
+        return [item]
+    return [item, *(ref.resolve(document) for ref in item.captions)]
+
+
+def _block(item: NodeItem, document: DoclingDocument, block_id: str) -> Block | None:
+    from docling_core.types.doc import (
+        CodeItem,
+        DocItem,
+        DocItemLabel,
+        FormulaItem,
+        ListItem,
+        PictureItem,
+        SectionHeaderItem,
+        TableItem,
+        TextItem,
+        TitleItem,
+    )
+
+    if not isinstance(item, DocItem):
+        return None
+    level: int | None = None
+    if isinstance(item, TitleItem):
+        block_type, level = BlockType.HEADING, 1
+        text = f"# {item.text}"
+    elif isinstance(item, SectionHeaderItem):
+        block_type, level = BlockType.HEADING, item.level + 1
+        text = f"{'#' * level} {item.text}"
+    elif isinstance(item, ListItem):
+        block_type = BlockType.LIST
+        marker = item.marker if item.enumerated and item.marker else "-"
+        text = f"{marker} {item.text}"
+    elif isinstance(item, TableItem):
+        block_type = BlockType.TABLE
+        text = item.export_to_markdown(document)
+    elif isinstance(item, FormulaItem):
+        block_type = BlockType.FORMULA
+        text = f"$${item.text}$$" if item.text else FORMULA_PLACEHOLDER
+    elif isinstance(item, CodeItem):
+        block_type = BlockType.CODE
+        text = f"```\n{item.text}\n```"
+    elif isinstance(item, PictureItem):
+        block_type, text = BlockType.IMAGE, IMAGE_PLACEHOLDER
+    elif isinstance(item, TextItem):
+        block_type = {
+            DocItemLabel.CAPTION: BlockType.CAPTION,
+            DocItemLabel.FOOTNOTE: BlockType.FOOTNOTE,
+            DocItemLabel.PAGE_HEADER: BlockType.PAGE_HEADER,
+            DocItemLabel.PAGE_FOOTER: BlockType.PAGE_FOOTER,
+            DocItemLabel.TEXT: BlockType.PARAGRAPH,
+            DocItemLabel.PARAGRAPH: BlockType.PARAGRAPH,
+        }.get(item.label, BlockType.OTHER)
+        text = item.text
+    else:
+        block_type, text = BlockType.OTHER, ""
+
+    page: int | None = None
+    bbox: BBox | None = None
+    metadata: dict[str, Any] = {"label": item.label.value, "ref": item.self_ref}
+    if item.prov:
+        first = item.prov[0]
+        page = first.page_no
+        page_info = document.pages.get(first.page_no)
+        if page_info is not None:
+            box = first.bbox.to_top_left_origin(page_info.size.height)
+            bbox = BBox(x0=box.l, y0=box.t, x1=box.r, y1=box.b)
+        extra_pages = sorted({p.page_no for p in item.prov[1:]} - {page})
+        if extra_pages:
+            metadata["continues_on_pages"] = extra_pages
+    return Block(
+        id=block_id,
+        type=block_type,
+        page=page,
+        text=text,
+        level=level,
+        bbox=bbox,
+        metadata=metadata,
+    )

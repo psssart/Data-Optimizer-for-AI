@@ -9,7 +9,6 @@ import os
 import queue
 import signal
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -19,6 +18,7 @@ from typing import IO, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from dataopt.core.engines.process import kill_tree, new_group_kwargs
 from dataopt.engine_sdk.engine import ErrorCode, LogLevel
 from dataopt.engine_sdk.models import ConvertedDocument, ConvertRequest, EngineInfo
 from dataopt.engine_sdk.protocol import (
@@ -31,6 +31,8 @@ from dataopt.engine_sdk.protocol import (
     HelloMessage,
     InfoMessage,
     LogMessage,
+    PreparedMessage,
+    PrepareMessage,
     ProgressMessage,
     ShutdownMessage,
     WorkerMessage,
@@ -151,8 +153,7 @@ class WorkerClient:
                 errors="replace",
                 bufsize=1,
                 env=env,
-                start_new_session=sys.platform != "win32",
-                creationflags=_creation_flags(),
+                **new_group_kwargs(),
             )
         except OSError as exc:
             raise WorkerStartError(f"Cannot start {self.name}: {exc}") from exc
@@ -216,7 +217,7 @@ class WorkerClient:
         proc = self._proc
         if proc is None or proc.poll() is not None:
             return
-        _kill_tree(proc)
+        kill_tree(proc)
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -270,6 +271,27 @@ class WorkerClient:
                 cancel=cancel,
             )
         return result.document
+
+    def prepare(
+        self,
+        *,
+        on_progress: ProgressCallback | None = None,
+        on_log: LogCallback | None = None,
+        cancel: threading.Event | None = None,
+        timeout: float | None = None,
+    ) -> None:
+        """Ask the engine to download or verify its models. Same errors as ``convert``."""
+        request_id = uuid.uuid4().hex
+        with self._request_lock:
+            self._write(PrepareMessage(id=request_id))
+            self._await(
+                request_id,
+                PreparedMessage,
+                deadline=None if timeout is None else time.monotonic() + timeout,
+                on_progress=on_progress,
+                on_log=on_log,
+                cancel=cancel,
+            )
 
     def _await(
         self,
@@ -402,26 +424,3 @@ _LOG_LEVELS = {
     LogLevel.WARNING: logging.WARNING,
     LogLevel.ERROR: logging.ERROR,
 }
-
-
-def _creation_flags() -> int:
-    if sys.platform != "win32":
-        return 0
-    flags: int = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    return flags | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def _kill_tree(proc: subprocess.Popen[str]) -> None:
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            capture_output=True,
-            check=False,
-        )
-        if proc.poll() is None:
-            proc.kill()
-        return
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        proc.kill()

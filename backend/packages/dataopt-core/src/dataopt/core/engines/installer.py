@@ -1,0 +1,522 @@
+"""Install engines into managed virtual environments with uv.
+
+Layout of ``<data>/engines/<id>/``::
+
+    venv/          the engine's Python environment (``python -m <module>`` runs here)
+    models/        model weights, filled by the worker's ``prepare`` request
+    install.json   what was installed, from where, and whether models are ready
+    .lock          present while an install or uninstall runs
+
+A new environment is built next to the old one (``venv.partial-*``) and only replaces
+it when complete, so a failed or cancelled install leaves the previous one working.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel, ValidationError
+
+from dataopt.core.engines.client import LogCallback, ProgressCallback, WorkerCancelled, WorkerError
+from dataopt.core.engines.manager import EngineManager
+from dataopt.core.engines.process import kill_tree, new_group_kwargs
+from dataopt.core.engines.registry import (
+    EngineSpec,
+    engine_home,
+    managed_venv_dir,
+    models_dir,
+    venv_python,
+)
+from dataopt.core.fsutil import atomic_write_text
+
+UV_ENV_VAR = "DATAOPT_UV"
+"""Path to the ``uv`` executable, if not the bundled or the one on ``PATH``."""
+WHEELS_ENV_VAR = "DATAOPT_ENGINE_WHEELS"
+"""Directory with adapter wheels; used instead of the source checkout when set."""
+INSTALL_RECORD = "install.json"
+LOCK_FILE = ".lock"
+STALE_LOCK_SECONDS = 6 * 3600
+"""Where a lock's owner cannot be checked (Windows), an older lock counts as stale."""
+
+TORCH_BACKENDS = ("auto", "cpu", "cu118", "cu121", "cu124", "cu126", "cu128", "cu130")
+"""Values for ``--torch-backend``. ``auto`` lets uv pick CUDA or CPU from the GPU driver."""
+
+LineCallback = Callable[[str], None]
+
+
+class InstallError(RuntimeError):
+    def __init__(self, message: str, *, details: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.details = details
+
+
+class InstallCancelled(InstallError):
+    def __init__(self, message: str = "Installation was cancelled.") -> None:
+        super().__init__(message)
+
+
+class InstallLocked(InstallError):
+    """Another install or uninstall of the same engine is running."""
+
+
+class UvNotFound(InstallError):
+    pass
+
+
+class SourceKind(StrEnum):
+    WORKSPACE = "workspace"
+    """Editable install from the source checkout (development)."""
+    WHEELS = "wheels"
+    """Adapter wheels from ``DATAOPT_ENGINE_WHEELS`` (packaged application)."""
+
+
+class InstallRecord(BaseModel):
+    engine_id: str
+    distribution: str
+    installed_at: datetime
+    dataopt_version: str
+    source: SourceKind
+    python_version: str | None = None
+    torch_backend: str | None = None
+    packages: list[str] = []
+    """``uv pip freeze`` of the environment."""
+    models_prepared: bool = False
+    models_prepared_at: datetime | None = None
+    models_error: str | None = None
+
+
+@dataclass(frozen=True)
+class PackageSource:
+    kind: SourceKind
+    args: list[str]
+    """Arguments for ``uv pip install`` that name the packages."""
+
+
+# --- locating uv and the packages ----------------------------------------------------
+
+
+def find_uv(environ: Mapping[str, str] | None = None) -> Path:
+    environ = os.environ if environ is None else environ
+    override = environ.get(UV_ENV_VAR)
+    if override:
+        path = Path(override)
+        if not path.is_file():
+            raise UvNotFound(f"{UV_ENV_VAR} points to {path}, which does not exist.")
+        return path
+    try:
+        from uv import find_uv_bin  # the uv PyPI package ships the binary
+    except ImportError:
+        pass
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            return Path(find_uv_bin())
+    found = shutil.which("uv")
+    if found:
+        return Path(found)
+    raise UvNotFound(f"Cannot find uv, which installs engines. Install it or set {UV_ENV_VAR}.")
+
+
+def find_workspace_root(start: Path | None = None) -> Path | None:
+    """The backend source checkout this module runs from, if any."""
+    here = (start or Path(__file__)).resolve()
+    for directory in here.parents:
+        pyproject = directory / "pyproject.toml"
+        if (
+            (directory / "packages" / "engines").is_dir()
+            and pyproject.is_file()
+            and "[tool.uv.workspace]" in pyproject.read_text(encoding="utf-8")
+        ):
+            return directory
+    return None
+
+
+def package_source(spec: EngineSpec, environ: Mapping[str, str] | None = None) -> PackageSource:
+    environ = os.environ if environ is None else environ
+    wheels = environ.get(WHEELS_ENV_VAR)
+    if wheels:
+        return PackageSource(
+            SourceKind.WHEELS, ["--find-links", str(Path(wheels)), spec.distribution]
+        )
+    root = find_workspace_root()
+    if root is not None:
+        adapter = root / "packages" / "engines" / spec.distribution
+        if adapter.is_dir():
+            sdk = root / "packages" / "dataopt-engine-sdk"
+            return PackageSource(SourceKind.WORKSPACE, ["-e", str(sdk), "-e", str(adapter)])
+    raise InstallError(
+        f"No package source for {spec.distribution}: not running from a source checkout "
+        f"and {WHEELS_ENV_VAR} is not set."
+    )
+
+
+# --- install records -----------------------------------------------------------------
+
+
+def record_path(data_dir: Path, engine_id: str) -> Path:
+    return engine_home(data_dir, engine_id) / INSTALL_RECORD
+
+
+def read_record(data_dir: Path, engine_id: str) -> InstallRecord | None:
+    """The install record, or ``None`` if missing or unreadable."""
+    try:
+        text = record_path(data_dir, engine_id).read_text(encoding="utf-8")
+        return InstallRecord.model_validate_json(text)
+    except (OSError, ValidationError):
+        return None
+
+
+def _write_record(data_dir: Path, record: InstallRecord) -> None:
+    atomic_write_text(record_path(data_dir, record.engine_id), record.model_dump_json(indent=2))
+
+
+# --- lock ----------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def engine_lock(data_dir: Path, engine_id: str) -> Iterator[None]:
+    home = engine_home(data_dir, engine_id)
+    home.mkdir(parents=True, exist_ok=True)
+    lock = home / LOCK_FILE
+    for _attempt in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _lock_is_stale(lock):
+                lock.unlink(missing_ok=True)
+                continue
+            raise InstallLocked(
+                f"Engine {engine_id!r} is being installed or removed by another process "
+                f"(lock: {lock})."
+            ) from None
+        with os.fdopen(fd, "w") as handle:
+            handle.write(str(os.getpid()))
+        break
+    else:
+        raise InstallLocked(f"Cannot take the lock {lock}.")
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _lock_is_stale(lock: Path) -> bool:
+    try:
+        pid = int(lock.read_text(encoding="utf-8").strip() or "0")
+        age = time.time() - lock.stat().st_mtime
+    except (OSError, ValueError):
+        return True
+    if sys.platform == "win32":  # os.kill(pid, 0) would terminate the process there
+        return age > STALE_LOCK_SECONDS
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+# --- installer -----------------------------------------------------------------------
+
+
+class EngineInstaller:
+    """Install, prepare and remove engines in the manager's data directory."""
+
+    def __init__(
+        self,
+        manager: EngineManager,
+        *,
+        on_line: LineCallback | None = None,
+        cancel: threading.Event | None = None,
+    ) -> None:
+        self.manager = manager
+        self.on_line = on_line or (lambda _line: None)
+        self.cancel = cancel or threading.Event()
+
+    @property
+    def data_dir(self) -> Path:
+        return self.manager.data_dir
+
+    def install(
+        self,
+        engine_id: str,
+        *,
+        torch_backend: str = "auto",
+        skip_models: bool = False,
+        on_progress: ProgressCallback | None = None,
+        on_log: LogCallback | None = None,
+    ) -> InstallRecord:
+        """Build the engine's environment, then download its models.
+
+        A failure to get the models does not undo the install: it is recorded in
+        ``models_error`` and ``prepare`` can be retried later.
+        """
+        spec = self.manager.spec(engine_id)
+        if torch_backend not in TORCH_BACKENDS:
+            raise InstallError(
+                f"Unknown torch backend {torch_backend!r}; use one of {', '.join(TORCH_BACKENDS)}."
+            )
+        source = package_source(spec, self.manager.environ)
+        uv = find_uv(self.manager.environ)
+        home = engine_home(self.data_dir, engine_id)
+        with engine_lock(self.data_dir, engine_id):
+            partial = home / f"venv.partial-{uuid.uuid4().hex[:8]}"
+            try:
+                self._uv(
+                    uv,
+                    ["venv", "--relocatable", "--no-project", "--python", spec.python, partial],
+                )
+                python = venv_python(partial)
+                args: list[str | Path] = ["pip", "install", "--python", python]
+                if spec.uses_torch:
+                    args += ["--torch-backend", torch_backend]
+                self._uv(uv, [*args, *source.args])
+                packages = self._uv(uv, ["pip", "freeze", "--python", python], echo=False)
+                python_version = _venv_python_version(partial)
+                self._check_environment(engine_id, python, packages)
+                _replace_dir(partial, managed_venv_dir(self.data_dir, engine_id))
+            finally:
+                shutil.rmtree(partial, ignore_errors=True)
+
+            record = InstallRecord(
+                engine_id=engine_id,
+                distribution=spec.distribution,
+                installed_at=datetime.now(UTC),
+                dataopt_version=_dataopt_version(),
+                source=source.kind,
+                python_version=python_version,
+                torch_backend=torch_backend if spec.uses_torch else None,
+                packages=[line for line in packages if line and not line.startswith("#")],
+            )
+            _write_record(self.data_dir, record)
+
+        if not skip_models:
+            record = self._prepare_and_record(engine_id, on_progress, on_log, record)
+        return record
+
+    def prepare(
+        self,
+        engine_id: str,
+        *,
+        on_progress: ProgressCallback | None = None,
+        on_log: LogCallback | None = None,
+    ) -> InstallRecord | None:
+        """Download or verify the engine's models, wherever the engine is installed.
+
+        Raises ``InstallError`` on failure. Returns the updated install record, if the
+        engine has one (only managed installs do).
+        """
+        record = read_record(self.data_dir, engine_id)
+        if record is None:
+            self._prepare(engine_id, on_progress, on_log)
+            return None
+        record = self._prepare_and_record(engine_id, on_progress, on_log, record)
+        if record.models_error is not None:
+            raise InstallError(f"Cannot prepare engine {engine_id!r}: {record.models_error}")
+        return record
+
+    def uninstall(self, engine_id: str, *, keep_models: bool = False) -> bool:
+        """Remove the managed install. Returns ``False`` if there was nothing to remove."""
+        self.manager.spec(engine_id)
+        home = engine_home(self.data_dir, engine_id)
+        if not home.exists():
+            return False
+        with engine_lock(self.data_dir, engine_id):
+            removed = False
+            for child in home.iterdir():
+                if child.name == LOCK_FILE or (keep_models and child.name == "models"):
+                    continue
+                _remove(child)
+                removed = True
+        if not keep_models:
+            with contextlib.suppress(OSError):
+                home.rmdir()
+        return removed
+
+    # --- helpers ---------------------------------------------------------------------
+
+    def _prepare_and_record(
+        self,
+        engine_id: str,
+        on_progress: ProgressCallback | None,
+        on_log: LogCallback | None,
+        record: InstallRecord,
+    ) -> InstallRecord:
+        try:
+            self._prepare(engine_id, on_progress, on_log)
+        except InstallCancelled:
+            record = record.model_copy(
+                update={"models_prepared": False, "models_error": "cancelled"}
+            )
+            _write_record(self.data_dir, record)
+            raise
+        except InstallError as exc:
+            record = record.model_copy(
+                update={"models_prepared": False, "models_error": exc.message}
+            )
+        else:
+            record = record.model_copy(
+                update={
+                    "models_prepared": True,
+                    "models_prepared_at": datetime.now(UTC),
+                    "models_error": None,
+                }
+            )
+        _write_record(self.data_dir, record)
+        return record
+
+    def _prepare(
+        self,
+        engine_id: str,
+        on_progress: ProgressCallback | None,
+        on_log: LogCallback | None,
+    ) -> None:
+        models_dir(self.data_dir, engine_id).mkdir(parents=True, exist_ok=True)
+        try:
+            with self.manager.open_worker(engine_id) as worker:
+                worker.prepare(on_progress=on_progress, on_log=on_log, cancel=self.cancel)
+        except WorkerCancelled as exc:
+            raise InstallCancelled("Model download was cancelled.") from exc
+        except WorkerError as exc:
+            raise InstallError(exc.message, details=exc.details) from exc
+
+    def _check_environment(self, engine_id: str, python: Path, packages: list[str]) -> None:
+        """Start the worker from the new environment and ask for its info.
+
+        Catches environments that install fine but cannot run, such as a PyTorch CUDA
+        build that crashes with the machine's GPU driver.
+        """
+        if self.cancel.is_set():
+            raise InstallCancelled()
+        self.on_line("Checking that the engine starts in the new environment...")
+        try:
+            with self.manager.open_worker(engine_id, python=python) as worker:
+                worker.info()
+        except WorkerError as exc:
+            message = f"The new environment does not work: {exc.message}"
+            if self.manager.spec(engine_id).uses_torch:
+                torch = next((p for p in packages if p.lower().startswith("torch==")), None)
+                message += (
+                    f" It has {torch or 'no PyTorch'}. If the build does not suit this "
+                    "machine's GPU driver, install again with --torch-backend set to an "
+                    "older CUDA version (for example cu128) or cpu."
+                )
+            raise InstallError(message, details=exc.details) from exc
+
+    def _uv(self, uv: Path, args: Sequence[str | Path], *, echo: bool = True) -> list[str]:
+        """Run uv and return its output lines.
+
+        With ``echo``, stdout and stderr are streamed to ``on_line``; without it, only
+        stdout is kept (for commands whose output is parsed).
+        """
+        if self.cancel.is_set():
+            raise InstallCancelled()
+        command = [str(uv), *(str(arg) for arg in args)]
+        env = {
+            **self.manager.environ,
+            "UV_PYTHON_INSTALL_DIR": str(self.data_dir / "python"),
+            "UV_NO_PROGRESS": "1",
+            "NO_COLOR": "1",
+        }
+        env.pop("VIRTUAL_ENV", None)
+        if echo:
+            self.on_line("$ " + " ".join(command))
+        try:
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT if echo else subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                **new_group_kwargs(),
+            )
+        except OSError as exc:
+            raise InstallError(f"Cannot run uv: {exc}") from exc
+
+        done = threading.Event()
+
+        def watch() -> None:
+            while not done.is_set():
+                if self.cancel.wait(0.2):
+                    if not done.is_set():
+                        kill_tree(proc)
+                    return
+
+        watcher = threading.Thread(target=watch, name="uv-cancel", daemon=True)
+        watcher.start()
+        lines: list[str] = []
+        assert proc.stdout is not None
+        try:
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                lines.append(line)
+                if echo:
+                    self.on_line(line)
+            code = proc.wait()
+        finally:
+            done.set()
+            watcher.join()
+        if self.cancel.is_set():
+            raise InstallCancelled()
+        if code != 0:
+            tail = "\n".join(lines[-40:])
+            raise InstallError(f"uv {args[0]} failed with exit code {code}.", details=tail)
+        return lines
+
+
+def _venv_python_version(venv: Path) -> str | None:
+    try:
+        text = (venv / "pyvenv.cfg").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in ("version_info", "version"):
+            return value.strip()
+    return None
+
+
+def _replace_dir(source: Path, target: Path) -> None:
+    previous: Path | None = None
+    if target.exists():
+        previous = target.with_name(f"{target.name}.old-{uuid.uuid4().hex[:8]}")
+        os.rename(target, previous)
+    try:
+        os.rename(source, target)
+    except OSError:
+        if previous is not None:
+            os.rename(previous, target)
+        raise
+    if previous is not None:
+        shutil.rmtree(previous, ignore_errors=True)
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def _dataopt_version() -> str:
+    from dataopt.core.pipeline.runner import dataopt_version
+
+    return dataopt_version()

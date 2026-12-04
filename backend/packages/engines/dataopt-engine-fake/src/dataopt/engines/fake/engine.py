@@ -4,6 +4,10 @@ Each non-empty text line becomes a block (``# `` lines become headings), so test
 real page references from real PDFs. ``engine_options`` switch on failure modes the
 application must handle: slow pages, errors, crashes, stray stdout output, ignored
 cancellation.
+
+``prepare`` writes a small "model" file into the models directory. Environment variables
+control it, since prepare takes no options: ``DATAOPT_FAKE_PREPARE_DELAY`` (seconds per
+step) and ``DATAOPT_FAKE_PREPARE_FAIL=1``.
 """
 
 from __future__ import annotations
@@ -31,10 +35,14 @@ from dataopt.engine_sdk import (
     EngineWarning,
     ErrorCode,
     LogLevel,
+    TaskContext,
+    models_dir,
 )
 
 ENGINE_ID = "fake"
 ALT_ENGINE_ID = "fake-alt"
+MODEL_FILE = "fake-model.txt"
+PREPARE_STEPS = 3
 
 
 class FakeOptions(BaseModel):
@@ -76,6 +84,21 @@ class FakeEngine(ConversionEngine):
             devices=["cpu"],
             problems=["Testing engine: copies the PDF text layer, no layout or OCR."],
         )
+
+    def prepare(self, context: TaskContext) -> None:
+        delay = float(os.environ.get("DATAOPT_FAKE_PREPARE_DELAY", "0"))
+        for step in range(1, PREPARE_STEPS + 1):
+            if delay:
+                time.sleep(delay)
+            context.raise_if_cancelled()
+            context.report_progress(step, PREPARE_STEPS, f"model part {step}")
+        if os.environ.get("DATAOPT_FAKE_PREPARE_FAIL") == "1":
+            raise EngineError(ErrorCode.INTERNAL, "Model download failed (requested by the test).")
+        target = models_dir()
+        if target is not None:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / MODEL_FILE).write_text(f"fake model {_version()}\n", encoding="utf-8")
+        context.log(LogLevel.INFO, "models ready")
 
     def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
         try:

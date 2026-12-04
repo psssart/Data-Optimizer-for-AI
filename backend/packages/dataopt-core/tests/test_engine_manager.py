@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,15 @@ from dataopt.core.engines import (
     EngineNotInstalled,
     EngineSpec,
     EngineState,
+    RequestFailed,
     UnknownEngineError,
+    WorkerCancelled,
     WorkerError,
 )
 from dataopt.core.engines.registry import (
     LocationSource,
     managed_venv_dir,
+    models_dir,
     python_env_var,
     venv_python,
 )
@@ -73,3 +77,32 @@ def test_managed_venv_is_preferred_to_current(tmp_path: Path) -> None:
 def test_worker_must_report_the_expected_id(tmp_path: Path) -> None:
     with pytest.raises(WorkerError, match="expected 'liar'"):
         EngineManager(tmp_path, specs=SPECS, environ={}).open_worker("liar")
+
+
+def test_worker_prepares_into_models_dir(tmp_path: Path) -> None:
+    manager = EngineManager(tmp_path, specs=SPECS, environ={})
+    assert manager.worker_env("fake")["DATAOPT_ENGINE_MODELS_DIR"] == str(
+        models_dir(tmp_path, "fake")
+    )
+    progress: list[tuple[int, int | None, str | None]] = []
+    logs: list[str] = []
+    with manager.open_worker("fake") as worker:
+        worker.prepare(
+            on_progress=lambda c, t, m: progress.append((c, t, m)),
+            on_log=lambda _level, text: logs.append(text),
+        )
+    assert progress == [(n, 3, f"model part {n}") for n in (1, 2, 3)]
+    assert logs == ["models ready"]
+    assert (models_dir(tmp_path, "fake") / "fake-model.txt").is_file()
+
+
+def test_prepare_failure_and_cancel(tmp_path: Path) -> None:
+    failing = EngineManager(tmp_path, specs=SPECS, environ={"DATAOPT_FAKE_PREPARE_FAIL": "1"})
+    with failing.open_worker("fake") as worker, pytest.raises(RequestFailed, match="download"):
+        worker.prepare()
+
+    slow = EngineManager(tmp_path, specs=SPECS, environ={"DATAOPT_FAKE_PREPARE_DELAY": "0.3"})
+    cancel = threading.Event()
+    with slow.open_worker("fake") as worker, pytest.raises(WorkerCancelled) as caught:
+        worker.prepare(on_progress=lambda *_: cancel.set(), cancel=cancel)
+    assert not caught.value.killed

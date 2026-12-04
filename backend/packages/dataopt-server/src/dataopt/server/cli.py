@@ -19,7 +19,20 @@ from typing import Any, TextIO
 
 from pydantic import ValidationError
 
-from dataopt.core.engines import EngineManager, EngineState, EngineStatus, UnknownEngineError
+from dataopt.core.engines import (
+    TORCH_BACKENDS,
+    EngineInstaller,
+    EngineManager,
+    EngineState,
+    EngineStatus,
+    InstallCancelled,
+    InstallError,
+    InstallLocked,
+    InstallRecord,
+    UnknownEngineError,
+    UvNotFound,
+    read_record,
+)
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
 from dataopt.core.pipeline import (
@@ -42,11 +55,12 @@ from dataopt.core.settings import (
     default_settings_path,
     load_settings,
 )
-from dataopt.engine_sdk import ConversionProfile, ConvertOptions, OcrMode, PageRange
+from dataopt.engine_sdk import ConversionProfile, ConvertOptions, LogLevel, OcrMode, PageRange
 
 EXIT_OK = 0
 EXIT_PROBLEMS = 1
 EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
 
 _ISSUE_TEXT = {
     EntryIssue.OUTPUT_COLLISION: "output name collides with another file (case-insensitive)",
@@ -85,8 +99,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("settings", help="show the settings file location and values")
 
-    engines = commands.add_parser("engines", help="list conversion engines and their status")
+    engines = commands.add_parser(
+        "engines", help="list conversion engines and their status, or install and remove them"
+    )
     engines.add_argument("--json", action="store_true", help="machine-readable output")
+    engine_commands = engines.add_subparsers(dest="engines_command", metavar="ACTION")
+    install = engine_commands.add_parser(
+        "install", help="create the engine's own Python environment and download its models"
+    )
+    install.add_argument("engine", help="engine id")
+    install.add_argument(
+        "--torch-backend",
+        choices=TORCH_BACKENDS,
+        default="auto",
+        help="PyTorch build: auto detects the GPU driver; cpu skips CUDA (default: auto)",
+    )
+    install.add_argument("--skip-models", action="store_true", help="do not download models now")
+    prepare = engine_commands.add_parser("prepare", help="download or verify the engine's models")
+    prepare.add_argument("engine", help="engine id")
+    uninstall = engine_commands.add_parser(
+        "uninstall", help="remove the engine's environment (and its models)"
+    )
+    uninstall.add_argument("engine", help="engine id")
+    uninstall.add_argument(
+        "--keep-models", action="store_true", help="keep downloaded models for a reinstall"
+    )
 
     convert = commands.add_parser(
         "convert", help="convert the PDFs in a directory to Markdown, mirroring the tree"
@@ -379,30 +416,125 @@ _STATE_TEXT = {
 
 
 def _cmd_engines(args: argparse.Namespace, out: TextIO) -> int:
-    statuses = EngineManager(default_data_dir()).statuses()
+    manager = EngineManager(default_data_dir())
+    if args.engines_command is not None:
+        return _cmd_engine_action(args, manager, out)
+    statuses = manager.statuses()
+    records = {s.id: read_record(manager.data_dir, s.id) for s in statuses}
     if args.json:
-        json.dump([s.model_dump(mode="json") for s in statuses], out, indent=2)
+        payload = []
+        for status in statuses:
+            record = records[status.id]
+            payload.append(
+                {
+                    **status.model_dump(mode="json"),
+                    "install": record.model_dump(mode="json", exclude={"packages"})
+                    if record
+                    else None,
+                }
+            )
+        json.dump(payload, out, indent=2)
         out.write("\n")
         return EXIT_OK
     for status in statuses:
-        _print_engine(status, out)
+        _print_engine(status, records[status.id], out)
     return EXIT_OK
 
 
-def _print_engine(status: EngineStatus, out: TextIO) -> None:
+def _print_engine(status: EngineStatus, record: InstallRecord | None, out: TextIO) -> None:
     testing = "  [testing]" if status.testing else ""
     version = f" {status.info.version}" if status.info else ""
     print(f"{status.id}{version}: {_STATE_TEXT[status.state]}{testing}", file=out)
     print(f"  {status.name}", file=out)
     if status.location:
         print(f"  python: {status.location.python} ({status.location.source.value})", file=out)
+    if record:
+        backend = f", torch {record.torch_backend}" if record.torch_backend else ""
+        print(
+            f"  installed: {record.installed_at:%Y-%m-%d %H:%M} UTC from {record.source.value}"
+            f"{backend}",
+            file=out,
+        )
+        if record.models_prepared:
+            print("  models: ready", file=out)
+        else:
+            reason = record.models_error or "not downloaded"
+            print(f"  models: {reason} (run: dataopt engines prepare {status.id})", file=out)
     if status.info:
         info = status.info
         print(f"  license: {info.license}; devices: {', '.join(info.devices) or '-'}", file=out)
+        for model_license in info.model_licenses:
+            print(f"  model license: {model_license}", file=out)
         for problem in info.problems:
             print(f"  note: {problem}", file=out)
     if status.error:
         print(f"  error: {status.error}", file=out)
+
+
+def _cmd_engine_action(args: argparse.Namespace, manager: EngineManager, out: TextIO) -> int:
+    def on_line(line: str) -> None:
+        print(f"  {line}", file=out, flush=True)
+
+    def on_progress(current: int, total: int | None, message: str | None) -> None:
+        step = f"[{current}/{total}]" if total else f"[{current}]"
+        print(f"  {step} {message or ''}".rstrip(), file=out, flush=True)
+
+    def on_log(level: LogLevel, message: str) -> None:
+        if level is not LogLevel.DEBUG:
+            print(f"  {level.value}: {message}", file=out, flush=True)
+
+    cancel = threading.Event()
+    installer = EngineInstaller(manager, on_line=on_line, cancel=cancel)
+    engine_id: str = args.engine
+    try:
+        manager.spec(engine_id)
+        with _cancel_on_interrupt(cancel):
+            if args.engines_command == "install":
+                print(f"Installing {engine_id} into {manager.data_dir / 'engines'}", file=out)
+                record = installer.install(
+                    engine_id,
+                    torch_backend=args.torch_backend,
+                    skip_models=args.skip_models,
+                    on_progress=on_progress,
+                    on_log=on_log,
+                )
+                print(f"Installed {engine_id} ({len(record.packages)} packages).", file=out)
+                if args.skip_models:
+                    print(f"Models: run `dataopt engines prepare {engine_id}`.", file=out)
+                    return EXIT_OK
+                if record.models_error is not None:
+                    print(
+                        f"error: models are not ready: {record.models_error}\n"
+                        f"Retry with `dataopt engines prepare {engine_id}`.",
+                        file=sys.stderr,
+                    )
+                    return EXIT_PROBLEMS
+                print("Models are ready.", file=out)
+            elif args.engines_command == "prepare":
+                print(f"Preparing models for {engine_id}", file=out)
+                installer.prepare(engine_id, on_progress=on_progress, on_log=on_log)
+                print("Models are ready.", file=out)
+            else:
+                if installer.uninstall(engine_id, keep_models=args.keep_models):
+                    kept = " (models kept)" if args.keep_models else ""
+                    print(f"Removed {engine_id}{kept}.", file=out)
+                else:
+                    print(f"{engine_id} has no managed install.", file=out)
+    except UnknownEngineError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except InstallCancelled as exc:
+        print(f"cancelled: {exc.message}", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except (UvNotFound, InstallLocked) as exc:
+        print(f"error: {exc.message}", file=sys.stderr)
+        return EXIT_USAGE
+    except InstallError as exc:
+        print(f"error: {exc.message}", file=sys.stderr)
+        if exc.details:
+            print(exc.details, file=sys.stderr)
+        return EXIT_PROBLEMS
+    return EXIT_OK
 
 
 # --- convert --------------------------------------------------------------------------

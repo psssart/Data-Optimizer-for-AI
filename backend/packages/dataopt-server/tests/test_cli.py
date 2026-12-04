@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -205,3 +206,41 @@ def test_convert_usage_errors(
     )
     assert code == EXIT_USAGE
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
+def test_engine_install_prepare_uninstall(
+    tmp_path: Path,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = tmp_path / "s.json"
+    code, output = run("engines", "install", "fake", "--skip-models", settings=settings)
+    assert code == EXIT_OK, capsys.readouterr().err
+    assert "Installed fake (" in output and "dataopt engines prepare fake" in output
+
+    code, output = run("engines", settings=settings)
+    assert "(managed)" in output and "models: not downloaded" in output
+
+    code, output = run("engines", "prepare", "fake", settings=settings)
+    assert code == EXIT_OK and "[3/3] model part 3" in output and "Models are ready." in output
+
+    code, output = run("engines", "--json", settings=settings)
+    install = json.loads(output)[0]["install"]
+    assert install["models_prepared"] and "packages" not in install
+
+    monkeypatch.setenv("DATAOPT_FAKE_PREPARE_FAIL", "1")
+    code, _ = run("engines", "prepare", "fake", settings=settings)
+    assert code == EXIT_PROBLEMS and "download failed" in capsys.readouterr().err
+    monkeypatch.delenv("DATAOPT_FAKE_PREPARE_FAIL")
+
+    code, output = run("engines", "uninstall", "fake", "--keep-models", settings=settings)
+    assert code == EXIT_OK and output.startswith("Removed fake")
+    assert (data_dir / "engines" / "fake" / "models" / "fake-model.txt").is_file()
+    code, output = run("engines", "uninstall", "fake", settings=settings)
+    assert code == EXIT_OK
+    code, output = run("engines", "uninstall", "fake", settings=settings)
+    assert "fake has no managed install." in output
+
+    assert run("engines", "install", "nope", settings=settings)[0] == EXIT_USAGE

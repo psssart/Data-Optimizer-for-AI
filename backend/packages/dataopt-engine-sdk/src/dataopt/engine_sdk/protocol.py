@@ -3,9 +3,10 @@
 The application starts ``python -m <engine module>`` inside the engine's environment.
 
 1. The worker writes ``hello`` (protocol version, engine id, pid).
-2. The application sends requests, one at a time: ``get_info`` or ``convert``.
-3. While converting, the worker writes ``progress`` and ``log`` messages, then exactly
-   one ``info``/``converted`` or ``error`` message carrying the request's id.
+2. The application sends requests, one at a time: ``get_info``, ``prepare`` (download
+   models) or ``convert``.
+3. While working, the worker writes ``progress`` and ``log`` messages, then exactly
+   one ``info``/``prepared``/``converted`` or ``error`` message carrying the request's id.
 4. ``cancel`` may be sent at any time for the running request. ``shutdown``, or closing
    stdin, ends the worker.
 
@@ -38,6 +39,11 @@ class ConvertMessage(BaseModel):
     request: ConvertRequest
 
 
+class PrepareMessage(BaseModel):
+    type: Literal["prepare"] = "prepare"
+    id: str
+
+
 class CancelMessage(BaseModel):
     type: Literal["cancel"] = "cancel"
     id: str
@@ -48,7 +54,7 @@ class ShutdownMessage(BaseModel):
 
 
 ParentMessage = Annotated[
-    GetInfoMessage | ConvertMessage | CancelMessage | ShutdownMessage,
+    GetInfoMessage | PrepareMessage | ConvertMessage | CancelMessage | ShutdownMessage,
     Field(discriminator="type"),
 ]
 
@@ -89,6 +95,11 @@ class ConvertedMessage(BaseModel):
     document: ConvertedDocument
 
 
+class PreparedMessage(BaseModel):
+    type: Literal["prepared"] = "prepared"
+    id: str
+
+
 class ErrorMessage(BaseModel):
     type: Literal["error"] = "error"
     id: str | None
@@ -100,7 +111,13 @@ class ErrorMessage(BaseModel):
 
 
 WorkerMessage = Annotated[
-    HelloMessage | ProgressMessage | LogMessage | InfoMessage | ConvertedMessage | ErrorMessage,
+    HelloMessage
+    | ProgressMessage
+    | LogMessage
+    | InfoMessage
+    | PreparedMessage
+    | ConvertedMessage
+    | ErrorMessage,
     Field(discriminator="type"),
 ]
 

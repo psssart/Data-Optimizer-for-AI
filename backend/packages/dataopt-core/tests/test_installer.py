@@ -1,0 +1,183 @@
+"""EngineInstaller with real uv, installing the fake engine from the source checkout."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import shutil
+import threading
+from pathlib import Path
+
+import pytest
+
+from dataopt.core.engines import (
+    EngineInstaller,
+    EngineManager,
+    InstallCancelled,
+    InstallError,
+    InstallLocked,
+    UvNotFound,
+    read_record,
+)
+from dataopt.core.engines.installer import (
+    LOCK_FILE,
+    SourceKind,
+    engine_lock,
+    find_uv,
+    find_workspace_root,
+    package_source,
+)
+from dataopt.core.engines.registry import (
+    ENGINE_SPECS,
+    LocationSource,
+    engine_home,
+    managed_venv_dir,
+    models_dir,
+)
+
+FAKE = ENGINE_SPECS["fake"]
+
+needs_uv = pytest.mark.skipif(
+    shutil.which("uv") is None and "DATAOPT_UV" not in os.environ, reason="uv is not installed"
+)
+
+
+def _manager(data_dir: Path, **environ: str) -> EngineManager:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DATAOPT_")}
+    return EngineManager(data_dir, specs={"fake": FAKE}, environ={**env, **environ})
+
+
+def test_package_sources(tmp_path: Path) -> None:
+    root = find_workspace_root()
+    assert root is not None and (root / "packages" / "engines").is_dir()
+    workspace = package_source(FAKE, {})
+    assert workspace.kind is SourceKind.WORKSPACE
+    assert workspace.args[-1].endswith("dataopt-engine-fake")
+
+    wheels = package_source(FAKE, {"DATAOPT_ENGINE_WHEELS": str(tmp_path)})
+    assert wheels.kind is SourceKind.WHEELS
+    assert wheels.args == ["--find-links", str(tmp_path), "dataopt-engine-fake"]
+
+
+def test_find_uv_override(tmp_path: Path) -> None:
+    with pytest.raises(UvNotFound):
+        find_uv({"DATAOPT_UV": str(tmp_path / "missing-uv")})
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("")
+    assert find_uv({"DATAOPT_UV": str(fake_uv)}) == fake_uv
+
+
+def test_lock(tmp_path: Path) -> None:
+    with engine_lock(tmp_path, "fake"):
+        lock = engine_home(tmp_path, "fake") / LOCK_FILE
+        assert lock.read_text() == str(os.getpid())
+        with pytest.raises(InstallLocked), engine_lock(tmp_path, "fake"):
+            pass
+    assert not lock.exists()
+
+    # A lock left by a process that no longer exists is taken over.
+    lock.write_text("999999999")
+    with engine_lock(tmp_path, "fake"):
+        assert lock.read_text() == str(os.getpid())
+
+
+def test_rejects_unknown_torch_backend(tmp_path: Path) -> None:
+    with pytest.raises(InstallError, match="torch backend"):
+        EngineInstaller(_manager(tmp_path)).install("fake", torch_backend="rocm")
+
+
+def test_prepare_without_managed_install(tmp_path: Path) -> None:
+    """The fake engine runs from the current environment; prepare still fills models/."""
+    installer = EngineInstaller(_manager(tmp_path))
+    assert installer.prepare("fake") is None
+    assert (models_dir(tmp_path, "fake") / "fake-model.txt").is_file()
+
+    failing = EngineInstaller(_manager(tmp_path, DATAOPT_FAKE_PREPARE_FAIL="1"))
+    with pytest.raises(InstallError, match="download failed"):
+        failing.prepare("fake")
+
+
+@needs_uv
+def test_install_prepare_uninstall(tmp_path: Path) -> None:
+    lines: list[str] = []
+    progress: list[int] = []
+    manager = _manager(tmp_path)
+    installer = EngineInstaller(manager, on_line=lines.append)
+
+    record = installer.install("fake", on_progress=lambda c, _t, _m: progress.append(c))
+    assert record.source is SourceKind.WORKSPACE and record.models_prepared
+    assert record.torch_backend is None and record.python_version
+    assert any(p.startswith("pypdfium2==") for p in record.packages)
+    assert any(line.startswith("$ ") and " venv " in line for line in lines)
+    assert progress == [1, 2, 3]
+    assert read_record(tmp_path, "fake") == record
+    assert (models_dir(tmp_path, "fake") / "fake-model.txt").is_file()
+    assert not list(engine_home(tmp_path, "fake").glob("venv.*"))
+
+    status = manager.status("fake")
+    assert status.available and status.location is not None
+    assert status.location.source is LocationSource.MANAGED
+
+    # A failed model download keeps the install and is recorded; prepare can retry.
+    failing = EngineInstaller(_manager(tmp_path, DATAOPT_FAKE_PREPARE_FAIL="1"))
+    with pytest.raises(InstallError, match="download failed"):
+        failing.prepare("fake")
+    stored = read_record(tmp_path, "fake")
+    assert stored is not None and not stored.models_prepared
+    assert stored.models_error and "download failed" in stored.models_error
+    retried = installer.prepare("fake")
+    assert retried is not None and retried.models_prepared and retried.models_error is None
+
+    assert installer.uninstall("fake", keep_models=True)
+    assert not managed_venv_dir(tmp_path, "fake").exists()
+    assert read_record(tmp_path, "fake") is None
+    assert (models_dir(tmp_path, "fake") / "fake-model.txt").is_file()
+
+    assert installer.uninstall("fake")
+    assert not engine_home(tmp_path, "fake").exists()
+    assert not installer.uninstall("fake")
+
+
+@needs_uv
+def test_cancel_keeps_previous_state(tmp_path: Path) -> None:
+    cancel = threading.Event()
+
+    def on_line(line: str) -> None:
+        if line.startswith("$ ") and " pip install " in line:
+            cancel.set()
+
+    installer = EngineInstaller(_manager(tmp_path), on_line=on_line, cancel=cancel)
+    with pytest.raises(InstallCancelled):
+        installer.install("fake")
+    home = engine_home(tmp_path, "fake")
+    assert not managed_venv_dir(tmp_path, "fake").exists()
+    assert not list(home.glob("venv.*"))
+    assert not (home / LOCK_FILE).exists()
+    assert read_record(tmp_path, "fake") is None
+
+
+@needs_uv
+def test_cancel_during_model_download(tmp_path: Path) -> None:
+    cancel = threading.Event()
+    manager = _manager(tmp_path, DATAOPT_FAKE_PREPARE_DELAY="0.3")
+    installer = EngineInstaller(manager, cancel=cancel)
+    with pytest.raises(InstallCancelled):
+        installer.install("fake", on_progress=lambda *_: cancel.set())
+    record = read_record(tmp_path, "fake")
+    assert record is not None and not record.models_prepared
+    assert record.models_error == "cancelled"
+    assert managed_venv_dir(tmp_path, "fake").exists()
+
+
+@needs_uv
+def test_environment_that_cannot_start_is_not_installed(tmp_path: Path) -> None:
+    broken = dataclasses.replace(FAKE, module="dataopt.engines.does_not_exist", uses_torch=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DATAOPT_")}
+    manager = EngineManager(tmp_path, specs={"fake": broken}, environ=env)
+    with pytest.raises(InstallError, match="does not work") as caught:
+        EngineInstaller(manager).install("fake", torch_backend="cpu")
+    assert "--torch-backend" in caught.value.message
+    assert caught.value.details and "No module named" in caught.value.details
+    assert not managed_venv_dir(tmp_path, "fake").exists()
+    assert not list(engine_home(tmp_path, "fake").glob("venv.*"))
+    assert read_record(tmp_path, "fake") is None

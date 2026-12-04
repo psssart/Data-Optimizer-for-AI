@@ -23,6 +23,11 @@ class EngineSpec:
     """Python distribution that provides the adapter."""
     testing: bool = False
     """Only for tests and development; hidden from end users."""
+    python: str = "3.12"
+    """Python version for the managed environment."""
+    uses_torch: bool = False
+    """Installs PyTorch, so the installer picks a CPU or CUDA build (``--torch-backend``)."""
+    homepage: str | None = None
 
 
 ENGINE_SPECS: dict[str, EngineSpec] = {
@@ -35,9 +40,17 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             distribution="dataopt-engine-fake",
             testing=True,
         ),
+        EngineSpec(
+            id="docling",
+            name="Docling",
+            module="dataopt.engines.docling",
+            distribution="dataopt-engine-docling",
+            uses_torch=True,
+            homepage="https://github.com/docling-project/docling",
+        ),
     ]
 }
-"""Docling, MinerU and Marker are added with their adapters."""
+"""MinerU and Marker are added with their adapters."""
 
 
 class LocationSource(StrEnum):
@@ -58,8 +71,18 @@ def python_env_var(engine_id: str) -> str:
     return f"DATAOPT_ENGINE_{engine_id.upper().replace('-', '_')}_PYTHON"
 
 
+def engine_home(data_dir: Path, engine_id: str) -> Path:
+    """Everything the application keeps for one engine: venv, models, install record."""
+    return data_dir / "engines" / engine_id
+
+
 def managed_venv_dir(data_dir: Path, engine_id: str) -> Path:
-    return data_dir / "engines" / engine_id / "venv"
+    return engine_home(data_dir, engine_id) / "venv"
+
+
+def models_dir(data_dir: Path, engine_id: str) -> Path:
+    """Passed to the worker as ``DATAOPT_ENGINE_MODELS_DIR``, whichever Python runs it."""
+    return engine_home(data_dir, engine_id) / "models"
 
 
 def venv_python(venv: Path) -> Path:

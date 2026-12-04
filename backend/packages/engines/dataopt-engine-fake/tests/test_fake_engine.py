@@ -14,6 +14,7 @@ from dataopt.engine_sdk import (
     EngineError,
     ErrorCode,
     PageRange,
+    TaskContext,
 )
 from dataopt.engines.fake import AltFakeEngine, FakeEngine
 
@@ -96,3 +97,18 @@ def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
     assert AltFakeEngine().get_info().id == "fake-alt"
+
+
+def test_prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATAOPT_ENGINE_MODELS_DIR", str(tmp_path / "models"))
+    progress: list[int] = []
+    FakeEngine().prepare(TaskContext(report_progress=lambda c, _t, _m: progress.append(c)))
+    assert progress == [1, 2, 3]
+    assert (tmp_path / "models" / "fake-model.txt").is_file()
+
+    with pytest.raises(ConversionCancelled):
+        FakeEngine().prepare(TaskContext(is_cancelled=lambda: True))
+
+    monkeypatch.setenv("DATAOPT_FAKE_PREPARE_FAIL", "1")
+    with pytest.raises(EngineError, match="download failed"):
+        FakeEngine().prepare(TaskContext())
