@@ -34,7 +34,7 @@ from dataopt.core.engines import (
     read_record,
 )
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
-from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
+from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.pipeline import (
     EngineSelectionError,
     ExistingOutput,
@@ -586,17 +586,6 @@ def _job_options(args: argparse.Namespace, settings: Settings) -> JobOptions:
         raise _UsageError(str(exc)) from exc
 
 
-def _select_entries(manifest: Manifest, files: list[str]) -> list[ManifestEntry]:
-    if not files:
-        return list(manifest.entries)
-    by_path = {e.relative_path: e for e in manifest.entries}
-    wanted = [f.replace("\\", "/").strip("/") for f in files]
-    missing = [f for f in wanted if f not in by_path]
-    if missing:
-        raise _UsageError(f"not among the scanned PDFs: {', '.join(missing)}")
-    return [by_path[f] for f in dict.fromkeys(wanted)]
-
-
 @contextmanager
 def _cancel_on_interrupt(cancel: threading.Event) -> Iterator[None]:
     """First Ctrl-C cancels the job cleanly; a second one aborts."""
@@ -622,8 +611,8 @@ def _cmd_convert(args: argparse.Namespace, settings: Settings, out: TextIO) -> i
     try:
         options = _job_options(args, settings)
         manifest = _scan(args, settings)
-        entries = _select_entries(manifest, args.file)
-    except (_UsageError, ScanConfigError) as exc:
+        entries = manifest.select(args.file or None)
+    except (_UsageError, ScanConfigError, UnknownEntriesError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
     if not entries:

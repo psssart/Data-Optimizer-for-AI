@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -74,3 +75,24 @@ class Manifest(BaseModel):
     def output_path(self, entry: ManifestEntry) -> Path:
         """Absolute output path for an entry."""
         return self.output_root.joinpath(*entry.output_relative_path.split("/"))
+
+    def select(self, relative_paths: Sequence[str] | None) -> list[ManifestEntry]:
+        """Entries with these relative paths, in the given order without repeats.
+
+        ``None`` selects every entry. Backslashes and leading/trailing slashes are
+        normalized. Raises ``UnknownEntriesError`` naming every path not in the manifest.
+        """
+        if relative_paths is None:
+            return list(self.entries)
+        by_path = {e.relative_path: e for e in self.entries}
+        wanted = [p.replace("\\", "/").strip("/") for p in relative_paths]
+        missing = [p for p in wanted if p not in by_path]
+        if missing:
+            raise UnknownEntriesError(missing)
+        return [by_path[p] for p in dict.fromkeys(wanted)]
+
+
+class UnknownEntriesError(ValueError):
+    def __init__(self, paths: list[str]) -> None:
+        super().__init__(f"not among the scanned PDFs: {', '.join(paths)}")
+        self.paths = paths

@@ -1,6 +1,12 @@
-import type { Manifest } from "@/api/client";
+import { useEffect, useState } from "react";
+
+import { call, type JobStats, type Manifest } from "@/api/client";
+import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useJobs } from "@/jobs/JobsContext";
+import { isActive } from "@/jobs/state";
+import { plural } from "@/lib/format";
 
 interface Stat {
   label: string;
@@ -9,24 +15,58 @@ interface Stat {
 }
 
 export function Dashboard({ manifest }: { manifest: Manifest | null }) {
+  const { client } = useBackend();
+  const { jobs, historyVersion } = useJobs();
+  const [stats, setStats] = useState<JobStats | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reload when a job finishes or is removed; running jobs show in the queue.
+  useEffect(() => {
+    if (!client) return;
+    call(client.GET("/api/v1/jobs/stats")).then(
+      (next) => {
+        setStats(next);
+        setError(null);
+      },
+      (exc: Error) => setError(exc.message),
+    );
+  }, [client, historyVersion]);
+
   const files = manifest?.entries?.length;
-  const stats: Stat[] = [
+  const active = jobs.filter((j) => isActive(j.status)).length;
+  const value = (n: number | undefined) => (n === undefined ? "—" : n.toLocaleString());
+  const history = stats ? `over ${plural(stats.jobs, "job")} in the history` : "job history";
+  const cards: Stat[] = [
     {
       label: "PDF files detected",
-      value: files === undefined ? "—" : String(files),
+      value: value(files),
       note: manifest ? "from the last scan" : "scan a folder in File Explorer",
     },
-    { label: "Successful conversions", value: "—", note: "available once engines land" },
-    { label: "Failed conversions", value: "—", note: "available once engines land" },
-    { label: "Total pages", value: "—", note: "counted during conversion" },
+    {
+      label: "Files processed",
+      value: value(stats?.files_processed),
+      note: active > 0 ? `${plural(active, "job")} still active` : history,
+    },
+    {
+      label: "Successful conversions",
+      value: value(stats?.converted),
+      note: stats?.skipped ? `${stats.skipped} skipped (output existed)` : history,
+    },
+    {
+      label: "Failed conversions",
+      value: value(stats?.failed),
+      note: stats?.cancelled ? `${stats.cancelled} cancelled` : history,
+    },
+    { label: "Total pages", value: value(stats?.pages_converted), note: "in converted files" },
     { label: "Estimated tokens saved", value: "—", note: "estimate, not measured API usage" },
   ];
 
   return (
     <div>
-      <ScreenHeader title="Dashboard" description="Overview of the current session." />
+      <ScreenHeader title="Dashboard" description="Overview of conversions so far." />
+      {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
-        {stats.map((stat) => (
+        {cards.map((stat) => (
           <Card key={stat.label} className="gap-2">
             <CardHeader>
               <CardDescription>{stat.label}</CardDescription>

@@ -16,6 +16,7 @@ Handshake with the parent process:
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import os
@@ -23,12 +24,13 @@ import secrets
 import socket
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
 import uvicorn
 
-from dataopt.server.api import API_VERSION, ServerConfig, create_app
+from dataopt.server.api import API_VERSION, ServerConfig, close_app, create_app
 
 TOKEN_ENV_VAR = "DATAOPT_TOKEN"
 
@@ -53,17 +55,28 @@ def ensure_loopback(host: str) -> None:
 
 class _SidecarServer(uvicorn.Server):
     def __init__(
-        self, config: uvicorn.Config, ready_message: dict[str, object], ready_out: TextIO
+        self,
+        config: uvicorn.Config,
+        ready_message: dict[str, object],
+        ready_out: TextIO,
+        before_shutdown: Callable[[], None],
     ) -> None:
         super().__init__(config)
         self._ready_message = ready_message
         self._ready_out = ready_out
+        self._before_shutdown = before_shutdown
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets=sockets)
         if not self.should_exit:
             self._ready_out.write(json.dumps(self._ready_message) + "\n")
             self._ready_out.flush()
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        # First stop the running job and end the event streams; uvicorn would otherwise
+        # wait for those open responses until its graceful-shutdown timeout.
+        await asyncio.to_thread(self._before_shutdown)
+        await super().shutdown(sockets=sockets)
 
 
 def _watch_stdin(server: uvicorn.Server) -> None:
@@ -106,8 +119,10 @@ def run_server(
     if env_token is None:
         ready["token"] = token
 
-    config = uvicorn.Config(app, log_level=log_level, access_log=False, lifespan="off")
-    server = _SidecarServer(config, ready, ready_out or sys.stdout)
+    config = uvicorn.Config(
+        app, log_level=log_level, access_log=False, lifespan="off", timeout_graceful_shutdown=5
+    )
+    server = _SidecarServer(config, ready, ready_out or sys.stdout, lambda: close_app(app))
     if exit_on_stdin_close:
         threading.Thread(target=_watch_stdin, args=(server,), daemon=True).start()
     server.run(sockets=[sock])

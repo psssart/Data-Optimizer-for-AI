@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Engines
+         * @description Starts each installed engine's worker briefly; can take a few seconds.
+         */
+        get: operations["engines_api_v1_engines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -32,6 +52,102 @@ export interface paths {
         put?: never;
         /** Inspect */
         post: operations["inspect_api_v1_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description Newest first, with live progress for active jobs.
+         */
+        get: operations["list_jobs_api_v1_jobs_get"];
+        put?: never;
+        /** Submit Job */
+        post: operations["submit_job_api_v1_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Events */
+        get: operations["job_events_api_v1_jobs_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Stats */
+        get: operations["job_stats_api_v1_jobs_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job */
+        get: operations["get_job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Job
+         * @description Remove a finished job from the history. Output files and reports are kept.
+         */
+        delete: operations["delete_job_api_v1_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Job
+         * @description Queued jobs stop at once; a running job stops after the current engine call.
+         */
+        post: operations["cancel_job_api_v1_jobs__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -77,6 +193,124 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Capabilities */
+        Capabilities: {
+            /**
+             * Bbox
+             * @default false
+             */
+            bbox: boolean;
+            /**
+             * Formulas
+             * @default false
+             */
+            formulas: boolean;
+            /**
+             * Gpu
+             * @default false
+             */
+            gpu: boolean;
+            /**
+             * Layout
+             * @default false
+             */
+            layout: boolean;
+            /**
+             * Ocr
+             * @default false
+             */
+            ocr: boolean;
+            /**
+             * Page Refs
+             * @default false
+             */
+            page_refs: boolean;
+            /**
+             * Tables
+             * @default false
+             */
+            tables: boolean;
+        };
+        /**
+         * ConversionDefaults
+         * @description What the UI pre-selects for a new job. Every job stores its own options.
+         */
+        ConversionDefaults: {
+            /**
+             * Device
+             * @default auto
+             */
+            device: string;
+            /** Engine */
+            engine?: string | null;
+            /**
+             * Fallback Engines
+             * @default []
+             */
+            fallback_engines: string[];
+            /** @default auto */
+            ocr: components["schemas"]["OcrMode"];
+            /**
+             * Overwrite
+             * @default false
+             */
+            overwrite: boolean;
+            /** @default balanced */
+            profile: components["schemas"]["ConversionProfile"];
+        };
+        /**
+         * ConversionProfile
+         * @enum {string}
+         */
+        ConversionProfile: "fast" | "balanced" | "high_accuracy" | "mathematics";
+        /** ConvertOptions */
+        ConvertOptions: {
+            /**
+             * Device
+             * @default auto
+             */
+            device: string;
+            /**
+             * Engine Options
+             * @default {}
+             */
+            engine_options: {
+                [key: string]: unknown;
+            };
+            /**
+             * Languages
+             * @default []
+             */
+            languages: string[];
+            /** @default auto */
+            ocr: components["schemas"]["OcrMode"];
+            pages?: components["schemas"]["PageRange"] | null;
+            /** Password */
+            password?: string | null;
+            /** @default balanced */
+            profile: components["schemas"]["ConversionProfile"];
+        };
+        /**
+         * CurrentFile
+         * @description The file a running job is converting, with the engine's latest progress.
+         */
+        CurrentFile: {
+            /**
+             * Current
+             * @default 0
+             */
+            current: number;
+            /** Engine Id */
+            engine_id?: string | null;
+            /** Index */
+            index: number;
+            /** Message */
+            message?: string | null;
+            /** Relative Path */
+            relative_path: string;
+            /** Total */
+            total?: number | null;
+        };
         /** DocumentProperties */
         DocumentProperties: {
             /**
@@ -117,6 +351,103 @@ export interface components {
             tagged: boolean;
             text_layer?: components["schemas"]["TextLayer"] | null;
         };
+        /** EngineAttempt */
+        EngineAttempt: {
+            /** Duration S */
+            duration_s: number;
+            /** Engine Id */
+            engine_id: string;
+            error?: components["schemas"]["FileError"] | null;
+        };
+        /** EngineInfo */
+        EngineInfo: {
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /**
+             * @default {
+             *       "bbox": false,
+             *       "formulas": false,
+             *       "gpu": false,
+             *       "layout": false,
+             *       "ocr": false,
+             *       "page_refs": false,
+             *       "tables": false
+             *     }
+             */
+            capabilities: components["schemas"]["Capabilities"];
+            /**
+             * Devices
+             * @default [
+             *       "cpu"
+             *     ]
+             */
+            devices: string[];
+            /** Homepage */
+            homepage?: string | null;
+            /** Id */
+            id: string;
+            /** License */
+            license: string;
+            /**
+             * Model Licenses
+             * @default []
+             */
+            model_licenses: string[];
+            /** Name */
+            name: string;
+            /**
+             * Problems
+             * @default []
+             */
+            problems: string[];
+            /** Version */
+            version: string;
+        };
+        /** EngineLocation */
+        EngineLocation: {
+            /**
+             * Python
+             * Format: path
+             */
+            python: string;
+            source: components["schemas"]["LocationSource"];
+        };
+        /**
+         * EngineState
+         * @enum {string}
+         */
+        EngineState: "available" | "unavailable" | "not_installed" | "broken";
+        /** EngineStatus */
+        EngineStatus: {
+            /** Error */
+            error?: string | null;
+            /** Error Details */
+            error_details?: string | null;
+            /** Id */
+            id: string;
+            info?: components["schemas"]["EngineInfo"] | null;
+            location?: components["schemas"]["EngineLocation"] | null;
+            /** Name */
+            name: string;
+            state: components["schemas"]["EngineState"];
+            /** Testing */
+            testing: boolean;
+        };
+        /**
+         * EngineWarning
+         * @description Something the engine noticed but could not fix. Reported, never hidden.
+         */
+        EngineWarning: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Page */
+            page?: number | null;
+        };
         /**
          * EntryIssue
          * @description Problems detected for a single file during scanning.
@@ -135,6 +466,86 @@ export interface components {
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
+        };
+        /**
+         * ExistingOutput
+         * @enum {string}
+         */
+        ExistingOutput: "skip" | "overwrite";
+        /** FileError */
+        FileError: {
+            /** Code */
+            code: string;
+            /** Details */
+            details?: string | null;
+            /** Engine Id */
+            engine_id?: string | null;
+            /** Message */
+            message: string;
+            stage: components["schemas"]["Stage"];
+        };
+        /** FileResult */
+        FileResult: {
+            /**
+             * Attempts
+             * @default []
+             */
+            attempts: components["schemas"]["EngineAttempt"][];
+            /**
+             * Duration S
+             * @default 0
+             */
+            duration_s: number;
+            /** Engine Id */
+            engine_id?: string | null;
+            /** Engine Version */
+            engine_version?: string | null;
+            /**
+             * Engine Warnings
+             * @default []
+             */
+            engine_warnings: components["schemas"]["EngineWarning"][];
+            error?: components["schemas"]["FileError"] | null;
+            /**
+             * Fallback Used
+             * @default false
+             */
+            fallback_used: boolean;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Page Count */
+            page_count?: number | null;
+            /** Raw Dir */
+            raw_dir?: string | null;
+            /** Relative Path */
+            relative_path: string;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            status: components["schemas"]["FileStatus"];
+            text_layer?: components["schemas"]["TextLayer"] | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: components["schemas"]["PipelineWarning"][];
+        };
+        /**
+         * FileStatus
+         * @enum {string}
+         */
+        FileStatus: "converted" | "skipped" | "failed" | "cancelled";
+        /** FileUpdatedEvent */
+        FileUpdatedEvent: {
+            file: components["schemas"]["JobFile"];
+            /** Job Id */
+            job_id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "file_updated";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -191,6 +602,255 @@ export interface components {
          * @enum {string}
          */
         InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable";
+        /** Job */
+        Job: {
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            current?: components["schemas"]["CurrentFile"] | null;
+            /** Error */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Input Root
+             * Format: path
+             */
+            input_root: string;
+            options: components["schemas"]["JobOptions"];
+            /**
+             * Output Root
+             * Format: path
+             */
+            output_root: string;
+            /** Report Path */
+            report_path?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            status: components["schemas"]["JobStatus"];
+            summary: components["schemas"]["JobSummary"];
+        };
+        /** JobDetail */
+        JobDetail: {
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            current?: components["schemas"]["CurrentFile"] | null;
+            /** Error */
+            error?: string | null;
+            /** Files */
+            files: components["schemas"]["JobFile"][];
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Input Root
+             * Format: path
+             */
+            input_root: string;
+            options: components["schemas"]["JobOptions"];
+            /**
+             * Output Root
+             * Format: path
+             */
+            output_root: string;
+            /** Report Path */
+            report_path?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            status: components["schemas"]["JobStatus"];
+            summary: components["schemas"]["JobSummary"];
+        };
+        /** JobFile */
+        JobFile: {
+            /** Index */
+            index: number;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Relative Path */
+            relative_path: string;
+            result?: components["schemas"]["FileResult"] | null;
+            /** @default pending */
+            status: components["schemas"]["JobFileStatus"];
+        };
+        /**
+         * JobFileStatus
+         * @enum {string}
+         */
+        JobFileStatus: "pending" | "running" | "converted" | "skipped" | "failed" | "cancelled";
+        /** JobOptions */
+        JobOptions: {
+            /**
+             * @default {
+             *       "device": "auto",
+             *       "engine_options": {},
+             *       "languages": [],
+             *       "ocr": "auto",
+             *       "profile": "balanced"
+             *     }
+             */
+            convert: components["schemas"]["ConvertOptions"];
+            /** Engine */
+            engine: string;
+            /** @default skip */
+            existing_output: components["schemas"]["ExistingOutput"];
+            /**
+             * Fallback Engines
+             * @default []
+             */
+            fallback_engines: string[];
+            /**
+             * Min Chars Per Page
+             * @default 20
+             */
+            min_chars_per_page: number;
+        };
+        /** JobRemovedEvent */
+        JobRemovedEvent: {
+            /** Job Id */
+            job_id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "job_removed";
+        };
+        /** JobRequest */
+        JobRequest: {
+            /** Files */
+            files?: string[] | null;
+            /**
+             * Input
+             * Format: path
+             */
+            input: string;
+            options: components["schemas"]["JobOptions"];
+            /**
+             * Output
+             * Format: path
+             */
+            output: string;
+        };
+        /**
+         * JobStats
+         * @description Totals over the stored job history (files are counted once per job).
+         */
+        JobStats: {
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
+            /**
+             * Converted
+             * @default 0
+             */
+            converted: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Files Processed
+             * @default 0
+             */
+            files_processed: number;
+            /**
+             * Jobs
+             * @default 0
+             */
+            jobs: number;
+            /**
+             * Pages Converted
+             * @default 0
+             */
+            pages_converted: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+        };
+        /**
+         * JobStatus
+         * @enum {string}
+         */
+        JobStatus: "queued" | "running" | "completed" | "cancelled" | "failed" | "interrupted";
+        JobStreamEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["JobUpdatedEvent"] | components["schemas"]["FileUpdatedEvent"] | components["schemas"]["JobRemovedEvent"];
+        /** JobSummary */
+        JobSummary: {
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
+            /**
+             * Converted
+             * @default 0
+             */
+            converted: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Fallbacks
+             * @default 0
+             */
+            fallbacks: number;
+            /**
+             * Pages
+             * @default 0
+             */
+            pages: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** JobUpdatedEvent */
+        JobUpdatedEvent: {
+            job: components["schemas"]["Job"];
+            /** Seq */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "job_updated";
+        };
+        /**
+         * LocationSource
+         * @enum {string}
+         */
+        LocationSource: "env" | "managed" | "current";
         /**
          * Manifest
          * @description Everything the pipeline needs to know about an input directory.
@@ -243,6 +903,11 @@ export interface components {
              */
             source_path: string;
         };
+        /**
+         * OcrMode
+         * @enum {string}
+         */
+        OcrMode: "auto" | "force" | "off";
         /** PageInfo */
         PageInfo: {
             /** Char Count */
@@ -256,12 +921,32 @@ export interface components {
             /** Width Pt */
             width_pt: number;
         };
+        /** PageRange */
+        PageRange: {
+            /**
+             * First
+             * @default 1
+             */
+            first: number;
+            /** Last */
+            last?: number | null;
+        };
         /** PageText */
         PageText: {
             /** Number */
             number: number;
             /** Text */
             text: string;
+        };
+        /**
+         * PipelineWarning
+         * @description A problem found by the pipeline itself (not by the engine).
+         */
+        PipelineWarning: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /** ScanOptions */
         ScanOptions: {
@@ -299,6 +984,16 @@ export interface components {
         };
         /** Settings */
         Settings: {
+            /**
+             * @default {
+             *       "device": "auto",
+             *       "fallback_engines": [],
+             *       "ocr": "auto",
+             *       "overwrite": false,
+             *       "profile": "balanced"
+             *     }
+             */
+            conversion: components["schemas"]["ConversionDefaults"];
             /**
              * @default {
              *       "min_chars_per_page": 20
@@ -339,6 +1034,26 @@ export interface components {
             reason: components["schemas"]["SkipReason"];
         };
         /**
+         * SnapshotEvent
+         * @description First event of every stream: recent jobs, newest first, with live progress.
+         */
+        SnapshotEvent: {
+            /** Jobs */
+            jobs: components["schemas"]["Job"][];
+            /** Seq */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "snapshot";
+        };
+        /**
+         * Stage
+         * @enum {string}
+         */
+        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "export";
+        /**
          * TextLayer
          * @enum {string}
          */
@@ -365,6 +1080,64 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    engines_api_v1_engines_get: {
+        parameters: {
+            query?: {
+                include_testing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineStatus"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -445,6 +1218,426 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submit_job_api_v1_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    job_events_api_v1_jobs_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events. ``data`` is a JobStreamEvent; the first is a snapshot. Apply the rest in order (``seq`` increases by one; a new snapshot replaces all state). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["JobStreamEvent"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    job_stats_api_v1_jobs_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStats"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_job_api_v1_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancel_job_api_v1_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -7,28 +7,44 @@ import {
   Folder,
   FolderOpen,
   Loader2,
+  Play,
   ScanSearch,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { call, type Manifest, type ManifestEntry, type SkippedPath } from "@/api/client";
+import {
+  call,
+  type ApiClient,
+  type JobRequest,
+  type Manifest,
+  type ManifestEntry,
+  type Settings,
+  type SkippedPath,
+} from "@/api/client";
 import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
-import { buildTree, countDirs, type TreeDir, type TreeNode } from "@/lib/tree";
+import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 
 export function useExplorerState() {
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
-  const [manifest, setManifest] = useState<Manifest | null>(null);
-  return { input, setInput, output, setOutput, manifest, setManifest };
+  const [manifest, setManifestState] = useState<Manifest | null>(null);
+  /** Relative paths the user unticked; everything else in the manifest is selected. */
+  const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
+  const setManifest = (next: Manifest | null) => {
+    setManifestState(next);
+    setDeselected(new Set());
+  };
+  return { input, setInput, output, setOutput, manifest, setManifest, deselected, setDeselected };
 }
 
 type ExplorerState = ReturnType<typeof useExplorerState>;
@@ -42,7 +58,22 @@ const SKIP_REASONS: Record<SkippedPath["reason"], string> = {
   unreadable: "unreadable",
 };
 
-export function FileExplorer({ state }: { state: ExplorerState }) {
+interface Selection {
+  deselected: ReadonlySet<string>;
+  /** Select or deselect the given files. */
+  set: (paths: string[], selected: boolean) => void;
+}
+
+export function FileExplorer({
+  state,
+  onConverting,
+  onOpenConversionSettings,
+}: {
+  state: ExplorerState;
+  /** Called after a job was submitted. */
+  onConverting: () => void;
+  onOpenConversionSettings: () => void;
+}) {
   const { client } = useBackend();
   const { input, setInput, output, setOutput, manifest, setManifest } = state;
   const [scanning, setScanning] = useState(false);
@@ -131,7 +162,31 @@ export function FileExplorer({ state }: { state: ExplorerState }) {
         </Alert>
       )}
 
-      {manifest && <ScanResult manifest={manifest} />}
+      {manifest && (
+        <ScanResult
+          manifest={manifest}
+          selection={{
+            deselected: state.deselected,
+            set: (paths, selected) => {
+              const next = new Set(state.deselected);
+              for (const path of paths) {
+                if (selected) next.delete(path);
+                else next.add(path);
+              }
+              state.setDeselected(next);
+            },
+          }}
+        />
+      )}
+      {manifest && client && (manifest.entries ?? []).length > 0 && (
+        <ConvertBar
+          client={client}
+          manifest={manifest}
+          deselected={state.deselected}
+          onConverting={onConverting}
+          onOpenConversionSettings={onOpenConversionSettings}
+        />
+      )}
     </div>
   );
 }
@@ -165,7 +220,7 @@ function FolderField(props: {
   );
 }
 
-function ScanResult({ manifest }: { manifest: Manifest }) {
+function ScanResult({ manifest, selection }: { manifest: Manifest; selection: Selection }) {
   const entries = manifest.entries ?? [];
   const skipped = manifest.skipped ?? [];
   const tree = useMemo(() => buildTree(entries, (e) => e.relative_path), [entries]);
@@ -197,7 +252,19 @@ function ScanResult({ manifest }: { manifest: Manifest }) {
       )}
 
       <Card className="gap-3">
-        <CardHeader>
+        <CardHeader className="flex items-center gap-2">
+          {entries.length > 0 && (
+            <Checkbox
+              aria-label="Select all files"
+              checked={checkState(entries.length, entries.length - selection.deselected.size)}
+              onCheckedChange={() =>
+                selection.set(
+                  entries.map((e) => e.relative_path),
+                  selection.deselected.size > 0,
+                )
+              }
+            />
+          )}
           <CardTitle className="text-base">
             {baseName(manifest.input_root)}
             <span className="font-normal text-muted-foreground">
@@ -212,7 +279,7 @@ function ScanResult({ manifest }: { manifest: Manifest }) {
           ) : (
             <ul role="tree" className="text-sm">
               {tree.children.map((node) => (
-                <TreeRow key={node.path} node={node} depth={0} />
+                <TreeRow key={node.path} node={node} depth={0} selection={selection} />
               ))}
             </ul>
           )}
@@ -243,40 +310,68 @@ function ScanResult({ manifest }: { manifest: Manifest }) {
   );
 }
 
-function TreeRow({ node, depth }: { node: TreeNode<ManifestEntry>; depth: number }) {
+function checkState(total: number, selected: number): boolean | "indeterminate" {
+  return selected === total ? true : selected === 0 ? false : "indeterminate";
+}
+
+function TreeRow({
+  node,
+  depth,
+  selection,
+}: {
+  node: TreeNode<ManifestEntry>;
+  depth: number;
+  selection: Selection;
+}) {
   const indent = { paddingLeft: `${depth * 1.25 + 0.25}rem` };
-  if (node.kind === "file") return <FileRow entry={node.item} name={node.name} style={indent} />;
-  return <DirRow dir={node} depth={depth} style={indent} />;
+  if (node.kind === "file") {
+    return <FileRow entry={node.item} name={node.name} style={indent} selection={selection} />;
+  }
+  return <DirRow dir={node} depth={depth} style={indent} selection={selection} />;
 }
 
 function DirRow({
   dir,
   depth,
   style,
+  selection,
 }: {
   dir: TreeDir<ManifestEntry>;
   depth: number;
   style: React.CSSProperties;
+  selection: Selection;
 }) {
   const [expanded, setExpanded] = useState(depth < 2);
+  const paths = useMemo(() => filePaths(dir), [dir]);
+  const selected = paths.filter((p) => !selection.deselected.has(p)).length;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
     <li role="treeitem" aria-expanded={expanded}>
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left hover:bg-muted"
-        style={style}
-      >
-        <Chevron className="size-3.5 text-muted-foreground" />
-        <Folder className="size-4 text-sky-600" />
-        <span className="font-medium">{dir.name}</span>
-        <span className="text-xs text-muted-foreground">{plural(dir.fileCount, "file")}</span>
-      </button>
+      <div className="flex items-center gap-1.5 rounded pr-2 hover:bg-muted" style={style}>
+        <Checkbox
+          aria-label={`Select ${dir.name}`}
+          checked={checkState(paths.length, selected)}
+          onCheckedChange={() => selection.set(paths, selected < paths.length)}
+        />
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="flex flex-1 items-center gap-1.5 py-1 text-left"
+        >
+          <Chevron className="size-3.5 text-muted-foreground" />
+          <Folder className="size-4 text-sky-600" />
+          <span className="font-medium">{dir.name}</span>
+          <span className="text-xs text-muted-foreground">
+            {selected === paths.length
+              ? plural(dir.fileCount, "file")
+              : `${selected} of ${plural(dir.fileCount, "file")}`}
+          </span>
+        </button>
+      </div>
       {expanded && (
         <ul role="group">
           {dir.children.map((child) => (
-            <TreeRow key={child.path} node={child} depth={depth + 1} />
+            <TreeRow key={child.path} node={child} depth={depth + 1} selection={selection} />
           ))}
         </ul>
       )}
@@ -288,12 +383,15 @@ function FileRow({
   entry,
   name,
   style,
+  selection,
 }: {
   entry: ManifestEntry;
   name: string;
   style: React.CSSProperties;
+  selection: Selection;
 }) {
   const collision = (entry.issues ?? []).includes("output_collision");
+  const selected = !selection.deselected.has(entry.relative_path);
   return (
     <li
       role="treeitem"
@@ -304,6 +402,11 @@ function FileRow({
       style={style}
       title={entry.source_path}
     >
+      <Checkbox
+        aria-label={`Select ${name}`}
+        checked={selected}
+        onCheckedChange={() => selection.set([entry.relative_path], !selected)}
+      />
       <span className="size-3.5" />
       <FileText className="size-4 text-red-500" />
       <span className="truncate">{name}</span>
@@ -315,5 +418,103 @@ function FileRow({
         {humanSize(entry.size_bytes)}
       </span>
     </li>
+  );
+}
+
+function ConvertBar({
+  client,
+  manifest,
+  deselected,
+  onConverting,
+  onOpenConversionSettings,
+}: {
+  client: ApiClient;
+  manifest: Manifest;
+  deselected: ReadonlySet<string>;
+  onConverting: () => void;
+  onOpenConversionSettings: () => void;
+}) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const entries = manifest.entries ?? [];
+  const selected = entries.filter((e) => !deselected.has(e.relative_path));
+
+  useEffect(() => {
+    call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
+  }, [client]);
+
+  const defaults = settings?.conversion;
+  const engine = defaults?.engine;
+
+  async function convert() {
+    if (!settings || !defaults || !engine) return;
+    setSubmitting(true);
+    setError(null);
+    const body: JobRequest = {
+      input: manifest.input_root,
+      output: manifest.output_root,
+      // Always the exact files shown, even when all are selected: files added since the
+      // scan are not converted silently, and removed ones are reported.
+      files: selected.map((e) => e.relative_path),
+      options: {
+        engine,
+        fallback_engines: defaults.fallback_engines ?? [],
+        existing_output: defaults.overwrite ? "overwrite" : "skip",
+        min_chars_per_page: settings.inspection.min_chars_per_page,
+        convert: {
+          profile: defaults.profile,
+          ocr: defaults.ocr,
+          device: defaults.device,
+          languages: [],
+          engine_options: {},
+        },
+      },
+    };
+    try {
+      await call(client.POST("/api/v1/jobs", { body }));
+      onConverting();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Card className="sticky bottom-0 py-4">
+      <CardContent className="flex flex-wrap items-center gap-3 px-4">
+        <Button onClick={convert} disabled={!engine || submitting || selected.length === 0}>
+          {submitting ? <Loader2 className="animate-spin" /> : <Play />}
+          Convert {plural(selected.length, "file")}
+        </Button>
+        {settings && !engine && (
+          <span className="text-sm text-muted-foreground">
+            No engine chosen yet.{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={onOpenConversionSettings}
+            >
+              Open Conversion Settings
+            </button>
+          </span>
+        )}
+        {defaults && engine && (
+          <span className="text-sm text-muted-foreground">
+            {engine} · {defaults.profile.replace("_", " ")} · OCR {defaults.ocr} ·{" "}
+            {defaults.overwrite ? "overwrite existing" : "skip existing"}{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={onOpenConversionSettings}
+            >
+              change
+            </button>
+          </span>
+        )}
+        {error && <p className="w-full text-sm text-destructive">{error}</p>}
+      </CardContent>
+    </Card>
   );
 }

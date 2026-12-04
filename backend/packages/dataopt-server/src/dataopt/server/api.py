@@ -13,22 +13,47 @@ Security model (the server only ever listens on loopback):
 # annotations of the routes defined inside create_app() at runtime.
 
 import secrets
+import threading
+import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+import anyio
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from dataopt.core.engines import EngineManager, EngineStatus, UnknownEngineError
 from dataopt.core.inspection import InspectionResult, inspect_pdf
-from dataopt.core.manifest import Manifest
+from dataopt.core.jobs import (
+    Job,
+    JobConflict,
+    JobDetail,
+    JobNotFound,
+    JobQueue,
+    JobStats,
+    JobStore,
+    JobStreamEvent,
+    SubscriptionClosed,
+    default_database_path,
+)
+from dataopt.core.manifest import Manifest, UnknownEntriesError
+from dataopt.core.pipeline import JobOptions
 from dataopt.core.scanner import ScanConfigError, ScanOptions, scan_directory
-from dataopt.core.settings import Settings, SettingsError, load_settings, save_settings
+from dataopt.core.settings import (
+    Settings,
+    SettingsError,
+    default_data_dir,
+    load_settings,
+    save_settings,
+)
 
 API_VERSION = "v1"
 API_PREFIX = f"/api/{API_VERSION}"
@@ -53,6 +78,10 @@ class ServerConfig:
     """``None`` means the default location in the user config directory."""
     allowed_origins: tuple[str, ...] = DEFAULT_ALLOWED_ORIGINS
     allowed_hosts: tuple[str, ...] = field(default=DEFAULT_ALLOWED_HOSTS)
+    data_dir: Path | None = None
+    """``None`` means the default data directory (engines, models, job database)."""
+    heartbeat_seconds: float = 15.0
+    """Comment lines on idle event streams, so dead connections are noticed."""
 
     def __post_init__(self) -> None:
         if len(self.token) < 32:
@@ -106,6 +135,60 @@ class InspectRequest(BaseModel):
     password: str | None = None
 
 
+class JobRequest(BaseModel):
+    input: Path
+    output: Path
+    files: list[str] | None = None
+    """Relative paths from the scan of ``input``. ``None`` converts every PDF found."""
+    options: JobOptions
+
+
+# --- services --------------------------------------------------------------------------
+
+
+class Services:
+    """Long-lived objects of one app. The job queue starts on first use."""
+
+    def __init__(self, config: ServerConfig) -> None:
+        self.data_dir = config.data_dir or default_data_dir()
+        self.engines = EngineManager(self.data_dir)
+        self._lock = threading.Lock()
+        self._store: JobStore | None = None
+        self._jobs: JobQueue | None = None
+        self._closed = False
+
+    @property
+    def jobs(self) -> JobQueue:
+        with self._lock:
+            if self._closed:
+                raise ApiError(503, "shutting_down", "The application is shutting down.")
+            if self._jobs is None:
+                self._store = JobStore(default_database_path(self.data_dir))
+                self._jobs = JobQueue(self._store, lambda: EngineManager(self.data_dir))
+            return self._jobs
+
+    def close(self, timeout: float = 30.0) -> None:
+        """Cancel the running job and end event streams. Safe to call more than once."""
+        with self._lock:
+            self._closed = True
+            jobs, store = self._jobs, self._store
+            self._jobs = self._store = None
+        if jobs is not None:
+            jobs.close(timeout)
+        if store is not None:
+            store.close()
+
+
+def services_of(app: FastAPI) -> Services:
+    services: Services = app.state.services
+    return services
+
+
+def _sse(event: JobStreamEvent) -> bytes:
+    data = TypeAdapter(JobStreamEvent).dump_json(event).decode()
+    return f"id: {event.seq}\nevent: {event.type}\ndata: {data}\n\n".encode()
+
+
 # --- app -------------------------------------------------------------------------------
 
 
@@ -122,6 +205,8 @@ def create_app(config: ServerConfig) -> FastAPI:
             500: {"model": ErrorResponse},
         },
     )
+    services = Services(config)
+    app.state.services = services
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
     app.add_middleware(
         CORSMiddleware,
@@ -187,6 +272,167 @@ def create_app(config: ServerConfig) -> FastAPI:
             password=request.password,
         )
 
+    # --- engines ---
+
+    @private.get("/engines", response_model=list[EngineStatus], tags=["engines"])
+    def engines(include_testing: bool = False) -> list[EngineStatus]:
+        """Starts each installed engine's worker briefly; can take a few seconds."""
+        return services.engines.statuses(include_testing=include_testing)
+
+    # --- jobs (fixed paths before /jobs/{job_id}) ---
+
+    @private.post("/jobs", response_model=Job, status_code=201, tags=["jobs"])
+    def submit_job(
+        request: JobRequest, settings: Annotated[Settings, Depends(current_settings)]
+    ) -> Job:
+        options = request.options
+        for engine_id in [options.engine, *options.fallback_engines]:
+            try:
+                services.engines.spec(engine_id)
+            except UnknownEngineError as exc:
+                raise ApiError(400, "unknown_engine", str(exc)) from exc
+        if "min_chars_per_page" not in options.model_fields_set:
+            options = options.model_copy(
+                update={"min_chars_per_page": settings.inspection.min_chars_per_page}
+            )
+        try:
+            manifest = scan_directory(request.input, request.output, settings.scan)
+            entries = manifest.select(request.files)
+        except ScanConfigError as exc:
+            raise ApiError(400, "invalid_directories", str(exc)) from exc
+        except UnknownEntriesError as exc:
+            raise ApiError(400, "unknown_files", str(exc)) from exc
+        if not entries:
+            raise ApiError(400, "no_files", f"No PDF files to convert in {manifest.input_root}.")
+        try:
+            return services.jobs.submit(manifest, entries, options)
+        except JobConflict as exc:
+            raise ApiError(503, "shutting_down", str(exc)) from exc
+
+    @private.get("/jobs", response_model=list[Job], tags=["jobs"])
+    def list_jobs(limit: Annotated[int, Query(ge=1, le=1000)] = 100) -> list[Job]:
+        """Newest first, with live progress for active jobs."""
+        return services.jobs.recent(limit)
+
+    @private.get("/jobs/stats", response_model=JobStats, tags=["jobs"])
+    def job_stats() -> JobStats:
+        return services.jobs.stats()
+
+    @private.get(
+        "/jobs/events",
+        tags=["jobs"],
+        response_class=StreamingResponse,
+        responses={
+            200: {
+                "description": "Server-sent events. ``data`` is a JobStreamEvent; the first "
+                "is a snapshot. Apply the rest in order (``seq`` increases by one; a new "
+                "snapshot replaces all state).",
+                "content": {
+                    "text/event-stream": {"schema": {"$ref": "#/components/schemas/JobStreamEvent"}}
+                },
+            }
+        },
+    )
+    def job_events() -> StreamingResponse:
+        subscription = services.jobs.subscribe()
+
+        async def stream() -> AsyncIterator[bytes]:
+            try:
+                idle_since = time.monotonic()
+                while True:
+                    # Short waits keep cancellation (client gone) prompt.
+                    event = await anyio.to_thread.run_sync(subscription.get, 1.0)
+                    if event is not None:
+                        idle_since = time.monotonic()
+                        yield _sse(event)
+                    elif time.monotonic() - idle_since >= config.heartbeat_seconds:
+                        idle_since = time.monotonic()
+                        yield b": ping\n\n"
+            except SubscriptionClosed:
+                return
+            finally:
+                subscription.close()
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @private.get(
+        "/jobs/{job_id}",
+        response_model=JobDetail,
+        tags=["jobs"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def get_job(job_id: str) -> JobDetail:
+        job = services.jobs.get(job_id)
+        if job is None:
+            raise _job_not_found(job_id)
+        return job
+
+    @private.post(
+        "/jobs/{job_id}/cancel",
+        response_model=Job,
+        tags=["jobs"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def cancel_job(job_id: str) -> Job:
+        """Queued jobs stop at once; a running job stops after the current engine call."""
+        try:
+            return services.jobs.cancel(job_id)
+        except JobNotFound as exc:
+            raise _job_not_found(job_id) from exc
+
+    @private.delete(
+        "/jobs/{job_id}",
+        status_code=204,
+        tags=["jobs"],
+        responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    )
+    def delete_job(job_id: str) -> None:
+        """Remove a finished job from the history. Output files and reports are kept."""
+        try:
+            services.jobs.delete(job_id)
+        except JobNotFound as exc:
+            raise _job_not_found(job_id) from exc
+        except JobConflict as exc:
+            raise ApiError(409, "job_active", str(exc)) from exc
+
     app.include_router(public)
     app.include_router(private)
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            schema = get_openapi(
+                title=app.title,
+                version=app.version,
+                openapi_version=app.openapi_version,
+                routes=app.routes,
+            )
+            _add_stream_schemas(schema)
+            app.openapi_schema = schema
+        return app.openapi_schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
     return app
+
+
+def _job_not_found(job_id: str) -> ApiError:
+    return ApiError(404, "job_not_found", f"No job with id {job_id}.")
+
+
+def _add_stream_schemas(schema: dict[str, Any]) -> None:
+    """Event models are not used by a JSON route, so FastAPI does not list them."""
+    stream = TypeAdapter(JobStreamEvent).json_schema(
+        mode="serialization", ref_template="#/components/schemas/{model}"
+    )
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    for name, definition in stream.pop("$defs", {}).items():
+        components.setdefault(name, definition)
+    components["JobStreamEvent"] = stream
+
+
+def close_app(app: FastAPI, timeout: float = 30.0) -> None:
+    """Stop background work (the running job, event streams) before the server exits."""
+    services_of(app).close(timeout)

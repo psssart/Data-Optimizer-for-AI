@@ -58,3 +58,8 @@ export function countDirs<T>(dir: TreeDir<T>): number {
     0,
   );
 }
+
+/** Paths of every file under `dir`, in tree order. */
+export function filePaths<T>(dir: TreeDir<T>): string[] {
+  return dir.children.flatMap((child) => (child.kind === "file" ? [child.path] : filePaths(child)));
+}

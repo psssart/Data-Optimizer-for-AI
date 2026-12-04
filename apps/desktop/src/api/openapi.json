@@ -1,6 +1,214 @@
 {
   "components": {
     "schemas": {
+      "Capabilities": {
+        "properties": {
+          "bbox": {
+            "default": false,
+            "title": "Bbox",
+            "type": "boolean"
+          },
+          "formulas": {
+            "default": false,
+            "title": "Formulas",
+            "type": "boolean"
+          },
+          "gpu": {
+            "default": false,
+            "title": "Gpu",
+            "type": "boolean"
+          },
+          "layout": {
+            "default": false,
+            "title": "Layout",
+            "type": "boolean"
+          },
+          "ocr": {
+            "default": false,
+            "title": "Ocr",
+            "type": "boolean"
+          },
+          "page_refs": {
+            "default": false,
+            "title": "Page Refs",
+            "type": "boolean"
+          },
+          "tables": {
+            "default": false,
+            "title": "Tables",
+            "type": "boolean"
+          }
+        },
+        "title": "Capabilities",
+        "type": "object"
+      },
+      "ConversionDefaults": {
+        "additionalProperties": false,
+        "description": "What the UI pre-selects for a new job. Every job stores its own options.",
+        "properties": {
+          "device": {
+            "default": "auto",
+            "title": "Device",
+            "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "fallback_engines": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Fallback Engines",
+            "type": "array"
+          },
+          "ocr": {
+            "$ref": "#/components/schemas/OcrMode",
+            "default": "auto"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ConversionProfile",
+            "default": "balanced"
+          }
+        },
+        "title": "ConversionDefaults",
+        "type": "object"
+      },
+      "ConversionProfile": {
+        "enum": [
+          "fast",
+          "balanced",
+          "high_accuracy",
+          "mathematics"
+        ],
+        "title": "ConversionProfile",
+        "type": "string"
+      },
+      "ConvertOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "default": "auto",
+            "title": "Device",
+            "type": "string"
+          },
+          "engine_options": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Engine Options",
+            "type": "object"
+          },
+          "languages": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "ocr": {
+            "$ref": "#/components/schemas/OcrMode",
+            "default": "auto"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ConversionProfile",
+            "default": "balanced"
+          }
+        },
+        "title": "ConvertOptions",
+        "type": "object"
+      },
+      "CurrentFile": {
+        "description": "The file a running job is converting, with the engine's latest progress.",
+        "properties": {
+          "current": {
+            "default": 0,
+            "title": "Current",
+            "type": "integer"
+          },
+          "engine_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Id"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "index",
+          "relative_path"
+        ],
+        "title": "CurrentFile",
+        "type": "object"
+      },
       "DocumentProperties": {
         "properties": {
           "encrypted": {
@@ -98,6 +306,244 @@
         "title": "DocumentProperties",
         "type": "object"
       },
+      "EngineAttempt": {
+        "properties": {
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "engine_id",
+          "duration_s"
+        ],
+        "title": "EngineAttempt",
+        "type": "object"
+      },
+      "EngineInfo": {
+        "properties": {
+          "available": {
+            "default": true,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/Capabilities",
+            "default": {
+              "bbox": false,
+              "formulas": false,
+              "gpu": false,
+              "layout": false,
+              "ocr": false,
+              "page_refs": false,
+              "tables": false
+            }
+          },
+          "devices": {
+            "default": [
+              "cpu"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "homepage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "model_licenses": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Licenses",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "license"
+        ],
+        "title": "EngineInfo",
+        "type": "object"
+      },
+      "EngineLocation": {
+        "properties": {
+          "python": {
+            "format": "path",
+            "title": "Python",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LocationSource"
+          }
+        },
+        "required": [
+          "python",
+          "source"
+        ],
+        "title": "EngineLocation",
+        "type": "object"
+      },
+      "EngineState": {
+        "enum": [
+          "available",
+          "unavailable",
+          "not_installed",
+          "broken"
+        ],
+        "title": "EngineState",
+        "type": "string"
+      },
+      "EngineStatus": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Details"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EngineState"
+          },
+          "testing": {
+            "title": "Testing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "testing",
+          "state"
+        ],
+        "title": "EngineStatus",
+        "type": "object"
+      },
+      "EngineWarning": {
+        "description": "Something the engine noticed but could not fix. Reported, never hidden.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "EngineWarning",
+        "type": "object"
+      },
       "EntryIssue": {
         "description": "Problems detected for a single file during scanning.\n\nIssues are reported, never silently resolved: the user decides what to do.",
         "enum": [
@@ -134,6 +580,227 @@
           "error"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ExistingOutput": {
+        "enum": [
+          "skip",
+          "overwrite"
+        ],
+        "title": "ExistingOutput",
+        "type": "string"
+      },
+      "FileError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "engine_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          }
+        },
+        "required": [
+          "stage",
+          "code",
+          "message"
+        ],
+        "title": "FileError",
+        "type": "object"
+      },
+      "FileResult": {
+        "properties": {
+          "attempts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "duration_s": {
+            "default": 0.0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "engine_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Id"
+          },
+          "engine_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Version"
+          },
+          "engine_warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineWarning"
+            },
+            "title": "Engine Warnings",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fallback_used": {
+            "default": false,
+            "title": "Fallback Used",
+            "type": "boolean"
+          },
+          "output_relative_path": {
+            "title": "Output Relative Path",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "raw_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Dir"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FileStatus"
+          },
+          "text_layer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextLayer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PipelineWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "relative_path",
+          "output_relative_path",
+          "status"
+        ],
+        "title": "FileResult",
+        "type": "object"
+      },
+      "FileStatus": {
+        "enum": [
+          "converted",
+          "skipped",
+          "failed",
+          "cancelled"
+        ],
+        "title": "FileStatus",
+        "type": "string"
+      },
+      "FileUpdatedEvent": {
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/JobFile"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "file_updated",
+            "default": "file_updated",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "job_id",
+          "file"
+        ],
+        "title": "FileUpdatedEvent",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -252,6 +919,529 @@
         "title": "InspectionStatus",
         "type": "string"
       },
+      "Job": {
+        "properties": {
+          "cancel_requested": {
+            "default": false,
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_root": {
+            "format": "path",
+            "title": "Input Root",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/JobOptions"
+          },
+          "output_root": {
+            "format": "path",
+            "title": "Output Root",
+            "type": "string"
+          },
+          "report_path": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Path"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/JobSummary"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "input_root",
+          "output_root",
+          "options",
+          "summary"
+        ],
+        "title": "Job",
+        "type": "object"
+      },
+      "JobDetail": {
+        "properties": {
+          "cancel_requested": {
+            "default": false,
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/JobFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_root": {
+            "format": "path",
+            "title": "Input Root",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/JobOptions"
+          },
+          "output_root": {
+            "format": "path",
+            "title": "Output Root",
+            "type": "string"
+          },
+          "report_path": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Path"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/JobSummary"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "input_root",
+          "output_root",
+          "options",
+          "summary",
+          "files"
+        ],
+        "title": "JobDetail",
+        "type": "object"
+      },
+      "JobFile": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "output_relative_path": {
+            "title": "Output Relative Path",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobFileStatus",
+            "default": "pending"
+          }
+        },
+        "required": [
+          "index",
+          "relative_path",
+          "output_relative_path"
+        ],
+        "title": "JobFile",
+        "type": "object"
+      },
+      "JobFileStatus": {
+        "enum": [
+          "pending",
+          "running",
+          "converted",
+          "skipped",
+          "failed",
+          "cancelled"
+        ],
+        "title": "JobFileStatus",
+        "type": "string"
+      },
+      "JobOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "convert": {
+            "$ref": "#/components/schemas/ConvertOptions",
+            "default": {
+              "device": "auto",
+              "engine_options": {},
+              "languages": [],
+              "ocr": "auto",
+              "profile": "balanced"
+            }
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "existing_output": {
+            "$ref": "#/components/schemas/ExistingOutput",
+            "default": "skip"
+          },
+          "fallback_engines": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Fallback Engines",
+            "type": "array"
+          },
+          "min_chars_per_page": {
+            "default": 20,
+            "minimum": 1.0,
+            "title": "Min Chars Per Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "title": "JobOptions",
+        "type": "object"
+      },
+      "JobRemovedEvent": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "job_removed",
+            "default": "job_removed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "job_id"
+        ],
+        "title": "JobRemovedEvent",
+        "type": "object"
+      },
+      "JobRequest": {
+        "properties": {
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "input": {
+            "format": "path",
+            "title": "Input",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/JobOptions"
+          },
+          "output": {
+            "format": "path",
+            "title": "Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "output",
+          "options"
+        ],
+        "title": "JobRequest",
+        "type": "object"
+      },
+      "JobStats": {
+        "description": "Totals over the stored job history (files are counted once per job).",
+        "properties": {
+          "cancelled": {
+            "default": 0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "converted": {
+            "default": 0,
+            "title": "Converted",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "files_processed": {
+            "default": 0,
+            "title": "Files Processed",
+            "type": "integer"
+          },
+          "jobs": {
+            "default": 0,
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "pages_converted": {
+            "default": 0,
+            "title": "Pages Converted",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "title": "JobStats",
+        "type": "object"
+      },
+      "JobStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "cancelled",
+          "failed",
+          "interrupted"
+        ],
+        "title": "JobStatus",
+        "type": "string"
+      },
+      "JobStreamEvent": {
+        "discriminator": {
+          "mapping": {
+            "file_updated": "#/components/schemas/FileUpdatedEvent",
+            "job_removed": "#/components/schemas/JobRemovedEvent",
+            "job_updated": "#/components/schemas/JobUpdatedEvent",
+            "snapshot": "#/components/schemas/SnapshotEvent"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SnapshotEvent"
+          },
+          {
+            "$ref": "#/components/schemas/JobUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/FileUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/JobRemovedEvent"
+          }
+        ]
+      },
+      "JobSummary": {
+        "properties": {
+          "cancelled": {
+            "default": 0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "converted": {
+            "default": 0,
+            "title": "Converted",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "fallbacks": {
+            "default": 0,
+            "title": "Fallbacks",
+            "type": "integer"
+          },
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "JobSummary",
+        "type": "object"
+      },
+      "JobUpdatedEvent": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "job_updated",
+            "default": "job_updated",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "job"
+        ],
+        "title": "JobUpdatedEvent",
+        "type": "object"
+      },
+      "LocationSource": {
+        "enum": [
+          "env",
+          "managed",
+          "current"
+        ],
+        "title": "LocationSource",
+        "type": "string"
+      },
       "Manifest": {
         "description": "Everything the pipeline needs to know about an input directory.",
         "properties": {
@@ -338,6 +1528,15 @@
         "title": "ManifestEntry",
         "type": "object"
       },
+      "OcrMode": {
+        "enum": [
+          "auto",
+          "force",
+          "off"
+        ],
+        "title": "OcrMode",
+        "type": "string"
+      },
       "PageInfo": {
         "properties": {
           "char_count": {
@@ -371,6 +1570,30 @@
         "title": "PageInfo",
         "type": "object"
       },
+      "PageRange": {
+        "properties": {
+          "first": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          }
+        },
+        "title": "PageRange",
+        "type": "object"
+      },
       "PageText": {
         "properties": {
           "number": {
@@ -387,6 +1610,25 @@
           "text"
         ],
         "title": "PageText",
+        "type": "object"
+      },
+      "PipelineWarning": {
+        "description": "A problem found by the pipeline itself (not by the engine).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PipelineWarning",
         "type": "object"
       },
       "ScanOptions": {
@@ -450,6 +1692,16 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "conversion": {
+            "$ref": "#/components/schemas/ConversionDefaults",
+            "default": {
+              "device": "auto",
+              "fallback_engines": [],
+              "ocr": "auto",
+              "overwrite": false,
+              "profile": "balanced"
+            }
+          },
           "inspection": {
             "$ref": "#/components/schemas/InspectionSettings",
             "default": {
@@ -517,6 +1769,46 @@
         "title": "SkippedPath",
         "type": "object"
       },
+      "SnapshotEvent": {
+        "description": "First event of every stream: recent jobs, newest first, with live progress.",
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "snapshot",
+            "default": "snapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "jobs"
+        ],
+        "title": "SnapshotEvent",
+        "type": "object"
+      },
+      "Stage": {
+        "enum": [
+          "prepare",
+          "inspect",
+          "select_engine",
+          "convert",
+          "save_raw",
+          "export"
+        ],
+        "title": "Stage",
+        "type": "string"
+      },
       "TextLayer": {
         "enum": [
           "full",
@@ -580,6 +1872,89 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/engines": {
+      "get": {
+        "description": "Starts each installed engine's worker briefly; can take a few seconds.",
+        "operationId": "engines_api_v1_engines_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_testing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Testing",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EngineStatus"
+                  },
+                  "title": "Response Engines Api V1 Engines Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Engines",
+        "tags": [
+          "engines"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
@@ -704,6 +2079,541 @@
         "summary": "Inspect",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "description": "Newest first, with live progress for active jobs.",
+        "operationId": "list_jobs_api_v1_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  },
+                  "title": "Response List Jobs Api V1 Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "post": {
+        "operationId": "submit_job_api_v1_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/events": {
+      "get": {
+        "operationId": "job_events_api_v1_jobs_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStreamEvent"
+                }
+              }
+            },
+            "description": "Server-sent events. ``data`` is a JobStreamEvent; the first is a snapshot. Apply the rest in order (``seq`` increases by one; a new snapshot replaces all state)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Job Events",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/stats": {
+      "get": {
+        "operationId": "job_stats_api_v1_jobs_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Job Stats",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "delete": {
+        "description": "Remove a finished job from the history. Output files and reports are kept.",
+        "operationId": "delete_job_api_v1_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Job",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "get": {
+        "operationId": "get_job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Queued jobs stop at once; a running job stops after the current engine call.",
+        "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Job",
+        "tags": [
+          "jobs"
         ]
       }
     },

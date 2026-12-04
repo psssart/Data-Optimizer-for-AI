@@ -1,12 +1,22 @@
 from __future__ import annotations
 
+import json
+import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dataopt.core.testing import build_pdf
-from dataopt.server.api import API_PREFIX, DEFAULT_ALLOWED_HOSTS, ServerConfig, create_app
+from dataopt.server.api import (
+    API_PREFIX,
+    DEFAULT_ALLOWED_HOSTS,
+    ServerConfig,
+    close_app,
+    create_app,
+)
 
 TOKEN = "t" * 43
 TEXT = ["Some lecture text that is long enough to count as a text layer."]
@@ -18,13 +28,17 @@ def settings_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def client(settings_path: Path) -> TestClient:
+def client(settings_path: Path, tmp_path: Path) -> Iterator[TestClient]:
     config = ServerConfig(
         token=TOKEN,
         settings_path=settings_path,
         allowed_hosts=(*DEFAULT_ALLOWED_HOSTS, "testserver"),
+        data_dir=tmp_path / "data",
+        heartbeat_seconds=0.5,
     )
-    return TestClient(create_app(config), headers={"Authorization": f"Bearer {TOKEN}"})
+    app = create_app(config)
+    yield TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"})
+    close_app(app, timeout=10)
 
 
 @pytest.fixture
@@ -139,3 +153,164 @@ def test_inspect_rejects_non_files(client: TestClient, pdf_tree: Path) -> None:
     response = client.post(f"{API_PREFIX}/inspect", json={"path": str(pdf_tree)})
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "not_a_file"
+
+
+# --- engines and jobs ------------------------------------------------------------------
+
+
+def test_engines(client: TestClient) -> None:
+    listed = client.get(f"{API_PREFIX}/engines").json()
+    assert "fake" not in {e["id"] for e in listed}
+    with_testing = client.get(f"{API_PREFIX}/engines", params={"include_testing": True}).json()
+    fake = next(e for e in with_testing if e["id"] == "fake")
+    assert fake["state"] == "available" and fake["testing"]
+
+
+def _submit(client: TestClient, pdf_tree: Path, **extra: Any) -> Any:
+    body: dict[str, Any] = {
+        "input": str(pdf_tree),
+        "output": str(pdf_tree.parent / "out"),
+        "options": {"engine": "fake"},
+        **extra,
+    }
+    return client.post(f"{API_PREFIX}/jobs", json=body)
+
+
+def _wait(client: TestClient, job_id: str, timeout: float = 30) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        job: dict[str, Any] = client.get(f"{API_PREFIX}/jobs/{job_id}").json()
+        if job["status"] not in ("queued", "running"):
+            return job
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def test_job_lifecycle(client: TestClient, pdf_tree: Path, settings_path: Path) -> None:
+    settings = client.get(f"{API_PREFIX}/settings").json()
+    settings["inspection"]["min_chars_per_page"] = 7
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 200
+
+    response = _submit(client, pdf_tree, files=["Math/Calculus.pdf"])
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert job["status"] == "queued" and job["summary"]["total"] == 1
+    assert job["options"]["min_chars_per_page"] == 7
+
+    done = _wait(client, job["id"])
+    assert done["status"] == "completed" and done["summary"]["converted"] == 1
+    assert [f["status"] for f in done["files"]] == ["converted"]
+    assert (pdf_tree.parent / "out" / "Math" / "Calculus.md").is_file()
+    assert not (pdf_tree.parent / "out" / "Lecture1.md").exists()
+
+    assert [j["id"] for j in client.get(f"{API_PREFIX}/jobs").json()] == [job["id"]]
+    stats = client.get(f"{API_PREFIX}/jobs/stats").json()
+    assert stats["jobs"] == 1 and stats["converted"] == 1 and stats["pages_converted"] == 2
+
+    assert client.post(f"{API_PREFIX}/jobs/{job['id']}/cancel").json()["status"] == "completed"
+    assert client.delete(f"{API_PREFIX}/jobs/{job['id']}").status_code == 204
+    for response in (
+        client.get(f"{API_PREFIX}/jobs/{job['id']}"),
+        client.delete(f"{API_PREFIX}/jobs/{job['id']}"),
+        client.post(f"{API_PREFIX}/jobs/{job['id']}/cancel"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "job_not_found"
+
+
+def test_cancel_and_delete_running_job(client: TestClient, pdf_tree: Path) -> None:
+    options = {"engine": "fake", "convert": {"engine_options": {"delay_per_page": 0.5}}}
+    job = _submit(client, pdf_tree, options=options).json()
+    response = client.delete(f"{API_PREFIX}/jobs/{job['id']}")
+    assert response.status_code == 409 and response.json()["error"]["code"] == "job_active"
+    assert client.post(f"{API_PREFIX}/jobs/{job['id']}/cancel").json()["cancel_requested"]
+    done = _wait(client, job["id"])
+    assert done["status"] == "cancelled"
+    assert done["summary"]["converted"] + done["summary"]["cancelled"] == 2
+
+
+@pytest.mark.parametrize(
+    ("extra", "code"),
+    [
+        ({"files": ["nope.pdf"]}, "unknown_files"),
+        ({"files": []}, "no_files"),
+        ({"options": {"engine": "nope"}}, "unknown_engine"),
+        ({"options": {"engine": "fake", "fallback_engines": ["nope"]}}, "unknown_engine"),
+        ({"output": "/"}, "invalid_directories"),
+    ],
+)
+def test_job_request_errors(
+    client: TestClient, pdf_tree: Path, extra: dict[str, Any], code: str
+) -> None:
+    response = _submit(client, pdf_tree, **extra)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == code
+    assert client.get(f"{API_PREFIX}/jobs").json() == []
+
+
+def _read_events(lines: Iterator[str], until: Any) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    fields: dict[str, str] = {}
+    for line in lines:
+        if line == "":
+            if "data" in fields:
+                event = json.loads(fields["data"])
+                assert fields["event"] == event["type"] and fields["id"] == str(event["seq"])
+                events.append(event)
+                if until(event):
+                    return events
+            fields = {}
+        elif not line.startswith(":"):
+            name, _, value = line.partition(": ")
+            fields[name] = value
+    raise AssertionError("stream ended")
+
+
+def test_event_stream(client: TestClient, pdf_tree: Path) -> None:
+    with client.stream("GET", f"{API_PREFIX}/jobs/events") as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        lines = response.iter_lines()
+        first = _read_events(lines, lambda _e: True)
+        assert first == [{"type": "snapshot", "seq": 0, "jobs": []}]
+
+        job = _submit(client, pdf_tree).json()
+        events = _read_events(
+            lines,
+            lambda e: e["type"] == "job_updated" and e["job"]["status"] == "completed",
+        )
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
+    files = [e["file"] for e in events if e["type"] == "file_updated"]
+    assert {f["relative_path"] for f in files if f["status"] == "converted"} == {
+        "Lecture1.pdf",
+        "Math/Calculus.pdf",
+    }
+    assert events[-1]["job"]["id"] == job["id"]
+
+
+def test_event_stream_ends_on_close(settings_path: Path, tmp_path: Path) -> None:
+    config = ServerConfig(
+        token=TOKEN,
+        settings_path=settings_path,
+        allowed_hosts=(*DEFAULT_ALLOWED_HOSTS, "testserver"),
+        data_dir=tmp_path / "data",
+    )
+    app = create_app(config)
+    client = TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"})
+    with client.stream("GET", f"{API_PREFIX}/jobs/events") as response:
+        lines = response.iter_lines()
+        _read_events(lines, lambda _e: True)
+        close_app(app)
+        assert list(lines) == []
+    response = client.get(f"{API_PREFIX}/jobs")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "shutting_down"
+
+
+def test_openapi_lists_stream_events(client: TestClient) -> None:
+    schema = client.get(f"{API_PREFIX}/openapi.json").json()
+    components = schema["components"]["schemas"]
+    assert {"SnapshotEvent", "JobUpdatedEvent", "FileUpdatedEvent", "JobRemovedEvent"} <= set(
+        components
+    )
+    assert components["JobStreamEvent"]["discriminator"]["propertyName"] == "type"

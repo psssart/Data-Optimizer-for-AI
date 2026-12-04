@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.scanner import ScanOptions
+from dataopt.engine_sdk.models import ConversionProfile, OcrMode
 
 APP_NAME = "data-optimizer-for-ai"
 SETTINGS_FILE_NAME = "settings.json"
@@ -33,12 +34,28 @@ class InspectionSettings(BaseModel):
     min_chars_per_page: int = Field(default=DEFAULT_MIN_CHARS_PER_PAGE, ge=1)
 
 
+class ConversionDefaults(BaseModel):
+    """What the UI pre-selects for a new job. Every job stores its own options."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    engine: str | None = None
+    """``None`` until the user picks one: no engine is assumed to be the best."""
+    fallback_engines: list[str] = []
+    profile: ConversionProfile = ConversionProfile.BALANCED
+    ocr: OcrMode = OcrMode.AUTO
+    device: str = "auto"
+    overwrite: bool = False
+    """Replace Markdown files that already exist in the output tree."""
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     schema_version: int = SCHEMA_VERSION
     scan: ScanOptions = ScanOptions()
     inspection: InspectionSettings = InspectionSettings()
+    conversion: ConversionDefaults = ConversionDefaults()
 
 
 def default_settings_path() -> Path:

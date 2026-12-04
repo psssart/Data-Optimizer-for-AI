@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildTree, countDirs, type TreeDir, type TreeNode } from "./tree";
+import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "./tree";
 
 const names = <T>(dir: TreeDir<T>) => dir.children.map((c: TreeNode<T>) => c.name);
 
@@ -34,6 +34,14 @@ describe("buildTree", () => {
       path: "Math/Algebra/Linear.pdf",
       item: "Math/Algebra/Linear.pdf",
     });
+  });
+
+  it("lists file paths under a folder", () => {
+    expect(filePaths(tree.children[1] as TreeDir<string>)).toEqual([
+      "Math/Algebra/Linear.pdf",
+      "Math/Calculus.pdf",
+    ]);
+    expect(filePaths(tree)).toHaveLength(5);
   });
 
   it("handles an empty list", () => {

@@ -115,12 +115,13 @@ def run_job(
     entries: Sequence[ManifestEntry] | None = None,
     cancel: threading.Event | None = None,
     on_event: EventHandler | None = None,
+    job_id: str | None = None,
 ) -> JobReport:
     """Convert the selected entries (all by default) and write a job report.
 
     Raises ``EngineSelectionError`` before touching any file if the requested engine
     cannot be used. Failures of single files are recorded in the report; they never
-    stop the job. Source files are only read.
+    stop the job. Source files are only read. ``job_id`` defaults to a new id.
     """
     selected = list(manifest.entries if entries is None else entries)
     cancel = cancel or threading.Event()
@@ -131,7 +132,7 @@ def run_job(
     try:
         plan = plan_engines(options, pool.info)
         job = _Job(
-            job_id=new_job_id(),
+            job_id=job_id or new_job_id(),
             manifest=manifest,
             options=options,
             plan=plan,

@@ -8,6 +8,18 @@ export type ManifestEntry = Schemas["ManifestEntry"];
 export type SkippedPath = Schemas["SkippedPath"];
 export type Settings = Schemas["Settings"];
 export type Health = Schemas["HealthResponse"];
+export type ConversionDefaults = Schemas["ConversionDefaults"];
+export type ConversionProfile = Schemas["ConversionProfile"];
+export type OcrMode = Schemas["OcrMode"];
+export type EngineStatus = Schemas["EngineStatus"];
+export type Job = Schemas["Job"];
+export type JobStatus = Schemas["JobStatus"];
+export type JobDetail = Schemas["JobDetail"];
+export type JobFile = Schemas["JobFile"];
+export type JobFileStatus = Schemas["JobFileStatus"];
+export type JobStats = Schemas["JobStats"];
+export type JobRequest = Schemas["JobRequest"];
+export type JobStreamEvent = Schemas["JobStreamEvent"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, humanSize, plural, suggestOutputDir } from "./format";
+import { baseName, formatDuration, humanSize, plural, suggestOutputDir } from "./format";
 
 describe("format helpers", () => {
   it("formats sizes", () => {
@@ -23,5 +23,12 @@ describe("format helpers", () => {
   it("takes base names of POSIX and Windows paths", () => {
     expect(baseName("/a/b/University/")).toBe("University");
     expect(baseName("C:\\Docs\\Uni")).toBe("Uni");
+  });
+
+  it("formats durations", () => {
+    expect(formatDuration(850)).toBe("850 ms");
+    expect(formatDuration(12_340)).toBe("12.3 s");
+    expect(formatDuration(245_900)).toBe("4 min 5 s");
+    expect(formatDuration(7_380_000)).toBe("2 h 3 min");
   });
 });

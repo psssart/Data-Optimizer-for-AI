@@ -20,7 +20,7 @@ from dataopt.core.pipeline.models import (
     RunRecord,
     Stage,
 )
-from dataopt.core.pipeline.runner import WorkerPool, run_job
+from dataopt.core.pipeline.runner import WorkerPool, new_job_id, run_job
 from dataopt.core.pipeline.stages import EngineSelectionError, UnsafeOutputPathError
 
 __all__ = [
@@ -45,5 +45,6 @@ __all__ = [
     "Stage",
     "UnsafeOutputPathError",
     "WorkerPool",
+    "new_job_id",
     "run_job",
 ]

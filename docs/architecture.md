@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done except the SQLite job store. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline (CLI only), engine installer and the Docling adapter are done; MinerU, Marker and the job store come next. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling adapter and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done; MinerU and Marker come next. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -57,6 +57,9 @@ All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engi
   3. Release builds will bundle a frozen server (Phase 6). Until then they need the variable.
 - The UI calls the API directly over HTTP with a typed client
   (`openapi-typescript` + `openapi-fetch`). The CSP allows `connect-src http://127.0.0.1:*`.
+- Live job updates come from `GET /api/v1/jobs/events` (server-sent events). `EventSource`
+  cannot send the auth header, so `src/api/sse.ts` reads the stream with `fetch` and reconnects
+  with backoff; `JobsProvider` applies events with the pure reducer in `src/jobs/state.ts`.
 - `npm run gen:api` regenerates `src/api/openapi.json` and `src/api/schema.d.ts` from the backend.
   Both are committed, so API changes show up in review.
 
@@ -192,6 +195,32 @@ profile, models loaded): an 11-page formula-heavy PDF in 28 s, a 38-page lecture
   whose engine already finished is still saved.
 - Progress is a stream of typed events (`job_started`, `file_started`, `file_progress`,
   `file_finished`, `job_finished`) for the CLI now and the API/SSE later.
+
+## Jobs (`dataopt.core.jobs`) and the jobs API
+
+- `JobStore`: job history in `<data dir>/jobs.sqlite3` (WAL, `PRAGMA user_version` schema
+  version; a newer database is refused, not changed). It holds history and UI state only: the
+  JSON report in the output tree stays the record of a finished job, and removing a job from
+  the history never touches files.
+- `JobQueue`: one worker thread runs jobs in submission order. Statuses: `queued`, `running`,
+  `completed` (every file processed; some may have failed), `cancelled`, `failed` (the job
+  could not run, e.g. unusable engine), `interrupted` (the app stopped; set on the next start
+  for jobs left queued or running, and on shutdown).
+- Live progress (`current`: file, engine, page n/m) is throttled and never stored.
+- Subscribers get a `snapshot` of recent jobs first, then `job_updated`, `file_updated` and
+  `job_removed` events with increasing `seq`. A subscriber that falls behind gets a new
+  snapshot instead of an unbounded backlog.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /engines?include_testing=` | Engine statuses, licenses, capabilities, problems. |
+| `POST /jobs` | `{input, output, files?, options}` → 201 queued job. Engines are checked and the folder rescanned first (`unknown_engine`, `invalid_directories`, `unknown_files`, `no_files`). |
+| `GET /jobs`, `GET /jobs/stats`, `GET /jobs/{id}` | Recent jobs; history totals; one job with per-file results. |
+| `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}` | Cancel (queued: at once; running: the current conversion is stopped); remove from history (409 `job_active` while active). |
+| `GET /jobs/events` | Server-sent events (`id`, `event`, JSON `data`), with a `: ping` heartbeat. |
+
+Conversion defaults (engine, fallbacks, profile, OCR, device, overwrite) are stored in the
+settings file (`conversion`); the File Explorer submits the ticked files with them.
 
 ## Output layout
 

@@ -27,13 +27,11 @@ export const SCREENS: ScreenInfo[] = [
     id: "conversion",
     title: "Conversion Settings",
     icon: SlidersHorizontal,
-    plannedFor: "Phase 2–3: engines (Docling, MinerU, Marker), availability and profiles.",
   },
   {
     id: "queue",
     title: "Processing Queue",
     icon: ListOrdered,
-    plannedFor: "Phase 3: queued jobs, progress, cancellation and errors.",
   },
   {
     id: "preview",
