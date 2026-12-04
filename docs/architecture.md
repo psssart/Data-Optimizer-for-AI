@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling and MinerU adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done; Marker comes next. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -104,7 +104,7 @@ Which Python runs an engine (`EngineManager`, first match wins):
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer), `docling`, `mineru`.
+Registered engines: `fake` (testing only; copies the PDF text layer), `docling`, `mineru`, `marker`.
 
 ## Engine installation (`dataopt.core.engines.installer`)
 
@@ -213,6 +213,55 @@ Passwords are not supported by MinerU: encrypted PDFs fail with `password_requir
   text left out); every top-level block is kept with its page and bbox (MinerU's normalized
   boxes scaled to points), margin text with a warning. Images are written to `images/` in the
   raw directory. Measured on CPU (WSL, mathematics profile): a 95-page lecture in 187 s.
+
+## Marker adapter (`dataopt-engine-marker`)
+
+Marker 2.2.1 (with Surya 0.24 and Indra 1.2), no torch: layout, OCR and math run on ONNX
+Runtime (Indra), the Surya OCR 2.5 VLM (GGUF) in a local `llama-server`.
+`tests/test_marker_conversion.py` needs Marker and prepared models
+(`DATAOPT_MARKER_TEST_MODELS`) and runs with the engine's Python; it covers the fast mode only.
+
+| Profile | Marker mode | Models |
+|---|---|---|
+| fast | fast | Indra: layout, reading order, OCR where the text layer is missing or garbled, LaTeX |
+| balanced | fast | same (Indra already does formulas and tables; the next mode needs the VLM) |
+| high_accuracy | balanced | fast + the Surya VLM for tables, math and scanned or garbled pages |
+| mathematics | balanced | same as high_accuracy |
+
+`--option` overrides `mode` (also `vllm`: VLM OCR of every page, ignoring the text layer),
+`llama_server` (binary path) and `pdftext_workers`. `--ocr off` means `no_ocr`, `--ocr force`
+Marker's `force_ocr`. `languages` are ignored and reported. LLM-aided processing (`use_llm`,
+remote APIs) is never enabled. Encrypted PDFs fail with `password_required` before Marker
+runs (Marker takes no password).
+
+- **License:** code Apache-2.0 (Marker, Surya, Indra). Weights (Surya, Indra): modified AI Pubs
+  OpenRAIL-M: free for research, personal use and organizations under $5M funding/revenue;
+  otherwise a commercial license from Datalab. Shown in the engine info.
+- **llama.cpp is not bundled.** The VLM modes need `llama-server` from the engine option,
+  `LLAMA_CPP_BINARY` or `PATH`; otherwise they fail with `engine_unavailable` and install hints.
+  The fast profiles need none. MinerU's bundled llama.cpp build cannot load Surya's GGUF.
+- **Configuration:** Marker and Surya read settings once per process; before the first import
+  the worker points `HF_HOME` and `XDG_CACHE_HOME` (Marker's font) into the models directory,
+  sets `HF_HUB_OFFLINE=1`, always selects the llama.cpp backend (Surya would otherwise pick
+  vLLM in Docker on NVIDIA machines), drops `SURYA_INFERENCE_URL` (no external servers) and
+  sets `LLAMA_CPP_NGL=0` for `cpu`. The device is fixed per worker, like MinerU.
+- **VLM server:** started before converting, so a server that cannot start is an
+  `engine_unavailable` error with its log path, not a silent fallback. Surya would start it in
+  a new session; the adapter keeps it in the worker's process group, so killing the worker
+  stops it, and keeps its lock, sentinel and log in `models/surya-server/` instead of the
+  shared `~/.cache/datalab`. A server failing mid-conversion makes Marker fall back to Indra;
+  the adapter counts these failures and reports `vlm_unavailable`.
+- **Models** (`prepare`, ~1.4 GB): Indra (with math), Marker's font, the Surya GGUF and its
+  vision projector, so every mode works offline; a marker file records the Marker version.
+- **Progress and cancellation:** the adapter runs Marker's build steps itself (read, layout and
+  OCR, structure, each processor, render), reports each as a stage and checks for cancellation
+  between them. Layout and OCR is one step; inside it the grace kill is the backstop.
+- **Output:** Markdown is Marker's own render (page headers and footers left out); every
+  top-level block is kept with its page, bbox (points) and Marker type. Blocks Marker hides
+  (text repeated from the previous page such as slide overlays, line numbers, margin notes)
+  stay in the blocks with `in_markdown=false` and one `hidden_text_not_in_markdown` warning
+  listing the pages. Images are JPEG files next to the Markdown, named as Marker links them.
+  Measured on CPU (WSL, fast profile): the 95-page lecture in 17 s.
 
 ## Conversion pipeline (`dataopt.core.pipeline`)
 

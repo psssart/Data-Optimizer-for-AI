@@ -12,7 +12,11 @@ package = false
 members = ["packages/dataopt-core", "packages/dataopt-engine-sdk", "packages/dataopt-server", "packages/engines/*"]
 # Real engines bring heavy dependencies (torch, ONNX Runtime, llama.cpp): each is installed
 # into its own environment (dataopt engines install).
-exclude = ["packages/engines/dataopt-engine-docling", "packages/engines/dataopt-engine-mineru"]
+exclude = [
+    "packages/engines/dataopt-engine-docling",
+    "packages/engines/dataopt-engine-mineru",
+    "packages/engines/dataopt-engine-marker",
+]
 
 [tool.uv.sources]
 dataopt-core = { workspace = true }
@@ -44,7 +48,7 @@ known-first-party = ["dataopt"]
 strict = true
 python_version = "3.11"
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/dataopt-core/src:packages/dataopt-engine-sdk/src:packages/dataopt-server/src:packages/engines/dataopt-engine-fake/src:packages/engines/dataopt-engine-docling/src:packages/engines/dataopt-engine-mineru/src"
+mypy_path = "packages/dataopt-core/src:packages/dataopt-engine-sdk/src:packages/dataopt-server/src:packages/engines/dataopt-engine-fake/src:packages/engines/dataopt-engine-docling/src:packages/engines/dataopt-engine-mineru/src:packages/engines/dataopt-engine-marker/src"
 explicit_package_bases = true
 files = ["packages/*/src", "packages/*/tests", "packages/engines/*/src", "packages/engines/*/tests"]
 
@@ -56,6 +60,7 @@ addopts = "-ra --import-mode=importlib"
 pythonpath = [
     "packages/engines/dataopt-engine-docling/src",
     "packages/engines/dataopt-engine-mineru/src",
+    "packages/engines/dataopt-engine-marker/src",
 ]
 
 [[tool.mypy.overrides]]
@@ -68,6 +73,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["mineru", "mineru.*", "docvortex", "docvortex.*", "loguru", "loguru.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["marker", "marker.*", "surya", "surya.*", "indra_ocr", "indra_ocr.*", "huggingface_hub", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -57,9 +57,17 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=False,
             homepage="https://github.com/opendatalab/MinerU",
         ),
+        EngineSpec(
+            id="marker",
+            name="Marker",
+            module="dataopt.engines.marker",
+            distribution="dataopt-engine-marker",
+            # Marker 2 runs its models on ONNX Runtime and a llama.cpp server, not torch.
+            uses_torch=False,
+            homepage="https://github.com/datalab-to/marker",
+        ),
     ]
 }
-"""Marker is added with its adapter."""
 
 
 class LocationSource(StrEnum):
