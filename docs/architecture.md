@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling adapter and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done; MinerU and Marker come next. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling and MinerU adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done; Marker comes next. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -104,7 +104,7 @@ Which Python runs an engine (`EngineManager`, first match wins):
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer), `docling`.
+Registered engines: `fake` (testing only; copies the PDF text layer), `docling`, `mineru`.
 
 ## Engine installation (`dataopt.core.engines.installer`)
 
@@ -172,6 +172,47 @@ profile, models loaded): an 11-page formula-heavy PDF in 28 s, a 38-page lecture
   text is not escaped). Page headers/footers are excluded from the Markdown but kept as blocks.
   Converters are cached per settings (models load once per worker), except for password-
   protected files.
+
+## MinerU adapter (`dataopt-engine-mineru`)
+
+MinerU 4.3.0, installed without its torch extra: small models (layout, OCR, formulas, tables)
+run on ONNX Runtime, the MinerU2.5-Pro VLM (1.2B, GGUF) on llama.cpp. Like Docling it is not a
+workspace member; `tests/test_mineru_conversion.py` needs MinerU and prepared models
+(`DATAOPT_MINERU_TEST_MODELS`) and runs with the engine's Python.
+
+| Profile | MinerU tier | Models |
+|---|---|---|
+| fast | flash | layout + OCR where needed; no formula/table models |
+| balanced | basic | layout, OCR, formula (LaTeX) and table models |
+| high_accuracy | standard | basic + the VLM |
+| mathematics | standard | same as high_accuracy (the VLM is MinerU's best formula recognizer) |
+
+`--option` overrides `tier` (also `advanced`), `image_analysis` (advanced only; adds generated
+image descriptions and is reported as such) and `window_size` (pages per window, default 8).
+`--ocr force/off` maps to MinerU's `ocr`/`txt` parse modes; `languages` are ignored and reported.
+Passwords are not supported by MinerU: encrypted PDFs fail with `password_required`.
+
+- **License:** code Apache-2.0 with additional terms (MinerU Open Source License: a commercial
+  license above 100M MAU or $20M monthly revenue, attribution for online services; AGPL before
+  3.1.0). Models: MinerU-4_models_onnx (Apache-2.0, PaddleOCR-derived) and
+  MinerU2.5-Pro-2605-1.2B-GGUF (see its model card before redistribution).
+- **Configuration:** MinerU reads `MINERU_*` variables once per process. The worker sets them
+  before the first import: `MINERU_HOME` (config, device calibration) and the model base dir
+  inside the models directory, `MINERU_MODEL_SOURCE=local` (offline), ONNX small models,
+  llama.cpp VLM, LLM-aided features off. The device is fixed per worker (`cpu` or `auto`;
+  `cuda`/`mps` are treated as `auto` with a warning: MinerU picks WebGPU/DirectML for ONNX and
+  Vulkan/Metal for llama.cpp itself). Under WSL both fall back to CPU.
+- **Models** (`prepare`, ~2.0 GB; environment ~0.7 GB): both repositories are downloaded so
+  every tier works offline; a marker file records the MinerU version.
+- **Progress and cancellation:** MinerU has neither hook. The adapter wraps the function that
+  announces each processing window: it reports `pages a-b` and raises `ConversionCancelled`
+  there, which MinerU lets through after cleaning up. Cancelling therefore waits for the
+  current window (~12 s on CPU for 8 pages); the flash path has no windows, so the grace kill
+  is the backstop. MinerU's loguru output goes to the worker log.
+- **Output:** Markdown is MinerU's own render (page headers, footers, page numbers and margin
+  text left out); every top-level block is kept with its page and bbox (MinerU's normalized
+  boxes scaled to points), margin text with a warning. Images are written to `images/` in the
+  raw directory. Measured on CPU (WSL, mathematics profile): a 95-page lecture in 187 s.
 
 ## Conversion pipeline (`dataopt.core.pipeline`)
 

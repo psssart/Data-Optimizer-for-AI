@@ -1,0 +1,584 @@
+"""The MinerU adapter.
+
+MinerU is imported inside methods: the worker answers ``hello`` and ``get_info``
+quickly, and this module imports cleanly where MinerU is not installed.
+
+Configuration: MinerU reads its settings once per process, from ``MINERU_*``
+environment variables and a config file under ``MINERU_HOME`` (where it also stores
+device calibration). The adapter points ``MINERU_HOME`` into the models directory,
+so the user's own MinerU setup is neither used nor changed, and sets the variables
+before the first MinerU import. The device is therefore fixed for the worker's
+lifetime; a later conversion asking for another device gets a warning.
+
+Small models run on ONNX Runtime (the package is installed without torch), the VLM
+on llama.cpp. LLM-aided features (which call a remote API) stay off.
+
+Progress and cancellation: MinerU processes a PDF in windows of pages and has no
+cancel hook. The adapter wraps the function that announces each window, reports
+progress from it and raises ``ConversionCancelled`` there; MinerU cleans up the
+window and lets the exception through. Inside a window (or on the flash path) the
+application kills the worker after its grace period.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ValidationError
+
+from dataopt.engine_sdk import (
+    Asset,
+    BBox,
+    Block,
+    BlockType,
+    Capabilities,
+    ConversionCancelled,
+    ConversionContext,
+    ConversionEngine,
+    ConvertedDocument,
+    ConvertRequest,
+    EngineError,
+    EngineInfo,
+    EngineWarning,
+    ErrorCode,
+    LogLevel,
+    TaskContext,
+    models_dir,
+)
+from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
+from dataopt.engines.mineru.options import (
+    GPU_DEVICES,
+    Device,
+    InvalidOptions,
+    MinerUSettings,
+    resolve_settings,
+)
+
+if TYPE_CHECKING:
+    from docvortex.schema import MiddleJson
+
+ENGINE_ID = "mineru"
+PREPARED_MARKER = ".dataopt-prepared.json"
+MINERU_HOME_DIR = "mineru-home"
+
+# MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
+# repository); model licenses are from the model cards of the downloaded repositories.
+ENGINE_LICENSE = "Apache-2.0 with additional terms (MinerU Open Source License)"
+MODEL_LICENSES = [
+    "MinerU-4_models_onnx (layout, OCR, formulas, tables; PaddleOCR-derived): Apache-2.0",
+    "MinerU2.5-Pro-2605-1.2B (VLM, GGUF for llama.cpp): see the model card",
+]
+
+_LOG_LEVELS = {
+    "TRACE": LogLevel.DEBUG,
+    "DEBUG": LogLevel.DEBUG,
+    "INFO": LogLevel.INFO,
+    "SUCCESS": LogLevel.INFO,
+    "WARNING": LogLevel.WARNING,
+    "ERROR": LogLevel.ERROR,
+    "CRITICAL": LogLevel.ERROR,
+}
+
+# MinerU input errors (mineru.errors.InvalidRequestError codes).
+_ERROR_CODES = {
+    "file_encrypted": ErrorCode.PASSWORD_REQUIRED,
+    "file_corrupted": ErrorCode.UNSUPPORTED_DOCUMENT,
+    "file_type_unsupported": ErrorCode.UNSUPPORTED_DOCUMENT,
+    "file_too_large": ErrorCode.UNSUPPORTED_DOCUMENT,
+    "resource_limit": ErrorCode.UNSUPPORTED_DOCUMENT,
+    "page_range_invalid": ErrorCode.INVALID_OPTIONS,
+}
+
+# docvortex block type -> (normalized type, heading level)
+_BLOCK_TYPES: dict[str, BlockType] = {
+    "text": BlockType.PARAGRAPH,
+    "ref_text": BlockType.PARAGRAPH,
+    "doc_title": BlockType.HEADING,
+    "paragraph_title": BlockType.HEADING,
+    "list": BlockType.LIST,
+    "index": BlockType.LIST,
+    "equation": BlockType.FORMULA,
+    "image": BlockType.IMAGE,
+    "chart": BlockType.IMAGE,
+    "table": BlockType.TABLE,
+    "code": BlockType.CODE,
+    "header": BlockType.PAGE_HEADER,
+    "footer": BlockType.PAGE_FOOTER,
+    "page_footnote": BlockType.FOOTNOTE,
+    "aside_text": BlockType.OTHER,
+}
+
+_PAGE_FURNITURE = frozenset({"header", "footer", "page_number"})
+"""Left out of MinerU's Markdown; kept in the blocks."""
+
+
+def _mineru_version() -> str:
+    try:
+        return version("mineru")
+    except PackageNotFoundError:
+        return "not installed"
+
+
+class MinerUEngine(ConversionEngine):
+    id = ENGINE_ID
+    name = "MinerU"
+
+    def __init__(self) -> None:
+        self._device: Device | None = None
+        """The device MinerU was configured for; fixed once MinerU is imported."""
+
+    # --- info and models ---------------------------------------------------------------
+
+    def get_info(self) -> EngineInfo:
+        mineru_version = _mineru_version()
+        problems: list[str] = []
+        available = True
+        if mineru_version == "not installed":
+            available = False
+            problems.append("The mineru package is not installed in this environment.")
+        else:
+            problem = _models_problem(mineru_version)
+            if problem is not None:
+                available = False
+                problems.append(problem)
+        return EngineInfo(
+            id=self.id,
+            name=self.name,
+            version=mineru_version,
+            license=ENGINE_LICENSE,
+            model_licenses=MODEL_LICENSES,
+            homepage="https://github.com/opendatalab/MinerU",
+            capabilities=Capabilities(
+                formulas=True,
+                tables=True,
+                ocr=True,
+                layout=True,
+                gpu=True,
+                bbox=True,
+                page_refs=True,
+            ),
+            # MinerU picks its GPU backend itself (WebGPU or DirectML for the small
+            # models, Vulkan or Metal for the VLM), so the choice is auto or cpu.
+            devices=["cpu"],
+            available=available,
+            problems=problems,
+        )
+
+    def prepare(self, context: TaskContext) -> None:
+        """Download the small models and the VLM, which together cover every tier."""
+        target = models_dir()
+        if target is None:
+            raise EngineError(
+                ErrorCode.INTERNAL, "No models directory: DATAOPT_ENGINE_MODELS_DIR is not set."
+            )
+        target.mkdir(parents=True, exist_ok=True)
+        self._configure("auto")
+        # Hugging Face's Xet transfer stalled indefinitely in testing; plain HTTP works.
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        from mineru.model.download import download_model_repo
+        from mineru.model.registry import model_repos_for_tier
+
+        repos = model_repos_for_tier("standard", small_backend="onnx", vlm_engine="llama-cpp")
+        for number, repo in enumerate(repos, start=1):
+            context.raise_if_cancelled()
+            label = repo.name
+            context.report_progress(number - 1, len(repos), f"downloading {label}")
+            context.log(LogLevel.INFO, f"downloading {label}")
+            try:
+                # The configured source is "local" (offline conversions); local_as_auto
+                # lets the download pick Hugging Face or ModelScope.
+                download_model_repo(repo, local_as_auto=True, reuse_ready=True)
+            except Exception as exc:
+                raise EngineError(ErrorCode.INTERNAL, f"Cannot download {label}: {exc}") from exc
+        context.report_progress(len(repos), len(repos), "models ready")
+        marker = {
+            "mineru": _mineru_version(),
+            "prepared_at": datetime.now(UTC).isoformat(),
+            "repos": [repo.name for repo in repos],
+        }
+        (target / PREPARED_MARKER).write_text(json.dumps(marker, indent=2), encoding="utf-8")
+
+    def _configure(self, device: Device) -> list[EngineWarning]:
+        """Set MinerU's environment before its first import; afterwards only compare."""
+        if self._device is not None:
+            if device == self._device:
+                return []
+            return [
+                EngineWarning(
+                    code="device_fixed",
+                    message=f"MinerU is already running on device {self._device!r} in this "
+                    f"worker; {device!r} takes effect after the engine restarts.",
+                )
+            ]
+        self._device = device
+        os.environ.update(_environment(models_dir(), device))
+        return []
+
+    # --- conversion --------------------------------------------------------------------
+
+    def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
+        try:
+            settings = resolve_settings(request.options)
+        except (ValidationError, InvalidOptions) as exc:
+            raise EngineError(ErrorCode.INVALID_OPTIONS, str(exc)) from exc
+        mineru_version = _mineru_version()
+        if mineru_version == "not installed":
+            raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, "The mineru package is not installed.")
+        problem = _models_problem(mineru_version)
+        if problem is not None:
+            raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
+
+        warnings = _option_warnings(request, settings)
+        warnings += self._configure(settings.device)
+        os.environ["MINERU_PROCESSING_WINDOW_SIZE"] = str(settings.window_size)
+        pages = request.options.pages
+        page_range = f"{pages.first}-{pages.last or 'r1'}" if pages else ""
+
+        from mineru.errors import MineruError
+        from mineru.parser import MinerUParser
+
+        context.raise_if_cancelled()
+        parser = MinerUParser(
+            tier=settings.tier,
+            parse_mode=settings.parse_mode,
+            image_analysis=settings.image_analysis,
+        )
+        with _log_to(context), _window_hook(context):
+            try:
+                result = parser.parse(request.input_path, page_range=page_range)
+            except ConversionCancelled:
+                raise
+            except MineruError as exc:
+                if exc.code == "file_encrypted" and request.options.password is not None:
+                    message = f"MinerU cannot open password-protected PDFs. ({exc.message})"
+                else:
+                    message = exc.message
+                code = _ERROR_CODES.get(exc.code, ErrorCode.CONVERSION_FAILED)
+                raise EngineError(code, message) from exc
+            except FileNotFoundError as exc:
+                raise EngineError(ErrorCode.INVALID_REQUEST, f"File not found: {exc}") from exc
+            except Exception as exc:
+                raise EngineError(
+                    ErrorCode.CONVERSION_FAILED, f"{type(exc).__name__}: {exc}"
+                ) from exc
+            finally:
+                parser.close()
+        context.raise_if_cancelled()
+        return _to_document(result.middle_json, request, settings, warnings, context)
+
+
+# --- environment and models -----------------------------------------------------------------
+
+
+def _environment(target: Path | None, device: Device) -> dict[str, str]:
+    """``MINERU_*`` settings for this worker."""
+    env = {
+        "MINERU_MODEL_SMALL_BACKEND": "onnx",
+        "MINERU_MODEL_VLM_ENGINE": "llama-cpp",
+        "MINERU_MODEL_ONNX_DEVICE": "cpu" if device == "cpu" else "auto",
+        "MINERU_LLAMA_CPP_BACKEND": "cpu" if device == "cpu" else "auto",
+        "MINERU_LLM_AIDED_FEATURES_TITLE_LEVELING": "false",
+        "MINERU_LLM_AIDED_FEATURES_CROSS_PAGE_TABLE_CELL_MERGE": "false",
+    }
+    if target is not None:
+        # Inside the application: own config, models from the models directory, offline.
+        env.update(
+            {
+                "MINERU_HOME": str(target / MINERU_HOME_DIR),
+                "MINERU_MODEL_BASE_DIR": str(target),
+                "MINERU_MODEL_SOURCE": "local",
+            }
+        )
+    return env
+
+
+def _models_problem(mineru_version: str) -> str | None:
+    """Why conversion cannot run offline yet, or ``None`` if the models are in place."""
+    target = models_dir()
+    if target is None:
+        return None  # outside the application: MinerU downloads to its own cache
+    try:
+        marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "Models are not downloaded yet. Run: dataopt engines prepare mineru"
+    if marker.get("mineru") != mineru_version:
+        return (
+            f"Models were downloaded for MinerU {marker.get('mineru')}, but "
+            f"{mineru_version} is installed. Run: dataopt engines prepare mineru"
+        )
+    return None
+
+
+def _option_warnings(request: ConvertRequest, settings: MinerUSettings) -> list[EngineWarning]:
+    options = request.options
+    warnings: list[EngineWarning] = []
+    if options.languages:
+        warnings.append(
+            EngineWarning(
+                code="ocr_languages_ignored",
+                message="MinerU picks its OCR models itself; language hints are not used.",
+            )
+        )
+    if options.device in GPU_DEVICES:
+        warnings.append(
+            EngineWarning(
+                code="device_auto",
+                message=f"MinerU picks its GPU backend itself; device {options.device!r} "
+                "was treated as auto.",
+            )
+        )
+    if settings.image_analysis:
+        warnings.append(
+            EngineWarning(
+                code="generated_image_descriptions",
+                message="Image descriptions were generated by MinerU's VLM; they are not "
+                "text from the document.",
+            )
+        )
+    return warnings
+
+
+# --- logging and progress -----------------------------------------------------------------
+
+
+@contextmanager
+def _log_to(context: ConversionContext) -> Iterator[None]:
+    """Send MinerU's loguru output to the worker log, not to stderr."""
+    from loguru import logger
+
+    def sink(message: Any) -> None:
+        record = message.record
+        level = _LOG_LEVELS.get(record["level"].name, LogLevel.INFO)
+        context.log(level, str(record["message"]))
+
+    logger.remove()  # MinerU then keeps its hands off: it does not re-add a stderr sink
+    sink_id = logger.add(sink, level="INFO", format="{message}")
+    try:
+        yield
+    finally:
+        logger.remove(sink_id)
+
+
+@contextmanager
+def _window_hook(context: ConversionContext) -> Iterator[None]:
+    """Report progress and honour cancellation at each MinerU processing window."""
+    try:
+        from mineru.backend.analysis.pdf import window as window_module
+    except ImportError:
+        yield
+        return
+    original: Callable[..., None] | None = getattr(window_module, "_log_processing_window", None)
+    if original is None:  # a MinerU release without this function: no progress, kill to cancel
+        yield
+        return
+    lock = threading.Lock()
+
+    def hooked(window: Any, page_count: int, image_count: int) -> None:
+        with lock:
+            context.raise_if_cancelled()
+            context.report_progress(
+                window.start, page_count, f"pages {window.start + 1}-{window.end + 1}"
+            )
+        original(window, page_count, image_count)
+
+    window_module._log_processing_window = hooked
+    try:
+        yield
+    finally:
+        window_module._log_processing_window = original
+
+
+# --- result --------------------------------------------------------------------------------
+
+
+def _to_document(
+    middle: MiddleJson,
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    from docvortex.export import materialize_middle, validate_materialized_assets
+
+    from mineru.parser import ParseResult
+
+    materialized, payloads = materialize_middle(middle)
+    validate_materialized_assets(materialized, payloads)
+    assets = _write_assets(materialized, payloads, request.workdir)
+
+    sizes = _page_sizes(request.input_path, request.options.password)
+    blocks = _blocks(materialized, sizes)
+    markdown = ParseResult(middle_json=materialized).markdown()
+
+    empty_pages = [page.page_idx + 1 for page in materialized.pages if not page.blocks]
+    for page_number in empty_pages:
+        warnings.append(
+            EngineWarning(
+                code="empty_page",
+                message="MinerU found no content on this page (blank, or it could not be "
+                "rendered).",
+                page=page_number,
+            )
+        )
+    asides = Counter(b.page for b in blocks if b.metadata.get("mineru_type") == "aside_text")
+    for page_number, count in sorted(asides.items(), key=lambda item: item[0] or 0):
+        warnings.append(
+            EngineWarning(
+                code="aside_text_not_in_markdown",
+                message=f"{count} margin text block(s) are not in MinerU's Markdown; they "
+                "are kept in the document blocks.",
+                page=page_number,
+            )
+        )
+    context.log(LogLevel.INFO, f"{len(blocks)} blocks, {len(assets)} assets")
+    return ConvertedDocument(
+        engine_id=ENGINE_ID,
+        engine_version=_mineru_version(),
+        page_count=_page_count(middle, sizes),
+        markdown=markdown if markdown.endswith("\n") else markdown + "\n",
+        blocks=blocks,
+        assets=assets,
+        warnings=warnings,
+        effective_options={
+            **settings.model_dump(mode="json"),
+            "small_backend": "onnx",
+            "vlm_engine": "llama-cpp",
+            "markdown_excludes_furniture": True,
+            "images": "files",
+        },
+    )
+
+
+def _page_count(middle: MiddleJson, sizes: dict[int, tuple[float, float]]) -> int:
+    document = middle.metadata.document
+    if document is not None and document.page_count is not None:
+        return int(document.page_count)
+    return len(sizes) or len(middle.pages)
+
+
+def _page_sizes(path: Path, password: str | None) -> dict[int, tuple[float, float]]:
+    """Page sizes in points by 0-based index, to turn MinerU's normalized boxes into points."""
+    import pypdfium2
+
+    try:
+        document = pypdfium2.PdfDocument(path, password=password)
+    except Exception:
+        return {}
+    try:
+        return {index: document[index].get_size() for index in range(len(document))}
+    finally:
+        document.close()
+
+
+def _write_assets(middle: MiddleJson, payloads: Mapping[str, bytes], workdir: Path) -> list[Asset]:
+    pages = _asset_pages(middle)
+    assets: list[Asset] = []
+    root = workdir.resolve()
+    for name, payload in sorted(payloads.items()):
+        relative = PurePosixPath(name)
+        if relative.is_absolute() or ".." in relative.parts or name in RESERVED_WORKDIR_NAMES:
+            raise EngineError(ErrorCode.INTERNAL, f"MinerU produced an unsafe asset path: {name}")
+        target = root.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+        page = pages.get(name)
+        assets.append(Asset(path=name, kind="image", page=page))
+    return assets
+
+
+def _walk(block: Any) -> Iterator[Any]:
+    yield block
+    content = getattr(block, "content", None)
+    if isinstance(content, list):
+        for child in content:
+            if hasattr(child, "type") and hasattr(child, "bbox"):
+                yield from _walk(child)
+
+
+def _asset_pages(middle: MiddleJson) -> dict[str, int]:
+    pages: dict[str, int] = {}
+    for page in middle.pages:
+        for top in page.blocks:
+            for block in _walk(top):
+                image_path = getattr(block, "image_path", None)
+                if image_path:
+                    pages.setdefault(image_path, page.page_idx + 1)
+    return pages
+
+
+def _blocks(middle: MiddleJson, sizes: dict[int, tuple[float, float]]) -> list[Block]:
+    """Every top-level block in reading order, page furniture included."""
+    from docvortex.options import LatexDelimitersConfig
+    from docvortex.render.markdown import render_single_block
+
+    delimiters = LatexDelimitersConfig()
+    blocks: list[Block] = []
+    for page in middle.pages:
+        size = sizes.get(page.page_idx)
+        for item in page.blocks:
+            mineru_type = str(item.type)
+            text = render_single_block(item, delimiters=delimiters, asset_base_url="").strip()
+            if not text:
+                text = _plain_text(item)
+            block_type = _BLOCK_TYPES.get(mineru_type, BlockType.OTHER)
+            if mineru_type == "page_number":
+                top_half = item.bbox is not None and item.bbox[1] < 0.5
+                block_type = BlockType.PAGE_HEADER if top_half else BlockType.PAGE_FOOTER
+            level = getattr(item, "level", None) if block_type is BlockType.HEADING else None
+            metadata: dict[str, Any] = {"mineru_type": mineru_type}
+            if item.index is not None:
+                metadata["index"] = item.index
+            sub_type = getattr(item, "sub_type", None)
+            if sub_type:
+                metadata["sub_type"] = str(sub_type)
+            if getattr(item, "continues_prev", None):
+                metadata["continues_prev"] = True
+            if mineru_type in _PAGE_FURNITURE or mineru_type == "aside_text":
+                metadata["in_markdown"] = False
+            blocks.append(
+                Block(
+                    id=f"b{len(blocks)}",
+                    type=block_type,
+                    page=page.page_idx + 1,
+                    text=text,
+                    level=level,
+                    bbox=_bbox(item.bbox, size),
+                    metadata=metadata,
+                )
+            )
+    return blocks
+
+
+def _bbox(
+    box: tuple[float, float, float, float] | None, size: tuple[float, float] | None
+) -> BBox | None:
+    """MinerU's boxes are normalized to the page, origin top-left."""
+    if box is None or size is None:
+        return None
+    width, height = size
+    return BBox(x0=box[0] * width, y0=box[1] * height, x1=box[2] * width, y1=box[3] * height)
+
+
+def _plain_text(block: Any) -> str:
+    """Text of a block the Markdown renderer leaves empty (e.g. page furniture)."""
+    parts: list[str] = []
+    for item in _walk(block):
+        content = getattr(item, "content", None)
+        if isinstance(content, str):
+            parts.append(content)
+        elif isinstance(content, list):
+            parts.extend(
+                str(span.content)
+                for span in content
+                if isinstance(getattr(span, "content", None), str) and not hasattr(span, "bbox")
+            )
+    return " ".join(part.strip() for part in parts if part.strip())

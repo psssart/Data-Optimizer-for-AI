@@ -48,9 +48,18 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=True,
             homepage="https://github.com/docling-project/docling",
         ),
+        EngineSpec(
+            id="mineru",
+            name="MinerU",
+            module="dataopt.engines.mineru",
+            distribution="dataopt-engine-mineru",
+            # ONNX Runtime and llama.cpp; MinerU adds torch itself only on Apple Silicon.
+            uses_torch=False,
+            homepage="https://github.com/opendatalab/MinerU",
+        ),
     ]
 }
-"""MinerU and Marker are added with their adapters."""
+"""Marker is added with its adapter."""
 
 
 class LocationSource(StrEnum):
