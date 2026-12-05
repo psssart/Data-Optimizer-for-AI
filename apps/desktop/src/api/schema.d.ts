@@ -397,6 +397,29 @@ export interface components {
              */
             tables: boolean;
         };
+        /**
+         * Change
+         * @description One modification of the raw Markdown.
+         */
+        Change: {
+            /** After */
+            after?: string | null;
+            /** Before */
+            before?: string | null;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Line */
+            line: number;
+            /** Message */
+            message: string;
+            /** Page */
+            page: number | null;
+            /** Rule */
+            rule: string;
+        };
         /** CheckResult */
         CheckResult: {
             /**
@@ -473,6 +496,8 @@ export interface components {
             fallback_engines: string[];
             /** @default auto */
             ocr: components["schemas"]["OcrMode"];
+            /** @default none */
+            optimization: components["schemas"]["OptimizationMode"];
             /**
              * Overwrite
              * @default false
@@ -777,6 +802,7 @@ export interface components {
              * @default false
              */
             fallback_used: boolean;
+            optimization?: components["schemas"]["OptimizationSummary"] | null;
             /** Output Relative Path */
             output_relative_path: string;
             /** Page Count */
@@ -1032,6 +1058,8 @@ export interface components {
              * @default 20
              */
             min_chars_per_page: number;
+            /** @default none */
+            optimization: components["schemas"]["OptimizationMode"];
         };
         /** JobRemovedEvent */
         JobRemovedEvent: {
@@ -1244,6 +1272,49 @@ export interface components {
          * @enum {string}
          */
         OcrMode: "auto" | "force" | "off";
+        /**
+         * OptimizationMode
+         * @enum {string}
+         */
+        OptimizationMode: "none" | "lossless";
+        /**
+         * OptimizationRecord
+         * @description Stored next to ``raw.md`` as ``optimization.json``; ``raw.md`` is never changed.
+         */
+        OptimizationRecord: {
+            /** Changes */
+            changes: components["schemas"]["Change"][];
+            mode: components["schemas"]["OptimizationMode"];
+            /**
+             * Optimized At
+             * Format: date-time
+             */
+            optimized_at: string;
+            /** Optimized Sha256 */
+            optimized_sha256: string | null;
+            /** Optimizer Version */
+            optimizer_version: number;
+            /** Raw Sha256 */
+            raw_sha256: string;
+            /** Rules */
+            rules: {
+                [key: string]: number;
+            };
+            verification: components["schemas"]["Verification"];
+        };
+        /** OptimizationSummary */
+        OptimizationSummary: {
+            /** Changes */
+            changes: number;
+            mode: components["schemas"]["OptimizationMode"];
+            /** Optimizer Version */
+            optimizer_version: number;
+            /** Rules */
+            rules: {
+                [key: string]: number;
+            };
+            status: components["schemas"]["VerificationStatus"];
+        };
         /** PageCheck */
         PageCheck: {
             /**
@@ -1381,6 +1452,10 @@ export interface components {
             fallback_used: boolean;
             /** Job Id */
             job_id: string;
+            optimization?: components["schemas"]["OptimizationSummary"] | null;
+            optimization_record: components["schemas"]["OptimizationRecord"] | null;
+            /** Optimized Segments */
+            optimized_segments: components["schemas"]["MarkdownSegment"][] | null;
             /** Output Relative Path */
             output_relative_path: string;
             /** Page Count */
@@ -1429,6 +1504,7 @@ export interface components {
             fallback_used: boolean;
             /** Job Id */
             job_id: string;
+            optimization?: components["schemas"]["OptimizationSummary"] | null;
             /** Output Relative Path */
             output_relative_path: string;
             /** Page Count */
@@ -1491,6 +1567,7 @@ export interface components {
              *       "device": "auto",
              *       "fallback_engines": [],
              *       "ocr": "auto",
+             *       "optimization": "none",
              *       "overwrite": false,
              *       "profile": "balanced"
              *     }
@@ -1559,7 +1636,7 @@ export interface components {
          * Stage
          * @enum {string}
          */
-        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "quality" | "export";
+        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "optimize" | "quality" | "export";
         /**
          * TextLayer
          * @enum {string}
@@ -1578,6 +1655,21 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** Verification */
+        Verification: {
+            /** Content Preserved */
+            content_preserved: boolean;
+            /** Message */
+            message: string;
+            /** Protected Preserved */
+            protected_preserved: boolean;
+            status: components["schemas"]["VerificationStatus"];
+        };
+        /**
+         * VerificationStatus
+         * @enum {string}
+         */
+        VerificationStatus: "verified" | "failed";
     };
     responses: never;
     parameters: never;

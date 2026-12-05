@@ -8,6 +8,7 @@ import {
   type ConversionProfile,
   type EngineStatus,
   type OcrMode,
+  type OptimizationMode,
   type Settings,
 } from "@/api/client";
 import { useEngines } from "@/api/useEngines";
@@ -45,6 +46,16 @@ const OCR_MODES: Record<OcrMode, { label: string; hint: string }> = {
   auto: { label: "Automatic", hint: "OCR only pages without a usable text layer." },
   force: { label: "Always", hint: "OCR every page, even if it has text." },
   off: { label: "Never", hint: "Use only the embedded text layer." },
+};
+
+export const OPTIMIZATION_MODES: Record<OptimizationMode, { label: string; hint: string }> = {
+  none: { label: "None", hint: "Export the engine's Markdown as converted." },
+  lossless: {
+    label: "Lossless formatting",
+    hint:
+      "Whitespace, line endings and heading markers only; code and mathematics untouched. " +
+      "Every result is verified and every change recorded; the raw output is always kept.",
+  },
 };
 
 const STATES: Record<EngineStatus["state"], { label: string; className: string }> = {
@@ -235,6 +246,30 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
               {devices.map((device) => (
                 <SelectItem key={device} value={device}>
                   {device === "auto" ? "Automatic" : device}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <Field
+          label="Optimization"
+          htmlFor="optimization"
+          hint={OPTIMIZATION_MODES[defaults.optimization].hint}
+        >
+          <Select
+            value={defaults.optimization}
+            onValueChange={(optimization) =>
+              update({ optimization: optimization as OptimizationMode })
+            }
+          >
+            <SelectTrigger id="optimization" className="w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(OPTIMIZATION_MODES).map(([id, mode]) => (
+                <SelectItem key={id} value={id}>
+                  {mode.label}
                 </SelectItem>
               ))}
             </SelectContent>

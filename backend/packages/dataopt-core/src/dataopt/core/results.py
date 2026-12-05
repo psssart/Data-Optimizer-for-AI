@@ -2,7 +2,8 @@
 
 Everything here only reads. The record of an output folder is its workspace in the app
 data directory (``dataopt.core.workspace``): ``run.json`` (provenance), ``raw.md``,
-``document.json`` and the job reports written by the pipeline. Nothing is taken from
+``document.json``, the optimized copy (``optimized.md``, ``optimization.json``) and the
+job reports written by the pipeline. Nothing is taken from
 the job database, so results converted by the CLI show up as well.
 
 The source PDF of a result is found through the job report named in ``run.json`` (its
@@ -22,6 +23,12 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from dataopt.core.inspection import file_sha256
+from dataopt.core.optimize import (
+    OptimizationRecord,
+    OptimizationSummary,
+    read_optimization,
+    read_optimized,
+)
 from dataopt.core.pipeline.models import (
     FileResult,
     JobReport,
@@ -58,9 +65,10 @@ class SourceState(StrEnum):
 
 class ExportState(StrEnum):
     SAME = "same"
-    """The exported ``.md`` is the raw Markdown (no optimization yet)."""
+    """The exported ``.md`` is what the pipeline exported: the optimized Markdown when an
+    optimization result is stored, else the raw Markdown."""
     DIFFERS = "differs"
-    """The exported file was changed, by a later optimization or by hand."""
+    """The exported file was changed afterwards (by hand or another program)."""
     MISSING = "missing"
 
 
@@ -84,6 +92,8 @@ class ResultSummary(BaseModel):
     source_modified_at: datetime
     quality: QualitySummary | None = None
     """``None`` when the file was never checked (converted before quality checks existed)."""
+    optimization: OptimizationSummary | None = None
+    """``None`` when the raw Markdown was exported without an optimization mode."""
 
 
 class ResultDetail(ResultSummary):
@@ -98,6 +108,10 @@ class ResultDetail(ResultSummary):
     source_state: SourceState
     effective_engine_options: dict[str, Any]
     quality_report: QualityReport | None
+    optimized_segments: list[MarkdownSegment] | None
+    """The optimized Markdown split by source page; ``None`` when there is none."""
+    optimization_record: OptimizationRecord | None
+    """Every change the optimization made, and its verification."""
 
 
 # --- paths ----------------------------------------------------------------------------
@@ -193,10 +207,13 @@ def _summary(
     record: RunRecord,
     raw_dir: Path,
     quality: QualityReport | None = None,
+    optimization: OptimizationRecord | None = None,
 ) -> ResultSummary:
     profile = record.options.get("convert", {}).get("profile")
     if quality is None:
         quality = read_report(raw_dir)
+    if optimization is None:
+        optimization = read_optimization(raw_dir)
     return ResultSummary(
         relative_path=str(relative),
         output_relative_path=output_relative_path(str(relative)),
@@ -212,6 +229,7 @@ def _summary(
         source_size_bytes=record.source_size_bytes,
         source_modified_at=record.source_modified_at,
         quality=quality.summary() if quality else None,
+        optimization=optimization.summary() if optimization else None,
     )
 
 
@@ -233,7 +251,9 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
         raise ResultError("result_invalid", f"Cannot read the result in {raw_dir}: {exc}") from exc
 
     quality = read_report(raw_dir)
-    summary = _summary(relative, record, raw_dir, quality)
+    optimization = read_optimization(raw_dir)
+    optimized = read_optimized(raw_dir, optimization)
+    summary = _summary(relative, record, raw_dir, quality, optimization)
     report = _read_report(workspace, record.job_id)
     file_result = _file_result(report, summary.relative_path)
     source = _source_path(report, relative)
@@ -242,13 +262,19 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
         **summary.model_dump(),
         segments=segments,
         page_mapping=mapping,
-        export_state=_export_state(workspace.output_root, summary.output_relative_path, markdown),
+        export_state=_export_state(
+            workspace.output_root,
+            summary.output_relative_path,
+            markdown if optimized is None else optimized,
+        ),
         engine_warnings=engine_warnings,
         pipeline_warnings=file_result.warnings if file_result else [],
         source_path=str(source) if source else None,
         source_state=_source_state(source, record),
         effective_engine_options=record.effective_engine_options,
         quality_report=quality,
+        optimized_segments=segment_markdown(optimized, blocks)[0] if optimized else None,
+        optimization_record=optimization,
     )
 
 
@@ -374,10 +400,10 @@ def _source_state(source: Path | None, record: RunRecord) -> SourceState:
     return SourceState.UNCHANGED if digest == record.source_sha256 else SourceState.MODIFIED
 
 
-def _export_state(root: Path, output_relative: str, raw_markdown: str) -> ExportState:
+def _export_state(root: Path, output_relative: str, expected: str) -> ExportState:
     path = root.joinpath(*output_relative.split("/"))
     try:
         exported = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ExportState.MISSING
-    return ExportState.SAME if exported == raw_markdown else ExportState.DIFFERS
+    return ExportState.SAME if exported == expected else ExportState.DIFFERS

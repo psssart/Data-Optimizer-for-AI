@@ -44,6 +44,7 @@ from dataopt.core.pipeline.stages import (
     inspect_entry,
     inspection_error,
     new_staging_dir,
+    optimize_output,
     plan_engines,
     precheck_entry,
     result_for,
@@ -330,6 +331,14 @@ def _process(
             error = FileError(stage=Stage.SAVE_RAW, code="write_failed", message=str(exc))
             return result_for(entry, FileStatus.FAILED, started, error=error, **converted)
 
+        stage[0] = Stage.OPTIMIZE
+        optimized, optimization, optimization_warning = optimize_output(
+            raw_dir, options.optimization
+        )
+        if optimization_warning is not None:
+            warnings.append(optimization_warning)
+        converted["optimization"] = optimization
+
         stage[0] = Stage.QUALITY
         quality, quality_warning = check_quality(raw_dir)
         if quality_warning is not None:
@@ -338,7 +347,11 @@ def _process(
 
         stage[0] = Stage.EXPORT
         try:
-            export_markdown(manifest.output_root, manifest.output_path(entry), document.markdown)
+            export_markdown(
+                manifest.output_root,
+                manifest.output_path(entry),
+                document.markdown if optimized is None else optimized,
+            )
         except (OSError, UnsafeOutputPathError) as exc:
             error = FileError(stage=Stage.EXPORT, code="write_failed", message=str(exc))
             return result_for(

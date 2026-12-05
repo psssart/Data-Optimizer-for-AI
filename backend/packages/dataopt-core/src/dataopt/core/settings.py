@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
+from dataopt.core.optimize.models import OptimizationMode
 from dataopt.core.scanner import ScanOptions
 from dataopt.engine_sdk.models import ConversionProfile, OcrMode
 
@@ -47,6 +48,8 @@ class ConversionDefaults(BaseModel):
     device: str = "auto"
     overwrite: bool = False
     """Replace Markdown files that already exist in the output tree."""
+    optimization: OptimizationMode = OptimizationMode.NONE
+    """Export the raw Markdown, or an optimized copy (the raw output is always kept)."""
 
 
 class Settings(BaseModel):

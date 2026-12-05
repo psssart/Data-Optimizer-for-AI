@@ -35,6 +35,7 @@ from dataopt.core.engines import (
 )
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
+from dataopt.core.optimize import OptimizationMode, VerificationStatus
 from dataopt.core.pipeline import (
     EngineSelectionError,
     ExistingOutput,
@@ -180,6 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="replace existing Markdown files (default: skip them)",
+    )
+    convert.add_argument(
+        "--optimize",
+        choices=[m.value for m in OptimizationMode],
+        default=OptimizationMode.NONE.value,
+        help="optimization mode for the exported Markdown; the raw output is always kept "
+        "(lossless: whitespace and heading formatting only, verified)",
     )
     convert.add_argument("--json", action="store_true", help="print the job report as JSON")
     convert.add_argument("--follow-symlinks", action="store_true")
@@ -598,6 +606,7 @@ def _job_options(args: argparse.Namespace, settings: Settings) -> JobOptions:
                 engine_options=_parse_engine_options(args.option),
             ),
             existing_output=ExistingOutput.OVERWRITE if args.overwrite else ExistingOutput.SKIP,
+            optimization=OptimizationMode(args.optimize),
             min_chars_per_page=settings.inspection.min_chars_per_page,
         )
     except ValidationError as exc:
@@ -737,6 +746,13 @@ class _ProgressPrinter:
             assert r.error is not None
             line = f"  FAILED at {r.error.stage.value}: [{r.error.code}] {r.error.message}"
         print(line, file=self.out)
+        o = r.optimization
+        if o is not None and o.status is VerificationStatus.VERIFIED:
+            print(
+                f"  optimized ({o.mode.value}): {o.changes} change{'s' if o.changes != 1 else ''}, "
+                "verified",
+                file=self.out,
+            )
         for warning in r.warnings:
             print(f"  warning [{warning.code}]: {warning.message}", file=self.out)
         if r.engine_warnings:

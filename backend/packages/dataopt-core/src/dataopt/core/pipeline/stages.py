@@ -1,8 +1,7 @@
 """Pipeline stages. Each function does one step and can be tested on its own.
 
-Stages 1-2 (scan, manifest) live in ``dataopt.core.scanner``; the checks of stage 8
-in ``dataopt.core.qa``. Stage 7 (optimization) comes in a later phase; until then
-the exported Markdown is the engine's raw Markdown.
+Stages 1-2 (scan, manifest) live in ``dataopt.core.scanner``; the modes of stage 7
+in ``dataopt.core.optimize``; the checks of stage 8 in ``dataopt.core.qa``.
 """
 
 from __future__ import annotations
@@ -21,6 +20,12 @@ from dataopt.core.engines.manager import UnknownEngineError
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import InspectionResult, InspectionStatus, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
+from dataopt.core.optimize import (
+    OptimizationMode,
+    OptimizationSummary,
+    VerificationStatus,
+    optimize_raw_dir,
+)
 from dataopt.core.pipeline.models import (
     EngineAttempt,
     EngineNote,
@@ -289,6 +294,44 @@ def _replace_dir(source: Path, target: Path) -> None:
         raise
     if previous is not None:
         shutil.rmtree(previous, ignore_errors=True)
+
+
+# --- stage 7: optimize ---------------------------------------------------------------
+
+
+def optimize_output(
+    raw_dir: Path, mode: OptimizationMode
+) -> tuple[str | None, OptimizationSummary | None, PipelineWarning | None]:
+    """Run the optimization mode on a saved raw output.
+
+    Returns the Markdown to export (``None``: the raw Markdown). Like the checks, a
+    problem never fails the file: it is a warning, and the raw Markdown is exported.
+    """
+    if mode is OptimizationMode.NONE:
+        return None, None, None
+    try:
+        text, record = optimize_raw_dir(raw_dir, mode)
+    except Exception as exc:
+        return (
+            None,
+            None,
+            PipelineWarning(
+                code="optimization_failed",
+                message=f"Optimization did not run ({type(exc).__name__}: {exc}); "
+                "the raw Markdown was exported.",
+            ),
+        )
+    assert record is not None
+    if record.verification.status is VerificationStatus.FAILED:
+        return (
+            None,
+            record.summary(),
+            PipelineWarning(
+                code="optimization_unverified",
+                message=f"{record.verification.message} The raw Markdown was exported.",
+            ),
+        )
+    return text, record.summary(), None
 
 
 # --- stage 8: quality checks ---------------------------------------------------------

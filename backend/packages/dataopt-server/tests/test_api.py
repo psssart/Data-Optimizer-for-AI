@@ -316,6 +316,29 @@ def test_openapi_lists_stream_events(client: TestClient) -> None:
     assert components["JobStreamEvent"]["discriminator"]["propertyName"] == "type"
 
 
+def test_optimized_result(client: TestClient, pdf_tree: Path) -> None:
+    output = pdf_tree.parent / "out"
+    options = {
+        "engine": "fake",
+        "optimization": "lossless",
+        "convert": {"engine_options": {"untidy": True}},
+    }
+    submitted = _submit(client, pdf_tree, options=options, files=["Lecture1.pdf"]).json()
+    job = _wait(client, submitted["id"])
+    assert job["status"] == "completed" and job["options"]["optimization"] == "lossless"
+    assert job["files"][0]["result"]["optimization"]["status"] == "verified"
+
+    query = {"output": str(output), "file": "Lecture1.pdf"}
+    detail = client.get(f"{API_PREFIX}/results/file", params=query).json()
+    assert detail["optimization"]["changes"] > 0 and detail["export_state"] == "same"
+    record = detail["optimization_record"]
+    assert record["verification"]["status"] == "verified"
+    assert record["changes"][0]["rule"] == "trailing_whitespace"
+    optimized = "".join(s["markdown"] for s in detail["optimized_segments"])
+    assert optimized == (output / "Lecture1.md").read_text(encoding="utf-8")
+    assert "".join(s["markdown"] for s in detail["segments"]) != optimized
+
+
 def test_results(client: TestClient, pdf_tree: Path) -> None:
     output = pdf_tree.parent / "out"
     assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"

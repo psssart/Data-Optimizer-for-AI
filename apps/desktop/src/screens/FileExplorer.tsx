@@ -38,6 +38,7 @@ import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
 import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
+import { OPTIMIZATION_MODES } from "@/screens/ConversionScreen";
 
 export function useExplorerState() {
   const [input, setInput] = useState("");
@@ -544,6 +545,7 @@ function ConvertBar({
         engine,
         fallback_engines: defaults.fallback_engines ?? [],
         existing_output: defaults.overwrite ? "overwrite" : "skip",
+        optimization: defaults.optimization,
         min_chars_per_page: settings.inspection.min_chars_per_page,
         convert: {
           profile: defaults.profile,
@@ -586,7 +588,9 @@ function ConvertBar({
         {defaults && engine && (
           <span className="text-sm text-muted-foreground">
             {engine} · {defaults.profile.replace("_", " ")} · OCR {defaults.ocr} ·{" "}
-            {defaults.overwrite ? "overwrite existing" : "skip existing"}{" "}
+            {defaults.overwrite ? "overwrite existing" : "skip existing"}
+            {defaults.optimization !== "none" &&
+              ` · ${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()}`}{" "}
             <button
               type="button"
               className="underline underline-offset-2 hover:text-foreground"

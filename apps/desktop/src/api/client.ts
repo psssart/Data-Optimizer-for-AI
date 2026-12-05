@@ -31,6 +31,10 @@ export type QualitySummary = Schemas["QualitySummary"];
 export type FolderQualityReport = Schemas["FolderQualityReport"];
 export type FileQuality = Schemas["FileQuality"];
 export type CheckTotals = Schemas["CheckTotals"];
+export type OptimizationMode = Schemas["OptimizationMode"];
+export type OptimizationSummary = Schemas["OptimizationSummary"];
+export type OptimizationRecord = Schemas["OptimizationRecord"];
+export type OptimizationChange = Schemas["Change"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

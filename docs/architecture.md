@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) is done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -95,7 +95,8 @@ with `WorkerClient` and never imports engine code.
 - **Orphans:** when stdin closes (parent gone), the worker cancels the current request and
   exits after 30 s at most.
 - **Work directory:** each conversion gets an empty `workdir`; engine assets must stay inside it
-  (`raw.md`, `document.json`, `baseline.json`, `run.json`, `quality.json` are reserved names).
+  (`raw.md`, `document.json`, `baseline.json`, `run.json`, `quality.json`, `optimized.md`,
+  `optimization.json` are reserved names).
 
 Which Python runs an engine (`EngineManager`, first match wins):
 
@@ -104,7 +105,8 @@ Which Python runs an engine (`EngineManager`, first match wins):
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer), `docling`, `mineru`, `marker`.
+Registered engines: `fake` (testing only; copies the PDF text layer; `untidy=true` adds the
+trailing whitespace and blank-line runs real engines leave), `docling`, `mineru`, `marker`.
 
 ## Engine installation (`dataopt.core.engines.installer`)
 
@@ -275,10 +277,10 @@ runs (Marker takes no password).
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
-| 7 | optimize | later phase; the export is the raw Markdown for now |
+| 7 | optimize | selected mode (`none`, `lossless`) on the saved raw Markdown → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
 | 9 | report | job report with each file's quality summary |
-| 10 | export | atomic write; never outside the output tree |
+| 10 | export | the verified optimized Markdown, else the raw Markdown; atomic write; never outside the output tree |
 
 - One file's failure never stops the job; errors carry stage, code, engine and details.
 - **Fallback is always reported:** `fallback_used`, every `attempts[]` entry with its error,
@@ -324,7 +326,7 @@ converted by the CLI preview the same way. Every path from the client is relativ
 | Endpoint | Purpose |
 |---|---|
 | `GET /results?output=` | Converted files: engine, profile, page count, conversion time, source size and mtime. |
-| `GET /results/file?output&file` | One result: raw Markdown cut into page segments, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`). |
+| `GET /results/file?output&file` | One result: raw Markdown cut into page segments, the optimized Markdown's segments and `optimization_record` when there is a verified one, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`; compared with what was exported: optimized or raw). |
 | `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
 | `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
@@ -508,6 +510,33 @@ explicit step (the screen's "Check stale files", `dataopt quality --recheck`).
   "Copy as Markdown" and "Save report…" (native save dialog, written by the backend).
 - Token statistics join the report in Phase 5.
 
+## Optimization (`dataopt.core.optimize`)
+
+Optimization runs on the stored raw Markdown and never changes it: a mode writes `optimized.md`
+and `optimization.json` next to `raw.md`. Modes are deterministic `Optimizer`s
+(`optimize(markdown) → (text, changes)`); the mode is a job option (`optimization`, default
+`none`, stored in the settings' `conversion` defaults). Quality checks keep checking the raw
+Markdown, the engine's own output.
+
+- **Lossless formatting** (`lossless.py`), rules in the order they are applied:
+  `byte_order_mark`, `line_endings` (CRLF/CR → LF), `heading_spacing` (one space after `#`),
+  `trailing_whitespace` (except hard line breaks, indented code and inline spans that continue
+  on the next line), `blank_lines` (runs → one), `block_spacing` (a blank line around headings
+  and column-0 code fences, which end a paragraph anyway), `edge_blank_lines`,
+  `final_newline`. Never touched: code, mathematics, HTML blocks, inline code and math spans
+  (`structure.py`), list markers, tables, any non-whitespace character.
+- **Verification** (`verify`), independent of the rules: the non-whitespace characters and the
+  text of every protected part (`analyse().protected`) must be equal before and after. A result
+  that fails is discarded (no `optimized.md`), recorded as `failed` and the raw Markdown exported.
+- **Record** (`OptimizationRecord`): mode, optimizer version, time, SHA-256 of `raw.md` and of
+  `optimized.md`, verification, per-rule line counts and every change (rule, line, source page
+  from the block mapping, message, before/after). `read_optimized` trusts `optimized.md` only
+  when both hashes still match; converting again with `none` removes both files.
+- Job results carry an `OptimizationSummary` (mode, status, change and rule counts); the CLI
+  prints `optimized (lossless): N changes, verified`.
+- Preview: an Optimized/Raw toggle (optimized by default) and a panel with the verification and
+  the changes by rule, whitespace made visible, page links into the PDF.
+
 ## Output layout
 
 The output folder belongs to the user and holds only the exported Markdown. Everything else
@@ -524,6 +553,8 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
                                   baseline.json  PDF text layer per page, monospace lines (for QA)
                                   run.json       provenance: source hash, engine + version, options, attempts
                                   quality.json   quality report (see Quality checks)
+                                  optimized.md       optimized Markdown, only when verified
+                                  optimization.json  mode, verification, every change (see Optimization)
                                   images/ assets/ extracted images (engine-specific name)
 <data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
 <data>/outputs/<key>/tmp/                     staging, removed after each file and job
@@ -547,7 +578,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
 | `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
-| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--json` (print the report). |
+| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless`, `--json` (print the report). |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
 2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
@@ -568,5 +599,5 @@ warned, 2 usage error. `engines install/prepare/uninstall`: 0 done, 1 failed
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics.
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization, token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

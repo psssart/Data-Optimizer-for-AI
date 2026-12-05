@@ -188,6 +188,27 @@ def test_convert_options_and_failures(university: Path, tmp_path: Path, data_dir
     assert report["options"]["convert"]["engine_options"] == {"fail": True}
 
 
+def test_convert_optimize(university: Path, tmp_path: Path, data_dir: Path) -> None:
+    out_dir = tmp_path / "University_MD"
+    code, output = run(
+        "convert",
+        str(university),
+        str(out_dir),
+        "--engine",
+        "fake",
+        "--file",
+        "Lecture1.pdf",
+        "--option",
+        "untidy=true",
+        "--optimize",
+        "lossless",
+        settings=tmp_path / "s.json",
+    )
+    assert code == EXIT_OK, output
+    assert "optimized (lossless): 3 changes, verified" in output
+    assert (out_dir / "Lecture1.md").read_text(encoding="utf-8") == TEXT[0] + "\n"
+
+
 @pytest.mark.parametrize(
     "extra",
     [

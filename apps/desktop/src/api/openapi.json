@@ -42,6 +42,69 @@
         "title": "Capabilities",
         "type": "object"
       },
+      "Change": {
+        "description": "One modification of the raw Markdown.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "line",
+          "page",
+          "message"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
       "CheckResult": {
         "properties": {
           "findings": {
@@ -189,6 +252,10 @@
           "ocr": {
             "$ref": "#/components/schemas/OcrMode",
             "default": "auto"
+          },
+          "optimization": {
+            "$ref": "#/components/schemas/OptimizationMode",
+            "default": "none"
           },
           "overwrite": {
             "default": false,
@@ -898,6 +965,16 @@
             "title": "Fallback Used",
             "type": "boolean"
           },
+          "optimization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "output_relative_path": {
             "title": "Output Relative Path",
             "type": "string"
@@ -1561,6 +1638,10 @@
             "minimum": 1.0,
             "title": "Min Chars Per Page",
             "type": "integer"
+          },
+          "optimization": {
+            "$ref": "#/components/schemas/OptimizationMode",
+            "default": "none"
           }
         },
         "required": [
@@ -1928,6 +2009,109 @@
         "title": "OcrMode",
         "type": "string"
       },
+      "OptimizationMode": {
+        "enum": [
+          "none",
+          "lossless"
+        ],
+        "title": "OptimizationMode",
+        "type": "string"
+      },
+      "OptimizationRecord": {
+        "description": "Stored next to ``raw.md`` as ``optimization.json``; ``raw.md`` is never changed.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OptimizationMode"
+          },
+          "optimized_at": {
+            "format": "date-time",
+            "title": "Optimized At",
+            "type": "string"
+          },
+          "optimized_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimized Sha256"
+          },
+          "optimizer_version": {
+            "title": "Optimizer Version",
+            "type": "integer"
+          },
+          "raw_sha256": {
+            "title": "Raw Sha256",
+            "type": "string"
+          },
+          "rules": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rules",
+            "type": "object"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/Verification"
+          }
+        },
+        "required": [
+          "mode",
+          "optimizer_version",
+          "optimized_at",
+          "raw_sha256",
+          "optimized_sha256",
+          "verification",
+          "rules",
+          "changes"
+        ],
+        "title": "OptimizationRecord",
+        "type": "object"
+      },
+      "OptimizationSummary": {
+        "properties": {
+          "changes": {
+            "title": "Changes",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OptimizationMode"
+          },
+          "optimizer_version": {
+            "title": "Optimizer Version",
+            "type": "integer"
+          },
+          "rules": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rules",
+            "type": "object"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          }
+        },
+        "required": [
+          "mode",
+          "optimizer_version",
+          "status",
+          "changes",
+          "rules"
+        ],
+        "title": "OptimizationSummary",
+        "type": "object"
+      },
       "PageCheck": {
         "properties": {
           "metrics": {
@@ -2226,6 +2410,40 @@
             "title": "Job Id",
             "type": "string"
           },
+          "optimization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optimization_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimizationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optimized_segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MarkdownSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimized Segments"
+          },
           "output_relative_path": {
             "title": "Output Relative Path",
             "type": "string"
@@ -2347,7 +2565,9 @@
           "source_path",
           "source_state",
           "effective_engine_options",
-          "quality_report"
+          "quality_report",
+          "optimized_segments",
+          "optimization_record"
         ],
         "title": "ResultDetail",
         "type": "object"
@@ -2375,6 +2595,16 @@
           "job_id": {
             "title": "Job Id",
             "type": "string"
+          },
+          "optimization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "output_relative_path": {
             "title": "Output Relative Path",
@@ -2519,6 +2749,7 @@
               "device": "auto",
               "fallback_engines": [],
               "ocr": "auto",
+              "optimization": "none",
               "overwrite": false,
               "profile": "balanced"
             }
@@ -2635,6 +2866,7 @@
           "select_engine",
           "convert",
           "save_raw",
+          "optimize",
           "quality",
           "export"
         ],
@@ -2689,6 +2921,41 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Verification": {
+        "properties": {
+          "content_preserved": {
+            "title": "Content Preserved",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "protected_preserved": {
+            "title": "Protected Preserved",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationStatus"
+          }
+        },
+        "required": [
+          "status",
+          "content_preserved",
+          "protected_preserved",
+          "message"
+        ],
+        "title": "Verification",
+        "type": "object"
+      },
+      "VerificationStatus": {
+        "enum": [
+          "verified",
+          "failed"
+        ],
+        "title": "VerificationStatus",
+        "type": "string"
       }
     },
     "securitySchemes": {

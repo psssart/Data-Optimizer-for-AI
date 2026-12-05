@@ -22,6 +22,7 @@ import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
+import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
 
 import { PROFILES } from "./ConversionScreen";
@@ -52,6 +53,8 @@ export function PreviewScreen({
   const [pdf, setPdf] = useState<Uint8Array | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [mode, setMode] = useState<MarkdownMode>("rendered");
+  // An optimized result shows what was exported unless the raw conversion is asked for.
+  const [showRaw, setShowRaw] = useState(false);
   const [sync, setSync] = useState(true);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -65,7 +68,8 @@ export function PreviewScreen({
   // The Markdown pane follows the requested page once the result is shown; the PDF pane
   // scrolls to it itself once its pages are laid out.
   const startPage = target.page;
-  const segments = detail?.segments;
+  const optimized = detail?.optimized_segments ?? null;
+  const segments = optimized && !showRaw ? optimized : detail?.segments;
   useEffect(() => {
     if (!segments || !startPage) return;
     const frame = requestAnimationFrame(() => markdownRef.current?.scrollToPage(startPage));
@@ -232,6 +236,9 @@ export function PreviewScreen({
       {detail && output && client && (
         <>
           <ResultInfo detail={detail} />
+          {detail.optimization_record && (
+            <OptimizationPanel record={detail.optimization_record} onPage={showPage} />
+          )}
           <QualityPanel
             report={detail.quality_report ?? null}
             checking={checking}
@@ -269,6 +276,26 @@ export function PreviewScreen({
                     </button>
                   ))}
                 </div>
+                {optimized && (
+                  <div
+                    className="flex rounded-md border"
+                    title="The optimized Markdown that was exported, or the raw conversion it came from"
+                  >
+                    {([false, true] as const).map((raw) => (
+                      <button
+                        key={String(raw)}
+                        type="button"
+                        onClick={() => setShowRaw(raw)}
+                        className={cn(
+                          "px-2 py-0.5",
+                          showRaw === raw ? "bg-muted text-foreground" : "hover:text-foreground",
+                        )}
+                      >
+                        {raw ? "Raw" : "Optimized"}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="ml-auto flex items-center gap-1.5">
                   <Switch checked={sync} onCheckedChange={setSync} size="sm" />
                   Sync scrolling
@@ -277,7 +304,7 @@ export function PreviewScreen({
               <div className="min-h-0 flex-1">
                 <MarkdownView
                   ref={markdownRef}
-                  segments={detail.segments}
+                  segments={segments ?? detail.segments}
                   mode={mode}
                   assets={{ client, output, file: detail.relative_path }}
                   onPageChange={(page) => follow("markdown", page)}
@@ -349,8 +376,8 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
         <p className="text-muted-foreground">
           {detail.export_state === "missing"
             ? `The exported ${detail.output_relative_path} no longer exists. `
-            : `The exported ${detail.output_relative_path} differs from the raw conversion. `}
-          This preview shows the raw conversion output.
+            : `The exported ${detail.output_relative_path} no longer matches the stored conversion. `}
+          This preview shows the stored conversion output.
         </p>
       )}
       {warnings.length > 0 && (

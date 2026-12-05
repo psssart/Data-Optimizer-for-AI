@@ -61,6 +61,8 @@ class FakeOptions(BaseModel):
     """Keep working after cancellation (the application must kill the worker)."""
     emit_asset: bool = False
     """Write ``assets/fake.png`` and link it from the Markdown."""
+    untidy: bool = False
+    """Trailing whitespace and runs of blank lines in the Markdown, as real engines leave."""
 
 
 def _version() -> str:
@@ -170,11 +172,15 @@ class FakeEngine(ConversionEngine):
             )
 
         context.log(LogLevel.INFO, f"converted {len(page_numbers)} pages")
+        if options.untidy:
+            markdown = "\n\n\n\n".join(f"{block.text} \t" for block in blocks) + "\n\n\n"
+        else:
+            markdown = "\n\n".join(block.text for block in blocks) + "\n"
         return ConvertedDocument(
             engine_id=self.id,
             engine_version=_version(),
             page_count=page_count,
-            markdown="\n\n".join(block.text for block in blocks) + "\n",
+            markdown=markdown,
             blocks=blocks,
             assets=assets,
             warnings=warnings,

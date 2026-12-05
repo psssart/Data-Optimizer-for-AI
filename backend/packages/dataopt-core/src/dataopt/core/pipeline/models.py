@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE, TextLayer
+from dataopt.core.optimize.models import OptimizationMode, OptimizationSummary
 from dataopt.core.qa.models import QualitySummary
 from dataopt.engine_sdk.models import ConvertOptions, EngineWarning
 
@@ -29,6 +30,8 @@ class JobOptions(BaseModel):
     convert: ConvertOptions = ConvertOptions()
     existing_output: ExistingOutput = ExistingOutput.SKIP
     min_chars_per_page: int = Field(default=DEFAULT_MIN_CHARS_PER_PAGE, ge=1)
+    optimization: OptimizationMode = OptimizationMode.NONE
+    """What is exported: the raw Markdown (``none``) or an optimized copy of it."""
 
     @field_validator("fallback_engines")
     @classmethod
@@ -49,6 +52,7 @@ class Stage(StrEnum):
     SELECT_ENGINE = "select_engine"
     CONVERT = "convert"
     SAVE_RAW = "save_raw"
+    OPTIMIZE = "optimize"
     QUALITY = "quality"
     EXPORT = "export"
 
@@ -102,6 +106,8 @@ class FileResult(BaseModel):
     """Absolute path of the raw output directory, in the app data directory."""
     quality: QualitySummary | None = None
     """Quality checks of the raw output; ``None`` when they did not run."""
+    optimization: OptimizationSummary | None = None
+    """``None`` when no optimization was asked for or it could not run."""
     duration_s: float = 0.0
 
 
