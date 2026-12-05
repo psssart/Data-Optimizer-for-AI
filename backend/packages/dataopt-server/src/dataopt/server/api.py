@@ -30,6 +30,14 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, TypeAdapter
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from dataopt.core.ai import (
+    TASKS,
+    AIResult,
+    ProviderStatus,
+    TaskInfo,
+    provider_statuses,
+    read_ai_result,
+)
 from dataopt.core.engines import EngineManager, EngineStatus, UnknownEngineError
 from dataopt.core.inspection import InspectionResult, inspect_pdf
 from dataopt.core.jobs import (
@@ -62,6 +70,7 @@ from dataopt.core.results import (
     list_results,
     load_result,
     result_asset,
+    result_dir,
     source_pdf,
     stored_report,
 )
@@ -666,6 +675,41 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise _tokenizer_error(exc) from exc
         except ResultError as exc:
             raise _result_error(exc) from exc
+
+    @private.get("/ai/tasks", response_model=list[TaskInfo], tags=["ai"])
+    def ai_tasks() -> list[TaskInfo]:
+        """AI-assisted optimization tasks."""
+        return [task.info() for task in TASKS.values()]
+
+    @private.get("/ai/providers", response_model=list[ProviderStatus], tags=["ai"])
+    def ai_providers(
+        settings: Annotated[Settings, Depends(current_settings)],
+    ) -> list[ProviderStatus]:
+        """Configured language-model providers and whether each can be used.
+
+        Nothing is sent to check: remote servers need ``allow_remote``, and a provider
+        that names an API key variable needs it set. Keys are never returned.
+        """
+        return provider_statuses(settings.ai)
+
+    @private.get(
+        "/results/file/ai",
+        response_model=AIResult,
+        tags=["results", "ai"],
+        responses=result_errors,
+    )
+    def result_file_ai(output: OutputParam, file: FileParam, task: str) -> AIResult:
+        """The stored result of an AI task on one converted file (never exported)."""
+        if task not in TASKS:
+            raise ApiError(404, "unknown_task", f"Unknown AI task: {task}")
+        try:
+            raw_dir = result_dir(services.data_dir, output, file)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        found = read_ai_result(raw_dir, TASKS[task])
+        if found is None:
+            raise ApiError(404, "no_ai_result", f"No {task} result for {file}.")
+        return found
 
     binary = {"schema": {"type": "string", "format": "binary"}}
 

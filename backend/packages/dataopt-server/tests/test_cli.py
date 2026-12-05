@@ -4,6 +4,9 @@ import io
 import json
 import shutil
 import sys
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -430,3 +433,106 @@ def test_engine_install_prepare_uninstall(
     assert "fake has no managed install." in output
 
     assert run("engines", "install", "nope", settings=settings)[0] == EXIT_USAGE
+
+
+# --- AI-assisted optimization ----------------------------------------------------------
+
+
+class _Shorten(BaseHTTPRequestHandler):
+    """An OpenAI-compatible server that drops a few words."""
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        text = body["messages"][-1]["content"].replace("long enough to ", "")
+        payload = json.dumps(
+            {
+                "choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 40, "completion_tokens": 10},
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def llm() -> Iterator[str]:
+    httpd = HTTPServer(("127.0.0.1", 0), _Shorten)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}/v1"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_ai_commands(university: Path, tmp_path: Path, data_dir: Path, llm: str) -> None:
+    settings = tmp_path / "s.json"
+    code, output = run("ai", "tasks", settings=settings)
+    assert code == EXIT_OK and output.startswith("compress")
+    code, output = run("ai", "providers", settings=settings)
+    assert "No providers configured" in output
+
+    out_dir = tmp_path / "out"
+    assert (
+        run("convert", str(university), str(out_dir), "--engine", "fake", settings=settings)[0] == 0
+    )
+    exported = (out_dir / "Lecture1.md").read_text(encoding="utf-8")
+    target = (str(out_dir), "Lecture1.pdf")
+
+    code, _ = run("ai", "run", *target, settings=settings)
+    assert code == EXIT_USAGE  # no provider configured
+    code, _ = run(
+        "ai",
+        "run",
+        *target,
+        "--base-url",
+        "https://api.example.com/v1",
+        "--model",
+        "m",
+        settings=settings,
+    )
+    assert code == EXIT_USAGE  # remote not allowed
+    code, _ = run("ai", "show", *target, settings=settings)
+    assert code == EXIT_USAGE  # nothing yet
+
+    code, output = run(
+        "ai",
+        "run",
+        *target,
+        "--base-url",
+        llm,
+        "--model",
+        "m",
+        "--min-chars",
+        "10",
+        settings=settings,
+    )
+    assert code == EXIT_OK, output
+    assert "1 rewritten" in output and "40 prompt, 10 completion" in output
+    assert "not API usage" in output and "never exported automatically" in output
+    assert (out_dir / "Lecture1.md").read_text(encoding="utf-8") == exported
+
+    code, output = run("ai", "--json", "show", *target, settings=settings)
+    shown = json.loads(output)
+    assert code == EXIT_OK and "long enough to" not in shown["text"] and not shown["stale"]
+
+    settings.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "ai": {
+                    "providers": [{"id": "here", "base_url": llm, "model": "m"}],
+                    "default_provider": "here",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    code, output = run("ai", "providers", settings=settings)
+    assert "here (default)" in output and "[local]" in output and "usable" in output
+    code, output = run("ai", "run", *target, "--min-chars", "10", settings=settings)
+    assert code == EXIT_OK, output

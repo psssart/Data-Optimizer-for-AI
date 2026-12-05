@@ -19,6 +19,7 @@ from typing import Any, TextIO
 
 from pydantic import ValidationError
 
+from dataopt.core.ai import TASKS, AIResult
 from dataopt.core.engines import (
     TORCH_BACKENDS,
     EngineInstaller,
@@ -149,6 +150,36 @@ def build_parser() -> argparse.ArgumentParser:
     remove = tokenizer_commands.add_parser("remove", help="delete a downloaded vocabulary")
     remove.add_argument("tokenizer", choices=list(TOKENIZERS))
 
+    ai = commands.add_parser(
+        "ai",
+        help="AI-assisted optimization through a language model (optional; results are "
+        "stored apart and never exported)",
+    )
+    ai.add_argument("--json", action="store_true", help="machine-readable output")
+    ai_commands = ai.add_subparsers(dest="ai_command", metavar="ACTION", required=True)
+    ai_commands.add_parser("tasks", help="list AI tasks")
+    ai_commands.add_parser("providers", help="list configured language-model providers")
+    ai_run = ai_commands.add_parser(
+        "run", help="run a task on one converted file (sends its prose to the provider)"
+    )
+    ai_show = ai_commands.add_parser("show", help="show the stored result of a task")
+    for sub in (ai_run, ai_show):
+        sub.add_argument("output", type=Path, help="output directory of a conversion")
+        sub.add_argument("file", help="the PDF's path relative to the input folder")
+        sub.add_argument("--task", choices=list(TASKS), default="compress")
+    ai_run.add_argument("--provider", help="configured provider id (default: the default one)")
+    ai_run.add_argument("--base-url", help="use this OpenAI-compatible server instead")
+    ai_run.add_argument("--model", help="model name, with --base-url")
+    ai_run.add_argument("--api-key-env", help="environment variable holding the API key")
+    ai_run.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="allow a --base-url that is not on this machine (the text is sent there)",
+    )
+    ai_run.add_argument(
+        "--min-chars", type=int, default=200, help="send only paragraphs at least this long"
+    )
+
     commands.add_parser("settings", help="show the settings file location and values")
 
     engines = commands.add_parser(
@@ -277,6 +308,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         return _cmd_tokens(args, settings, out)
     if args.command == "tokenizers":
         return _cmd_tokenizers(args, out)
+    if args.command == "ai":
+        return _cmd_ai(args, settings, out)
     return _cmd_scan(args, settings, out)
 
 
@@ -890,6 +923,140 @@ class _ProgressPrinter:
             print(f"  warning [{warning.code}]: {warning.message}", file=self.out)
         if r.engine_warnings:
             print(f"  {len(r.engine_warnings)} engine warning(s), see the report", file=self.out)
+
+
+def _cmd_ai(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+    from dataopt.core.ai import (
+        AIInputError,
+        ProviderConfig,
+        ProviderError,
+        open_provider,
+        provider_statuses,
+        read_ai_result,
+        run_ai_task,
+    )
+    from dataopt.core.results import ResultError, result_dir
+
+    if args.ai_command == "tasks":
+        infos = [task.info() for task in TASKS.values()]
+        if args.json:
+            out.write(json.dumps([i.model_dump() for i in infos], indent=2) + "\n")
+        for info in [] if args.json else infos:
+            print(f"{info.id}  {info.name}: {info.description}", file=out)
+        return EXIT_OK
+    if args.ai_command == "providers":
+        statuses = provider_statuses(settings.ai)
+        if args.json:
+            out.write(json.dumps([s.model_dump(mode="json") for s in statuses], indent=2) + "\n")
+        elif not statuses:
+            print("No providers configured (settings: ai.providers).", file=out)
+        for status in [] if args.json else statuses:
+            c = status.config
+            where = "local" if status.local else "REMOTE"
+            mark = " (default)" if status.default else ""
+            state = "usable" if status.usable else f"not usable: {status.problem}"
+            print(f"{c.id}{mark}  {c.model} at {c.base_url} [{where}]  {state}", file=out)
+        return EXIT_OK
+
+    task = TASKS[args.task]
+    try:
+        raw_dir = result_dir(default_data_dir(), args.output, args.file)
+    except ResultError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if args.ai_command == "show":
+        found = read_ai_result(raw_dir, task)
+        if found is None:
+            print(f"error: no {args.task} result for {args.file}", file=sys.stderr)
+            return EXIT_USAGE
+        _print_ai_result(found, args.json, out)
+        return EXIT_OK
+
+    if args.base_url:
+        if not args.model:
+            print("error: --base-url needs --model", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            config = ProviderConfig(
+                id="cli",
+                base_url=args.base_url,
+                model=args.model,
+                api_key_env=args.api_key_env,
+                allow_remote=args.allow_remote,
+            )
+        except ValidationError as exc:
+            print(f"error: {exc.errors()[0]['msg']}", file=sys.stderr)
+            return EXIT_USAGE
+    else:
+        configured = settings.ai.provider(args.provider)
+        if configured is None:
+            print(
+                f"error: no provider {args.provider!r} configured"
+                if args.provider
+                else "error: no default provider; use --provider or --base-url and --model",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE
+        config = configured
+    try:
+        provider = open_provider(config)
+    except ProviderError as exc:
+        print(f"error: {exc.message}", file=sys.stderr)
+        return EXIT_USAGE
+    where = "this machine" if config.local else config.base_url
+    print(f"Sending prose paragraphs to {config.model} on {where}...", file=sys.stderr)
+
+    def progress(done: int, total: int) -> None:
+        print(f"  {done}/{total} paragraphs", file=sys.stderr)
+
+    cancel = threading.Event()
+    with _cancel_on_interrupt(cancel):
+        try:
+            result = run_ai_task(
+                raw_dir,
+                task,
+                provider,
+                min_chars=args.min_chars,
+                cancel=cancel.is_set,
+                progress=progress,
+            )
+        except AIInputError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+    _print_ai_result(result, args.json, out)
+    return EXIT_OK if result.record.status == "completed" else EXIT_PROBLEMS
+
+
+def _print_ai_result(result: AIResult, as_json: bool, out: TextIO) -> None:
+    if as_json:
+        out.write(result.model_dump_json(indent=2) + "\n")
+        return
+    r = result.record
+    print(f"Task: {r.task} (version {r.task_version}), {r.provider.model}", file=out)
+    print(f"Status: {r.status.value}" + (f" - {r.message}" if r.message else ""), file=out)
+    if result.stale:
+        print("Stale: the input or the task changed since this run.", file=out)
+    print(f"Input: {r.input} Markdown", file=out)
+    counts = ", ".join(f"{n} {s}" for s, n in sorted(r.counts.items())) or "none sent"
+    print(f"Paragraphs: {counts}", file=out)
+    if r.skipped:
+        print("Not sent: " + ", ".join(f"{n} {k}" for k, n in sorted(r.skipped.items())), file=out)
+    print(
+        f"Estimated tokens: {r.estimated_tokens_before} -> {r.estimated_tokens_after} "
+        "(local estimate, not API usage)",
+        file=out,
+    )
+    if r.usage.prompt_tokens is not None or r.usage.completion_tokens is not None:
+        print(
+            f"Provider-reported usage: {r.usage.prompt_tokens} prompt, "
+            f"{r.usage.completion_tokens} completion tokens",
+            file=out,
+        )
+    for p in r.paragraphs:
+        if p.reasons:
+            page = f" (page {p.page})" if p.page else ""
+            print(f"  line {p.line}{page}: {p.status.value}: {' '.join(p.reasons)}", file=out)
+    print(r.note, file=out)
 
 
 if __name__ == "__main__":

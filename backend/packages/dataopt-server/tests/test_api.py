@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from dataopt.core.ai import CompressTask, ScriptedProvider, run_ai_task
+from dataopt.core.results import result_dir
 from dataopt.core.testing import build_pdf
 from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
@@ -565,3 +567,46 @@ def test_token_estimates(client: TestClient, pdf_tree: Path, tmp_path: Path) -> 
 
     bad = _submit(client, pdf_tree, options={"engine": "fake", "tokenizer": "gpt-9"})
     assert bad.status_code == 422
+
+
+def test_ai_tasks_providers_and_results(client: TestClient, pdf_tree: Path, tmp_path: Path) -> None:
+    tasks = client.get(f"{API_PREFIX}/ai/tasks").json()
+    assert [t["id"] for t in tasks] == ["compress"]
+    assert client.get(f"{API_PREFIX}/ai/providers").json() == []
+
+    settings = client.get(f"{API_PREFIX}/settings").json()
+    assert settings["ai"] == {"providers": [], "default_provider": None}
+    settings["ai"] = {
+        "providers": [
+            {"id": "local", "base_url": "http://127.0.0.1:11434/v1", "model": "m"},
+            {"id": "remote", "base_url": "https://api.example.com/v1", "model": "m"},
+        ],
+        "default_provider": "local",
+    }
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 200
+    providers = client.get(f"{API_PREFIX}/ai/providers").json()
+    assert [(p["config"]["id"], p["usable"], p["default"]) for p in providers] == [
+        ("local", True, True),
+        ("remote", False, False),
+    ]
+    settings["ai"]["default_provider"] = "missing"
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 422
+
+    _wait(client, _submit(client, pdf_tree, options={"engine": "fake"}).json()["id"])
+    output = pdf_tree.parent / "out"
+    query = {"output": str(output), "file": "Lecture1.pdf", "task": "compress"}
+    none = client.get(f"{API_PREFIX}/results/file/ai", params=query)
+    assert none.status_code == 404 and none.json()["error"]["code"] == "no_ai_result"
+    unknown = client.get(f"{API_PREFIX}/results/file/ai", params={**query, "task": "nope"})
+    assert unknown.json()["error"]["code"] == "unknown_task"
+
+    exported = (output / "Lecture1.md").read_text(encoding="utf-8")
+    raw_dir = result_dir(tmp_path / "data", output, "Lecture1.pdf")
+    provider = ScriptedProvider(lambda m: m[-1].content.replace("long enough to ", ""))
+    run_ai_task(raw_dir, CompressTask(), provider, min_chars=10)
+    found = client.get(f"{API_PREFIX}/results/file/ai", params=query)
+    assert found.status_code == 200, found.text
+    result = found.json()
+    assert result["record"]["counts"] == {"rewritten": 1} and not result["stale"]
+    assert "long enough to" not in result["text"]
+    assert (output / "Lecture1.md").read_text(encoding="utf-8") == exported  # not exported

@@ -14,6 +14,7 @@ from pathlib import Path
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from dataopt.core.ai.providers import AISettings
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.optimize.models import OptimizationMode
@@ -73,6 +74,8 @@ class Settings(BaseModel):
     inspection: InspectionSettings = InspectionSettings()
     conversion: ConversionDefaults = ConversionDefaults()
     tokens: TokenSettings = TokenSettings()
+    ai: AISettings = AISettings()
+    """Language-model providers for AI-assisted optimization; none by default."""
 
 
 def default_settings_path() -> Path:

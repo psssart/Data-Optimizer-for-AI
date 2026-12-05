@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and the AI-assisted optimization architecture (providers, the `compress` task with mechanical checks, results stored apart; CLI and read API, no UI yet). Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -13,6 +13,7 @@ Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake eng
 | Engine output | Raw Markdown **plus** a normalized block document with page references. | Provenance, header/footer detection, and QA all need page-level blocks. |
 | Quality checks | Every check returns `pass | warn | fail | unverifiable`. | Scanned PDFs, PDF-level formula correctness, etc. cannot always be verified; uncertainty must be explicit. |
 | Default engine | None until reproducible benchmarks exist. | Requirement §9. |
+| AI-assisted optimization | Optional; OpenAI-compatible HTTP via the standard library; loopback servers only unless a provider sets `allow_remote`; keys only from environment variables; only prose paragraphs sent, with code, math and links masked; every answer checked mechanically; results stored apart in `ai/` and never exported automatically. | Local first, no mandatory external API, no new dependency; the original conversion is never overwritten and the meaning of a rewrite cannot be verified, so it is never applied silently. |
 | First adapter | Docling (MIT code; Apache-2.0 / CDLA-Permissive-2.0 models, CPU-friendly). | Lowest license and install risk. |
 
 ## Repository layout
@@ -605,6 +606,51 @@ is not measured anywhere yet.
 | `GET /results/tokens?output=&tokenizer=` | `FolderTokenReport` of an output folder (409 `not_downloaded`, 404 unknown tokenizer). |
 | `GET /results/file/tokens?output=&file=&tokenizer=` | `TokenCounts` of one converted file. |
 
+## AI-assisted optimization (`dataopt.core.ai`)
+
+Optional and off until a provider is configured. It never replaces the conversion: the input is
+the exported text (the verified `optimized.md`, else `raw.md`), the output goes to
+`ai/<task>.md` + `ai/<task>.json` in the raw directory, and `raw.md`, the optimization result
+and the exported Markdown are never changed. Nothing exports an AI result automatically.
+
+- **Providers** (`providers`): `ProviderConfig` in `Settings.ai.providers` (`id`, `name`,
+  `kind=openai_compatible`, `base_url`, `model`, `api_key_env`, `allow_remote`, `timeout_s`,
+  `max_output_tokens`) and `ai.default_provider`. `POST {base_url}/chat/completions` with
+  `urllib` (temperature 0, no streaming), so Ollama, llama.cpp, LM Studio, vLLM and hosted
+  services work without a new dependency. A server that is not on a loopback address is
+  refused (`remote_not_allowed`) unless the provider sets `allow_remote`; loopback requests
+  ignore proxy settings; redirects are never followed; keys are read from the named
+  environment variable and never stored or returned. Errors are `ProviderError(code, fatal)`:
+  unreachable, refused credentials, bad requests and redirects stop a run; timeouts, 5xx and
+  unreadable answers fail one paragraph.
+- **Paragraphs** (`paragraphs`): only runs of prose lines are sent; headings, code, math, HTML
+  blocks, tables, link definitions and possible indented code are not (counted by reason in
+  `skipped`), nor paragraphs shorter than `min_chars` (200). Inline code and math, link targets,
+  autolinks, bare URLs, inline HTML and footnote references are replaced by `⟦n⟧` placeholders.
+- **Checks** (`check_rewrite` + the task's own): the answer must keep every placeholder exactly
+  once, the same set of numbers, one paragraph, no new headings/code/math/HTML/tables, the same
+  list and quote markers; an answer cut off at the output limit is rejected. `compress` also
+  requires fewer (estimated) tokens. A rejected or failed paragraph keeps its original text and
+  records the reasons and the answer. The meaning is not verified; every record says so (`note`).
+- **Tasks** (`tasks`): `compress` (version 1) for now. Semantic deduplication and context
+  optimization are later tasks of the same shape; a changed prompt bumps `version`, which makes
+  older results stale.
+- **Runner** (`run_ai_task`): sends paragraphs one at a time with cancel and progress; a fatal
+  error or `max_failures` (3) failures in a row stop the run, later paragraphs are `not_sent`.
+  `AIRecord`: task and version, provider (id, model, URL, local), times, input (`raw` or
+  `optimized`) and SHA-256s, status (`completed`, `cancelled`, `failed`), per-paragraph line,
+  page, status, reasons, before/after and usage; counts; the provider-reported usage (measured
+  by the provider) kept apart from the local estimated tokens before and after.
+  `read_ai_result` returns it with `stale` when the input or the task version changed, and
+  nothing when `ai/<task>.md` does not match its record.
+- Running a task from the desktop app (as a job) and reviewing or adopting a result are next.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /ai/tasks` | Task ids, names, descriptions, versions. |
+| `GET /ai/providers` | Configured providers, whether each is local, default and usable now (nothing is sent to check). |
+| `GET /results/file/ai?output=&file=&task=` | `AIResult` of one converted file (404 `no_ai_result`, `unknown_task`). |
+
 ## Output layout
 
 The output folder belongs to the user and holds only the exported Markdown. Everything else
@@ -624,6 +670,8 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
                                   optimized.md       optimized Markdown, only when verified
                                   optimization.json  mode, verification, every change (see Optimization)
                                   tokens.json        cached token estimates per tokenizer (see Token analytics)
+                                  ai/<task>.md       AI task result, never exported (see AI-assisted optimization)
+                                  ai/<task>.json     its record: provider, checks per paragraph, usage
                                   images/ assets/ extracted images (engine-specific name)
 <data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
 <data>/outputs/<key>/tmp/                     staging, removed after each file and job
@@ -650,12 +698,15 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
 | `dataopt tokens OUT [--tokenizer ID] [--json] [-o FILE]` | Token estimates of an output folder (per file and totals) as Markdown, `--json`, or a `.md`/`.json` file. |
 | `dataopt tokenizers [--json]`, `dataopt tokenizers download\|remove ID` | List tokenizers with state and license; download (SHA-256 verified) or remove a vocabulary. |
+| `dataopt ai [--json] tasks\|providers` | List AI tasks; list configured providers and whether each is usable. |
+| `dataopt ai [--json] run OUT FILE [--task compress] [--provider ID \| --base-url URL --model M [--api-key-env VAR] [--allow-remote]] [--min-chars N]` | Run a task on one converted file (sends its prose to the provider; Ctrl-C cancels) and print the result summary. |
+| `dataopt ai [--json] show OUT FILE [--task compress]` | Show the stored result (with `stale`). |
 | `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless\|rules`, `--tokenizer ID`, `--json` (print the report). Each file prints its token estimates. |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
 2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
 warned, 2 usage error. `tokens`: 0 every file counted, 1 some file not counted, 2 usage error
-or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `engines install/prepare/uninstall`: 0 done, 1 failed
+or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `ai run`: 0 completed, 1 cancelled or failed, 2 usage error (no provider, remote not allowed, missing key, nothing converted). `engines install/prepare/uninstall`: 0 done, 1 failed
 (details printed), 2 usage error, uv missing or engine locked, 130 cancelled. The first Ctrl-C cancels cleanly, the second aborts.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
@@ -672,5 +723,5 @@ or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `engines i
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done).
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization architecture (done; UI next).
 6. Release: benchmarks, packaging, CI, license audit.

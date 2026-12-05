@@ -1,6 +1,165 @@
 {
   "components": {
     "schemas": {
+      "AIRecord": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Counts",
+            "type": "object"
+          },
+          "estimated_tokens_after": {
+            "title": "Estimated Tokens After",
+            "type": "integer"
+          },
+          "estimated_tokens_before": {
+            "title": "Estimated Tokens Before",
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "input": {
+            "enum": [
+              "raw",
+              "optimized"
+            ],
+            "title": "Input",
+            "type": "string"
+          },
+          "input_sha256": {
+            "title": "Input Sha256",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "note": {
+            "default": "Rewritten by a language model. Numbers, inline code and mathematics, links and the Markdown structure were checked mechanically; the meaning was not verified. This result is never exported automatically; raw.md and the exported Markdown are unchanged.",
+            "title": "Note",
+            "type": "string"
+          },
+          "output_sha256": {
+            "title": "Output Sha256",
+            "type": "string"
+          },
+          "paragraphs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ParagraphRecord"
+            },
+            "title": "Paragraphs",
+            "type": "array"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderInfo"
+          },
+          "skipped": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Skipped",
+            "type": "object"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "task_version": {
+            "title": "Task Version",
+            "type": "integer"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage",
+            "default": {}
+          }
+        },
+        "required": [
+          "task",
+          "task_version",
+          "provider",
+          "started_at",
+          "finished_at",
+          "input",
+          "input_sha256",
+          "output_sha256",
+          "status",
+          "estimated_tokens_before",
+          "estimated_tokens_after"
+        ],
+        "title": "AIRecord",
+        "type": "object"
+      },
+      "AIResult": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/AIRecord"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "text",
+          "stale"
+        ],
+        "title": "AIResult",
+        "type": "object"
+      },
+      "AISettings": {
+        "additionalProperties": false,
+        "properties": {
+          "default_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Provider"
+          },
+          "providers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProviderConfig"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "title": "AISettings",
+        "type": "object"
+      },
       "Capabilities": {
         "properties": {
           "bbox": {
@@ -2519,6 +2678,83 @@
         "title": "PageText",
         "type": "object"
       },
+      "ParagraphRecord": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "end_line": {
+            "title": "End Line",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ParagraphStatus"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "end_line",
+          "status",
+          "before"
+        ],
+        "title": "ParagraphRecord",
+        "type": "object"
+      },
+      "ParagraphStatus": {
+        "enum": [
+          "rewritten",
+          "rejected",
+          "failed",
+          "not_sent"
+        ],
+        "title": "ParagraphStatus",
+        "type": "string"
+      },
       "PipelineWarning": {
         "description": "A problem found by the pipeline itself (not by the engine).",
         "properties": {
@@ -2536,6 +2772,150 @@
           "message"
         ],
         "title": "PipelineWarning",
+        "type": "object"
+      },
+      "ProviderConfig": {
+        "additionalProperties": false,
+        "description": "A configured provider (``Settings.ai.providers``).",
+        "properties": {
+          "allow_remote": {
+            "default": false,
+            "title": "Allow Remote",
+            "type": "boolean"
+          },
+          "api_key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Env"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProviderKind",
+            "default": "openai_compatible"
+          },
+          "max_output_tokens": {
+            "default": 2048,
+            "maximum": 65536.0,
+            "minimum": 16.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 180,
+            "exclusiveMinimum": 0.0,
+            "maximum": 3600.0,
+            "title": "Timeout S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "base_url",
+          "model"
+        ],
+        "title": "ProviderConfig",
+        "type": "object"
+      },
+      "ProviderInfo": {
+        "description": "What a result records about the provider that made it.",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "local": {
+            "title": "Local",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "model",
+          "base_url",
+          "local"
+        ],
+        "title": "ProviderInfo",
+        "type": "object"
+      },
+      "ProviderKind": {
+        "enum": [
+          "openai_compatible"
+        ],
+        "title": "ProviderKind",
+        "type": "string"
+      },
+      "ProviderStatus": {
+        "description": "A configured provider and whether it can be used now (nothing is sent to check).",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ProviderConfig"
+          },
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "local": {
+            "title": "Local",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "config",
+          "local",
+          "default",
+          "usable"
+        ],
+        "title": "ProviderStatus",
         "type": "object"
       },
       "QualityReport": {
@@ -2954,6 +3334,15 @@
         "title": "ResultSummary",
         "type": "object"
       },
+      "RunStatus": {
+        "enum": [
+          "completed",
+          "cancelled",
+          "failed"
+        ],
+        "title": "RunStatus",
+        "type": "string"
+      },
       "ScanOptions": {
         "additionalProperties": false,
         "properties": {
@@ -3015,6 +3404,12 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/AISettings",
+            "default": {
+              "providers": []
+            }
+          },
           "conversion": {
             "$ref": "#/components/schemas/ConversionDefaults",
             "default": {
@@ -3151,6 +3546,34 @@
         ],
         "title": "Stage",
         "type": "string"
+      },
+      "TaskInfo": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "version"
+        ],
+        "title": "TaskInfo",
+        "type": "object"
       },
       "TextLayer": {
         "enum": [
@@ -3378,6 +3801,35 @@
         "title": "TokenizerStatus",
         "type": "object"
       },
+      "Usage": {
+        "description": "Tokens as reported by the provider: measured by it, unlike the local estimates.",
+        "properties": {
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          }
+        },
+        "title": "Usage",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -3472,6 +3924,128 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/ai/providers": {
+      "get": {
+        "description": "Configured language-model providers and whether each can be used.\n\nNothing is sent to check: remote servers need ``allow_remote``, and a provider\nthat names an API key variable needs it set. Keys are never returned.",
+        "operationId": "ai_providers_api_v1_ai_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderStatus"
+                  },
+                  "title": "Response Ai Providers Api V1 Ai Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ai Providers",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/tasks": {
+      "get": {
+        "description": "AI-assisted optimization tasks.",
+        "operationId": "ai_tasks_api_v1_ai_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskInfo"
+                  },
+                  "title": "Response Ai Tasks Api V1 Ai Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ai Tasks",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/engines": {
       "get": {
         "description": "Starts each installed engine's worker briefly; can take a few seconds.",
@@ -4544,6 +5118,119 @@
         "summary": "Result",
         "tags": [
           "results"
+        ]
+      }
+    },
+    "/api/v1/results/file/ai": {
+      "get": {
+        "description": "The stored result of an AI task on one converted file (never exported).",
+        "operationId": "result_file_ai_api_v1_results_file_ai_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result File Ai",
+        "tags": [
+          "results",
+          "ai"
         ]
       }
     },

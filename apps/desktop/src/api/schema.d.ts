@@ -4,6 +4,49 @@
  */
 
 export interface paths {
+    "/api/v1/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Providers
+         * @description Configured language-model providers and whether each can be used.
+         *
+         *     Nothing is sent to check: remote servers need ``allow_remote``, and a provider
+         *     that names an API key variable needs it set. Keys are never returned.
+         */
+        get: operations["ai_providers_api_v1_ai_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Tasks
+         * @description AI-assisted optimization tasks.
+         */
+        get: operations["ai_tasks_api_v1_ai_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/engines": {
         parameters: {
             query?: never;
@@ -206,6 +249,26 @@ export interface paths {
          * @description Raw Markdown split by source page, provenance, warnings, source state.
          */
         get: operations["result_api_v1_results_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/file/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result File Ai
+         * @description The stored result of an AI task on one converted file (never exported).
+         */
+        get: operations["result_file_ai_api_v1_results_file_ai_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -464,6 +527,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AIRecord */
+        AIRecord: {
+            /**
+             * Counts
+             * @default {}
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /** Estimated Tokens After */
+            estimated_tokens_after: number;
+            /** Estimated Tokens Before */
+            estimated_tokens_before: number;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /**
+             * Input
+             * @enum {string}
+             */
+            input: "raw" | "optimized";
+            /** Input Sha256 */
+            input_sha256: string;
+            /** Message */
+            message?: string | null;
+            /**
+             * Note
+             * @default Rewritten by a language model. Numbers, inline code and mathematics, links and the Markdown structure were checked mechanically; the meaning was not verified. This result is never exported automatically; raw.md and the exported Markdown are unchanged.
+             */
+            note: string;
+            /** Output Sha256 */
+            output_sha256: string;
+            /**
+             * Paragraphs
+             * @default []
+             */
+            paragraphs: components["schemas"]["ParagraphRecord"][];
+            provider: components["schemas"]["ProviderInfo"];
+            /**
+             * Skipped
+             * @default {}
+             */
+            skipped: {
+                [key: string]: number;
+            };
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            status: components["schemas"]["RunStatus"];
+            /** Task */
+            task: string;
+            /** Task Version */
+            task_version: number;
+            /** @default {} */
+            usage: components["schemas"]["Usage"];
+        };
+        /** AIResult */
+        AIResult: {
+            record: components["schemas"]["AIRecord"];
+            /** Stale */
+            stale: boolean;
+            /** Text */
+            text: string;
+        };
+        /** AISettings */
+        AISettings: {
+            /** Default Provider */
+            default_provider?: string | null;
+            /**
+             * Providers
+             * @default []
+             */
+            providers: components["schemas"]["ProviderConfig"][];
+        };
         /** Capabilities */
         Capabilities: {
             /**
@@ -1583,6 +1724,31 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ParagraphRecord */
+        ParagraphRecord: {
+            /** After */
+            after?: string | null;
+            /** Before */
+            before: string;
+            /** End Line */
+            end_line: number;
+            /** Line */
+            line: number;
+            /** Page */
+            page?: number | null;
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: string[];
+            status: components["schemas"]["ParagraphStatus"];
+            usage?: components["schemas"]["Usage"] | null;
+        };
+        /**
+         * ParagraphStatus
+         * @enum {string}
+         */
+        ParagraphStatus: "rewritten" | "rejected" | "failed" | "not_sent";
         /**
          * PipelineWarning
          * @description A problem found by the pipeline itself (not by the engine).
@@ -1592,6 +1758,78 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /**
+         * ProviderConfig
+         * @description A configured provider (``Settings.ai.providers``).
+         */
+        ProviderConfig: {
+            /**
+             * Allow Remote
+             * @default false
+             */
+            allow_remote: boolean;
+            /** Api Key Env */
+            api_key_env?: string | null;
+            /** Base Url */
+            base_url: string;
+            /** Id */
+            id: string;
+            /** @default openai_compatible */
+            kind: components["schemas"]["ProviderKind"];
+            /**
+             * Max Output Tokens
+             * @default 2048
+             */
+            max_output_tokens: number;
+            /** Model */
+            model: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Timeout S
+             * @default 180
+             */
+            timeout_s: number;
+        };
+        /**
+         * ProviderInfo
+         * @description What a result records about the provider that made it.
+         */
+        ProviderInfo: {
+            /** Base Url */
+            base_url: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Local */
+            local: boolean;
+            /** Model */
+            model: string;
+        };
+        /**
+         * ProviderKind
+         * @enum {string}
+         */
+        ProviderKind: "openai_compatible";
+        /**
+         * ProviderStatus
+         * @description A configured provider and whether it can be used now (nothing is sent to check).
+         */
+        ProviderStatus: {
+            config: components["schemas"]["ProviderConfig"];
+            /** Default */
+            default: boolean;
+            /** Local */
+            local: boolean;
+            /** Problem */
+            problem?: string | null;
+            /** Usable */
+            usable: boolean;
         };
         /** QualityReport */
         QualityReport: {
@@ -1737,6 +1975,11 @@ export interface components {
             /** Source Size Bytes */
             source_size_bytes: number | null;
         };
+        /**
+         * RunStatus
+         * @enum {string}
+         */
+        RunStatus: "completed" | "cancelled" | "failed";
         /** ScanOptions */
         ScanOptions: {
             /**
@@ -1773,6 +2016,12 @@ export interface components {
         };
         /** Settings */
         Settings: {
+            /**
+             * @default {
+             *       "providers": []
+             *     }
+             */
+            ai: components["schemas"]["AISettings"];
             /**
              * @default {
              *       "device": "auto",
@@ -1854,6 +2103,17 @@ export interface components {
          * @enum {string}
          */
         Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "optimize" | "quality" | "tokens" | "export";
+        /** TaskInfo */
+        TaskInfo: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+        };
         /**
          * TextLayer
          * @enum {string}
@@ -1947,6 +2207,16 @@ export interface components {
             source_url: string | null;
             state: components["schemas"]["TokenizerState"];
         };
+        /**
+         * Usage
+         * @description Tokens as reported by the provider: measured by it, unlike the local estimates.
+         */
+        Usage: {
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1989,6 +2259,100 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    ai_providers_api_v1_ai_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderStatus"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ai_tasks_api_v1_ai_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskInfo"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     engines_api_v1_engines_get: {
         parameters: {
             query?: {
@@ -2737,6 +3101,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_file_ai_api_v1_results_file_ai_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                task: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIResult"];
                 };
             };
             /** @description Bad Request */
