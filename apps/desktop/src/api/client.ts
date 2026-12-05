@@ -20,6 +20,11 @@ export type JobFileStatus = Schemas["JobFileStatus"];
 export type JobStats = Schemas["JobStats"];
 export type JobRequest = Schemas["JobRequest"];
 export type JobStreamEvent = Schemas["JobStreamEvent"];
+export type ResultSummary = Schemas["ResultSummary"];
+export type ResultDetail = Schemas["ResultDetail"];
+export type MarkdownSegment = Schemas["MarkdownSegment"];
+export type SourceState = Schemas["SourceState"];
+export type ExportState = Schemas["ExportState"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

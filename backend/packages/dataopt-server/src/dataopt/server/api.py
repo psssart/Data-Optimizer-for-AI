@@ -25,7 +25,7 @@ import anyio
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, TypeAdapter
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -46,6 +46,16 @@ from dataopt.core.jobs import (
 )
 from dataopt.core.manifest import Manifest, UnknownEntriesError
 from dataopt.core.pipeline import JobOptions
+from dataopt.core.results import (
+    IMAGE_TYPES,
+    ResultDetail,
+    ResultError,
+    ResultSummary,
+    list_results,
+    load_result,
+    result_asset,
+    source_pdf,
+)
 from dataopt.core.scanner import ScanConfigError, ScanOptions, scan_directory
 from dataopt.core.settings import (
     Settings,
@@ -399,6 +409,77 @@ def create_app(config: ServerConfig) -> FastAPI:
         except JobConflict as exc:
             raise ApiError(409, "job_active", str(exc)) from exc
 
+    # --- results (read back from an output folder) ---
+
+    OutputParam = Annotated[Path, Query(description="Output folder of a conversion.")]
+    FileParam = Annotated[
+        str, Query(min_length=1, description="Source PDF relative to the input folder (POSIX).")
+    ]
+    result_errors: dict[int | str, dict[str, Any]] = {
+        404: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    }
+
+    @private.get(
+        "/results", response_model=list[ResultSummary], tags=["results"], responses=result_errors
+    )
+    def results(output: OutputParam) -> list[ResultSummary]:
+        """Every converted file in an output folder (read from its ``.dataopt`` data)."""
+        try:
+            return list_results(output)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
+        "/results/file", response_model=ResultDetail, tags=["results"], responses=result_errors
+    )
+    def result(output: OutputParam, file: FileParam) -> ResultDetail:
+        """Raw Markdown split by source page, provenance, warnings, source state."""
+        try:
+            return load_result(output, file)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    binary = {"schema": {"type": "string", "format": "binary"}}
+
+    @private.get(
+        "/results/source",
+        tags=["results"],
+        response_class=FileResponse,
+        responses={
+            **result_errors,
+            200: {"content": {"application/pdf": binary}},
+        },
+    )
+    def result_source(output: OutputParam, file: FileParam) -> FileResponse:
+        """The source PDF of a converted file. Only the path recorded by its job is served."""
+        try:
+            path = source_pdf(output, file)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        return FileResponse(
+            path, media_type="application/pdf", headers={"Cache-Control": "no-store"}
+        )
+
+    @private.get(
+        "/results/asset",
+        tags=["results"],
+        response_class=FileResponse,
+        responses={
+            **result_errors,
+            200: {"content": {media_type: binary for media_type in set(IMAGE_TYPES.values())}},
+        },
+    )
+    def result_asset_file(
+        output: OutputParam, file: FileParam, path: Annotated[str, Query(min_length=1)]
+    ) -> FileResponse:
+        """An image linked from a result's raw Markdown, relative to its raw directory."""
+        try:
+            asset, media_type = result_asset(output, file, path)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        return FileResponse(asset, media_type=media_type, headers={"Cache-Control": "no-store"})
+
     app.include_router(public)
     app.include_router(private)
 
@@ -416,6 +497,21 @@ def create_app(config: ServerConfig) -> FastAPI:
 
     app.openapi = openapi  # type: ignore[method-assign]
     return app
+
+
+_RESULT_STATUS = {
+    "invalid_path": 400,
+    "output_not_found": 404,
+    "result_not_found": 404,
+    "asset_not_found": 404,
+    "source_unknown": 404,
+    "source_missing": 404,
+    "result_invalid": 422,
+}
+
+
+def _result_error(exc: ResultError) -> ApiError:
+    return ApiError(_RESULT_STATUS.get(exc.code, 400), exc.code, str(exc))
 
 
 def _job_not_found(job_id: str) -> ApiError:

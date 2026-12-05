@@ -122,3 +122,68 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Rendered Markdown in the preview (no typography plugin: only what conversions produce). */
+@layer components {
+  .markdown-body {
+    @apply text-sm leading-relaxed break-words;
+  }
+  .markdown-body > * + * {
+    @apply mt-3;
+  }
+  .markdown-body h1 {
+    @apply text-xl font-semibold;
+  }
+  .markdown-body h2 {
+    @apply text-lg font-semibold;
+  }
+  .markdown-body h3,
+  .markdown-body h4,
+  .markdown-body h5,
+  .markdown-body h6 {
+    @apply font-semibold;
+  }
+  .markdown-body ul {
+    @apply list-disc pl-6;
+  }
+  .markdown-body ol {
+    @apply list-decimal pl-6;
+  }
+  .markdown-body blockquote {
+    @apply border-l-2 pl-3 text-muted-foreground;
+  }
+  .markdown-body code {
+    @apply rounded bg-muted px-1 font-mono text-xs;
+  }
+  .markdown-body pre {
+    @apply overflow-x-auto rounded bg-muted p-3;
+  }
+  .markdown-body pre code {
+    @apply bg-transparent p-0;
+  }
+  .markdown-body table {
+    @apply block max-w-full overflow-x-auto border-collapse text-xs;
+  }
+  .markdown-body th,
+  .markdown-body td {
+    @apply border px-2 py-1 align-top;
+  }
+  .markdown-body th {
+    @apply bg-muted font-medium;
+  }
+  .markdown-body img {
+    @apply max-w-full rounded border;
+  }
+  .markdown-body a {
+    @apply text-sky-700 underline underline-offset-2;
+  }
+  .markdown-body details {
+    @apply rounded border px-3 py-2;
+  }
+  .markdown-body summary {
+    @apply cursor-pointer text-muted-foreground;
+  }
+  .markdown-body .katex-display {
+    @apply overflow-x-auto overflow-y-hidden py-1;
+  }
+}

@@ -154,6 +154,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results
+         * @description Every converted file in an output folder (read from its ``.dataopt`` data).
+         */
+        get: operations["results_api_v1_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Asset File
+         * @description An image linked from a result's raw Markdown, relative to its raw directory.
+         */
+        get: operations["result_asset_file_api_v1_results_asset_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result
+         * @description Raw Markdown split by source page, provenance, warnings, source state.
+         */
+        get: operations["result_api_v1_results_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Source
+         * @description The source PDF of a converted file. Only the path recorded by its job is served.
+         */
+        get: operations["result_source_api_v1_results_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scan": {
         parameters: {
             query?: never;
@@ -472,6 +552,11 @@ export interface components {
          * @enum {string}
          */
         ExistingOutput: "skip" | "overwrite";
+        /**
+         * ExportState
+         * @enum {string}
+         */
+        ExportState: "same" | "differs" | "missing";
         /** FileError */
         FileError: {
             /** Code */
@@ -904,6 +989,19 @@ export interface components {
             source_path: string;
         };
         /**
+         * MarkdownSegment
+         * @description A run of the raw Markdown that starts with content from ``page``.
+         *
+         *     Segments split the Markdown at line starts; joined in order they are the raw
+         *     Markdown exactly. ``page`` is ``None`` for text before the first located block.
+         */
+        MarkdownSegment: {
+            /** Markdown */
+            markdown: string;
+            /** Page */
+            page: number | null;
+        };
+        /**
          * OcrMode
          * @enum {string}
          */
@@ -920,6 +1018,17 @@ export interface components {
             number: number;
             /** Width Pt */
             width_pt: number;
+        };
+        /** PageMapping */
+        PageMapping: {
+            /** Hidden Blocks */
+            hidden_blocks: number;
+            /** Located Blocks */
+            located_blocks: number;
+            /** Pages With Content */
+            pages_with_content: number[];
+            /** Unlocated Blocks */
+            unlocated_blocks: number;
         };
         /** PageRange */
         PageRange: {
@@ -947,6 +1056,94 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /** ResultDetail */
+        ResultDetail: {
+            /**
+             * Converted At
+             * Format: date-time
+             */
+            converted_at: string;
+            /** Effective Engine Options */
+            effective_engine_options: {
+                [key: string]: unknown;
+            };
+            /** Engine Id */
+            engine_id: string;
+            /** Engine Version */
+            engine_version: string;
+            /** Engine Warnings */
+            engine_warnings: components["schemas"]["EngineWarning"][];
+            export_state: components["schemas"]["ExportState"];
+            /** Fallback Used */
+            fallback_used: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Page Count */
+            page_count: number;
+            page_mapping: components["schemas"]["PageMapping"];
+            /** Pipeline Warnings */
+            pipeline_warnings: components["schemas"]["PipelineWarning"][];
+            /** Profile */
+            profile: string | null;
+            /** Raw Dir */
+            raw_dir: string;
+            /** Relative Path */
+            relative_path: string;
+            /** Requested Engine */
+            requested_engine: string;
+            /** Segments */
+            segments: components["schemas"]["MarkdownSegment"][];
+            /**
+             * Source Modified At
+             * Format: date-time
+             */
+            source_modified_at: string;
+            /** Source Path */
+            source_path: string | null;
+            /** Source Size Bytes */
+            source_size_bytes: number | null;
+            source_state: components["schemas"]["SourceState"];
+        };
+        /**
+         * ResultSummary
+         * @description One converted file, as listed for an output folder.
+         */
+        ResultSummary: {
+            /**
+             * Converted At
+             * Format: date-time
+             */
+            converted_at: string;
+            /** Engine Id */
+            engine_id: string;
+            /** Engine Version */
+            engine_version: string;
+            /** Fallback Used */
+            fallback_used: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Page Count */
+            page_count: number;
+            /** Profile */
+            profile: string | null;
+            /** Raw Dir */
+            raw_dir: string;
+            /** Relative Path */
+            relative_path: string;
+            /** Requested Engine */
+            requested_engine: string;
+            /**
+             * Source Modified At
+             * Format: date-time
+             */
+            source_modified_at: string;
+            /** Source Size Bytes */
+            source_size_bytes: number | null;
         };
         /** ScanOptions */
         ScanOptions: {
@@ -1048,6 +1245,11 @@ export interface components {
              */
             type: "snapshot";
         };
+        /**
+         * SourceState
+         * @enum {string}
+         */
+        SourceState: "unchanged" | "modified" | "missing" | "unknown";
         /**
          * Stage
          * @enum {string}
@@ -1652,6 +1854,288 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    results_api_v1_results_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultSummary"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_asset_file_api_v1_results_asset_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_api_v1_results_file_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_source_api_v1_results_source_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */

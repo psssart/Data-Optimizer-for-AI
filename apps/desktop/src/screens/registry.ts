@@ -37,7 +37,6 @@ export const SCREENS: ScreenInfo[] = [
     id: "preview",
     title: "Preview",
     icon: Columns2,
-    plannedFor: "Phase 3: original PDF and generated Markdown side by side.",
   },
   {
     id: "quality",

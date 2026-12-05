@@ -590,6 +590,15 @@
         "title": "ExistingOutput",
         "type": "string"
       },
+      "ExportState": {
+        "enum": [
+          "same",
+          "differs",
+          "missing"
+        ],
+        "title": "ExportState",
+        "type": "string"
+      },
       "FileError": {
         "properties": {
           "code": {
@@ -1528,6 +1537,32 @@
         "title": "ManifestEntry",
         "type": "object"
       },
+      "MarkdownSegment": {
+        "description": "A run of the raw Markdown that starts with content from ``page``.\n\nSegments split the Markdown at line starts; joined in order they are the raw\nMarkdown exactly. ``page`` is ``None`` for text before the first located block.",
+        "properties": {
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "required": [
+          "page",
+          "markdown"
+        ],
+        "title": "MarkdownSegment",
+        "type": "object"
+      },
       "OcrMode": {
         "enum": [
           "auto",
@@ -1568,6 +1603,37 @@
           "has_text"
         ],
         "title": "PageInfo",
+        "type": "object"
+      },
+      "PageMapping": {
+        "properties": {
+          "hidden_blocks": {
+            "title": "Hidden Blocks",
+            "type": "integer"
+          },
+          "located_blocks": {
+            "title": "Located Blocks",
+            "type": "integer"
+          },
+          "pages_with_content": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pages With Content",
+            "type": "array"
+          },
+          "unlocated_blocks": {
+            "title": "Unlocated Blocks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "located_blocks",
+          "unlocated_blocks",
+          "hidden_blocks",
+          "pages_with_content"
+        ],
+        "title": "PageMapping",
         "type": "object"
       },
       "PageRange": {
@@ -1629,6 +1695,239 @@
           "message"
         ],
         "title": "PipelineWarning",
+        "type": "object"
+      },
+      "ResultDetail": {
+        "properties": {
+          "converted_at": {
+            "format": "date-time",
+            "title": "Converted At",
+            "type": "string"
+          },
+          "effective_engine_options": {
+            "additionalProperties": true,
+            "title": "Effective Engine Options",
+            "type": "object"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "engine_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/EngineWarning"
+            },
+            "title": "Engine Warnings",
+            "type": "array"
+          },
+          "export_state": {
+            "$ref": "#/components/schemas/ExportState"
+          },
+          "fallback_used": {
+            "title": "Fallback Used",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "output_relative_path": {
+            "title": "Output Relative Path",
+            "type": "string"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "page_mapping": {
+            "$ref": "#/components/schemas/PageMapping"
+          },
+          "pipeline_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineWarning"
+            },
+            "title": "Pipeline Warnings",
+            "type": "array"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "raw_dir": {
+            "title": "Raw Dir",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "requested_engine": {
+            "title": "Requested Engine",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/MarkdownSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "source_modified_at": {
+            "format": "date-time",
+            "title": "Source Modified At",
+            "type": "string"
+          },
+          "source_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Path"
+          },
+          "source_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Size Bytes"
+          },
+          "source_state": {
+            "$ref": "#/components/schemas/SourceState"
+          }
+        },
+        "required": [
+          "relative_path",
+          "output_relative_path",
+          "raw_dir",
+          "job_id",
+          "converted_at",
+          "requested_engine",
+          "engine_id",
+          "engine_version",
+          "fallback_used",
+          "profile",
+          "page_count",
+          "source_size_bytes",
+          "source_modified_at",
+          "segments",
+          "page_mapping",
+          "export_state",
+          "engine_warnings",
+          "pipeline_warnings",
+          "source_path",
+          "source_state",
+          "effective_engine_options"
+        ],
+        "title": "ResultDetail",
+        "type": "object"
+      },
+      "ResultSummary": {
+        "description": "One converted file, as listed for an output folder.",
+        "properties": {
+          "converted_at": {
+            "format": "date-time",
+            "title": "Converted At",
+            "type": "string"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "fallback_used": {
+            "title": "Fallback Used",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "output_relative_path": {
+            "title": "Output Relative Path",
+            "type": "string"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "raw_dir": {
+            "title": "Raw Dir",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "requested_engine": {
+            "title": "Requested Engine",
+            "type": "string"
+          },
+          "source_modified_at": {
+            "format": "date-time",
+            "title": "Source Modified At",
+            "type": "string"
+          },
+          "source_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Size Bytes"
+          }
+        },
+        "required": [
+          "relative_path",
+          "output_relative_path",
+          "raw_dir",
+          "job_id",
+          "converted_at",
+          "requested_engine",
+          "engine_id",
+          "engine_version",
+          "fallback_used",
+          "profile",
+          "page_count",
+          "source_size_bytes",
+          "source_modified_at"
+        ],
+        "title": "ResultSummary",
         "type": "object"
       },
       "ScanOptions": {
@@ -1796,6 +2095,16 @@
         ],
         "title": "SnapshotEvent",
         "type": "object"
+      },
+      "SourceState": {
+        "enum": [
+          "unchanged",
+          "modified",
+          "missing",
+          "unknown"
+        ],
+        "title": "SourceState",
+        "type": "string"
       },
       "Stage": {
         "enum": [
@@ -2614,6 +2923,440 @@
         "summary": "Cancel Job",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/results": {
+      "get": {
+        "description": "Every converted file in an output folder (read from its ``.dataopt`` data).",
+        "operationId": "results_api_v1_results_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResultSummary"
+                  },
+                  "title": "Response Results Api V1 Results Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Results",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/asset": {
+      "get": {
+        "description": "An image linked from a result's raw Markdown, relative to its raw directory.",
+        "operationId": "result_asset_file_api_v1_results_asset_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Asset File",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/file": {
+      "get": {
+        "description": "Raw Markdown split by source page, provenance, warnings, source state.",
+        "operationId": "result_api_v1_results_file_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source": {
+      "get": {
+        "description": "The source PDF of a converted file. Only the path recorded by its job is served.",
+        "operationId": "result_source_api_v1_results_source_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source",
+        "tags": [
+          "results"
         ]
       }
     },

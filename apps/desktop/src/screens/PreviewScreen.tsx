@@ -1,0 +1,337 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { AlertTriangle, FolderOpen, Loader2, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { call, describeError, type ResultDetail } from "@/api/client";
+import { useResults } from "@/api/useResults";
+import { useBackend } from "@/backend/BackendContext";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
+import { PdfView, type PageScroller } from "@/preview/PdfView";
+
+import { PROFILES } from "./ConversionScreen";
+
+export interface PreviewTarget {
+  output: string;
+  file: string | null;
+}
+
+type Pane = "pdf" | "markdown";
+
+/** Original PDF next to the raw Markdown of one converted file, aligned by source page. */
+export function PreviewScreen({
+  target,
+  onTargetChange,
+}: {
+  target: PreviewTarget;
+  onTargetChange: (target: PreviewTarget) => void;
+}) {
+  const { client } = useBackend();
+  const [outputDraft, setOutputDraft] = useState(target.output);
+  const output = target.output || null;
+  const { results, error: listError, reload } = useResults(client, output);
+  const [detail, setDetail] = useState<ResultDetail | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<Uint8Array | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [mode, setMode] = useState<MarkdownMode>("rendered");
+  const [sync, setSync] = useState(true);
+  const pdfRef = useRef<PageScroller>(null);
+  const markdownRef = useRef<PageScroller>(null);
+  // The pane the user scrolls drives the other, so programmatic scrolls never echo back.
+  const driver = useRef<Pane>("pdf");
+
+  useEffect(() => setOutputDraft(target.output), [target.output]);
+
+  // Choose the first result when none (or one that is gone) is selected.
+  useEffect(() => {
+    if (!results || !output) return;
+    if (target.file && results.has(target.file)) return;
+    const first = results.keys().next().value;
+    if (first !== target.file) onTargetChange({ output, file: first ?? null });
+  }, [results, output, target.file, onTargetChange]);
+
+  const file = target.file && results?.has(target.file) ? target.file : null;
+  const loadedAt = file ? results?.get(file)?.converted_at : undefined;
+
+  useEffect(() => {
+    setDetail(null);
+    setDetailError(null);
+    setPdf(null);
+    setPdfError(null);
+    if (!client || !output || !file) return;
+    let cancelled = false;
+    const query = { output, file };
+    call(client.GET("/api/v1/results/file", { params: { query } })).then(
+      (next) => {
+        if (cancelled) return;
+        setDetail(next);
+        if (next.source_state === "missing" || next.source_state === "unknown") return;
+        client
+          .GET("/api/v1/results/source", { params: { query }, parseAs: "arrayBuffer" })
+          .then(({ data, error, response }) => {
+            if (cancelled) return;
+            if (data instanceof ArrayBuffer) setPdf(new Uint8Array(data));
+            else setPdfError(error ? describeError(error) : `HTTP ${response.status}`);
+          })
+          .catch((exc: unknown) => !cancelled && setPdfError(describeError(exc)));
+      },
+      (exc: Error) => !cancelled && setDetailError(exc.message),
+    );
+    return () => {
+      cancelled = true;
+    };
+    // `loadedAt` reloads the file after it was converted again.
+  }, [client, output, file, loadedAt]);
+
+  async function browse() {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      defaultPath: outputDraft || undefined,
+      title: "Select an output folder",
+    });
+    if (typeof selected === "string") {
+      setOutputDraft(selected);
+      onTargetChange({ output: selected, file: null });
+    }
+  }
+
+  function follow(from: Pane, page: number) {
+    if (!sync || driver.current !== from) return;
+    (from === "pdf" ? markdownRef : pdfRef).current?.scrollToPage(page);
+  }
+
+  const drive = (pane: Pane) => ({
+    onWheel: () => (driver.current = pane),
+    onPointerDown: () => (driver.current = pane),
+    onKeyDown: () => (driver.current = pane),
+  });
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="grid min-w-72 flex-1 gap-1.5">
+          <Label htmlFor="preview-output">Output folder</Label>
+          <div className="flex gap-2">
+            <Input
+              id="preview-output"
+              value={outputDraft}
+              placeholder="/path/to/University_MD"
+              spellCheck={false}
+              className="font-mono text-sm"
+              onChange={(e) => setOutputDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onTargetChange({ output: outputDraft.trim(), file: null });
+              }}
+              onBlur={() => {
+                if (outputDraft.trim() !== target.output) {
+                  onTargetChange({ output: outputDraft.trim(), file: null });
+                }
+              }}
+            />
+            <Button variant="outline" onClick={browse}>
+              <FolderOpen />
+              Browse…
+            </Button>
+            <Button variant="outline" size="icon" aria-label="Reload" onClick={reload}>
+              <RefreshCw />
+            </Button>
+          </div>
+        </div>
+        <div className="grid min-w-72 flex-1 gap-1.5">
+          <Label>Converted file</Label>
+          <Select
+            value={file ?? ""}
+            onValueChange={(value) => output && onTargetChange({ output, file: value })}
+            disabled={!results || results.size === 0}
+          >
+            <SelectTrigger className="w-full font-mono text-sm">
+              <SelectValue
+                placeholder={
+                  results ? plural(results.size, "converted file") : "Choose an output folder"
+                }
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {[...(results?.keys() ?? [])].map((path) => (
+                <SelectItem key={path} value={path} className="font-mono text-sm">
+                  {path}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {!client && <p className="text-sm text-muted-foreground">Waiting for the backend…</p>}
+      {listError && <ErrorAlert title="Cannot list results" message={listError} />}
+      {results && results.size === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nothing converted into this folder yet. Converted files appear here after a job.
+        </p>
+      )}
+      {detailError && <ErrorAlert title="Cannot load the result" message={detailError} />}
+      {file && !detail && !detailError && (
+        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      )}
+
+      {detail && output && client && (
+        <>
+          <ResultInfo detail={detail} />
+          <div className="grid min-h-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border">
+            <div className="min-h-0 border-r" {...drive("pdf")}>
+              {pdf ? (
+                <PdfView ref={pdfRef} data={pdf} onPageChange={(page) => follow("pdf", page)} />
+              ) : (
+                <SourceUnavailable detail={detail} error={pdfError} />
+              )}
+            </div>
+            <div className="flex min-h-0 flex-col" {...drive("markdown")}>
+              <div className="flex items-center gap-3 border-b px-2 py-1 text-xs text-muted-foreground">
+                <div className="flex rounded-md border">
+                  {(["rendered", "source"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMode(m)}
+                      className={cn(
+                        "px-2 py-0.5 capitalize",
+                        mode === m ? "bg-muted text-foreground" : "hover:text-foreground",
+                      )}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+                <label className="ml-auto flex items-center gap-1.5">
+                  <Switch checked={sync} onCheckedChange={setSync} size="sm" />
+                  Sync scrolling
+                </label>
+              </div>
+              <div className="min-h-0 flex-1">
+                <MarkdownView
+                  ref={markdownRef}
+                  segments={detail.segments}
+                  mode={mode}
+                  assets={{ client, output, file: detail.relative_path }}
+                  onPageChange={(page) => follow("markdown", page)}
+                  onPageClick={(page) => pdfRef.current?.scrollToPage(page)}
+                />
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ErrorAlert({ title, message }: { title: string; message: string }) {
+  return (
+    <Alert variant="destructive">
+      <AlertTriangle />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+function ResultInfo({ detail }: { detail: ResultDetail }) {
+  const mapping = detail.page_mapping;
+  const blocks = mapping.located_blocks + mapping.unlocated_blocks;
+  const warnings = [
+    ...detail.pipeline_warnings.map((w) => w.message),
+    ...detail.engine_warnings.map((w) => (w.page != null ? `page ${w.page}: ` : "") + w.message),
+  ];
+  const profile = detail.profile
+    ? (PROFILES[detail.profile as keyof typeof PROFILES]?.label ?? detail.profile)
+    : null;
+  const options = Object.entries(detail.effective_engine_options ?? {});
+
+  return (
+    <div className="grid gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <Badge variant="secondary">
+          {detail.engine_id} {detail.engine_version}
+        </Badge>
+        {detail.fallback_used && (
+          <Badge variant="outline" className="text-amber-600">
+            fallback for {detail.requested_engine}
+          </Badge>
+        )}
+        {profile && <Badge variant="secondary">{profile}</Badge>}
+        <span>{plural(detail.page_count, "page")}</span>
+        <span>· converted {new Date(detail.converted_at).toLocaleString()}</span>
+        <span
+          title={
+            "Blocks the engine reported, matched to the Markdown by their text. Unmatched blocks " +
+            "were rewritten or dropped by the engine; hidden ones it left out on purpose " +
+            "(for example repeated slide headers)."
+          }
+          className="underline decoration-dotted underline-offset-2"
+        >
+          · {mapping.located_blocks} of {plural(blocks, "block")} placed by page
+          {mapping.hidden_blocks > 0 && `, ${mapping.hidden_blocks} hidden by the engine`}
+        </span>
+        {options.length > 0 && (
+          <span title={JSON.stringify(detail.effective_engine_options, null, 2)}>
+            · {options.map(([key, value]) => `${key}=${String(value)}`).join(", ")}
+          </span>
+        )}
+      </div>
+      {detail.source_state === "modified" && (
+        <p className="text-amber-700">
+          The PDF has changed since it was converted: the pages shown may not match this Markdown.
+          Convert it again to refresh.
+        </p>
+      )}
+      {detail.export_state !== "same" && (
+        <p className="text-muted-foreground">
+          {detail.export_state === "missing"
+            ? `The exported ${detail.output_relative_path} no longer exists. `
+            : `The exported ${detail.output_relative_path} differs from the raw conversion. `}
+          This preview shows the raw conversion output.
+        </p>
+      )}
+      {warnings.length > 0 && (
+        <details className="text-amber-700">
+          <summary className="cursor-pointer">{plural(warnings.length, "warning")}</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {warnings.map((warning, index) => (
+              <li key={index}>{warning}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function SourceUnavailable({ detail, error }: { detail: ResultDetail; error: string | null }) {
+  let message: string | null = error;
+  if (detail.source_state === "missing") {
+    message = `The source PDF no longer exists: ${detail.source_path ?? detail.relative_path}`;
+  } else if (detail.source_state === "unknown") {
+    message = "The job report of this conversion is missing, so its source PDF is unknown.";
+  }
+  return (
+    <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+      {message ?? <Loader2 className="size-5 animate-spin" />}
+    </div>
+  );
+}

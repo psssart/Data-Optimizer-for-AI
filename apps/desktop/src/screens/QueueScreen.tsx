@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleDashed,
+  Columns2,
   Loader2,
   SkipForward,
   Trash2,
@@ -45,7 +46,7 @@ const JOB_STATUS: Record<JobStatus, { label: string; className: string }> = {
   interrupted: { label: "interrupted", className: "bg-amber-500 text-white" },
 };
 
-export function QueueScreen() {
+export function QueueScreen({ onPreview }: { onPreview: (output: string, file: string) => void }) {
   const { client } = useBackend();
   const { jobs, seq, connection, connectionError } = useJobs();
   const active = jobs.filter((j) => isActive(j.status)).length;
@@ -75,12 +76,21 @@ export function QueueScreen() {
           No jobs yet. Scan a folder in File Explorer and press Convert.
         </p>
       )}
-      {client && jobs.map((job) => <JobCard key={job.id} job={job} client={client} />)}
+      {client &&
+        jobs.map((job) => <JobCard key={job.id} job={job} client={client} onPreview={onPreview} />)}
     </div>
   );
 }
 
-function JobCard({ job, client }: { job: Job; client: ApiClient }) {
+function JobCard({
+  job,
+  client,
+  onPreview,
+}: {
+  job: Job;
+  client: ApiClient;
+  onPreview: (output: string, file: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -223,7 +233,13 @@ function JobCard({ job, client }: { job: Job; client: ApiClient }) {
           <Chevron className="size-3.5" />
           Files
         </button>
-        {expanded && <JobFiles job={job} client={client} />}
+        {expanded && (
+          <JobFiles
+            job={job}
+            client={client}
+            onPreview={(file) => onPreview(job.output_root, file)}
+          />
+        )}
       </CardContent>
     </Card>
   );
@@ -248,7 +264,15 @@ const FILE_ICONS: Record<JobFileStatus, React.ReactNode> = {
 };
 
 /** Loads the job's files and reloads them (at most once a second) while the job changes. */
-function JobFiles({ job, client }: { job: Job; client: ApiClient }) {
+function JobFiles({
+  job,
+  client,
+  onPreview,
+}: {
+  job: Job;
+  client: ApiClient;
+  onPreview: (file: string) => void;
+}) {
   const [files, setFiles] = useState<JobFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastLoad = useRef(0);
@@ -281,13 +305,13 @@ function JobFiles({ job, client }: { job: Job; client: ApiClient }) {
   return (
     <ul className="grid gap-0.5 rounded-md border p-2 text-xs">
       {files.map((file) => (
-        <FileRow key={file.index} file={file} />
+        <FileRow key={file.index} file={file} onPreview={onPreview} />
       ))}
     </ul>
   );
 }
 
-function FileRow({ file }: { file: JobFile }) {
+function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string) => void }) {
   const result = file.result;
   const warnings = (result?.warnings.length ?? 0) + (result?.engine_warnings.length ?? 0);
   return (
@@ -311,6 +335,17 @@ function FileRow({ file }: { file: JobFile }) {
           {result?.page_count != null && plural(result.page_count, "page")}
           {result && result.duration_s > 0 && ` · ${formatDuration(result.duration_s * 1000)}`}
         </span>
+        {file.status === "converted" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-xs"
+            onClick={() => onPreview(file.relative_path)}
+          >
+            <Columns2 />
+            Preview
+          </Button>
+        )}
       </div>
       {result?.skip_reason && (
         <p className="pl-6 text-muted-foreground">Skipped: {result.skip_reason}</p>

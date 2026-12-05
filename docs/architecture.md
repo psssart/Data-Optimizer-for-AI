@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -312,6 +312,32 @@ runs (Marker takes no password).
 Conversion defaults (engine, fallbacks, profile, OCR, device, overwrite) are stored in the
 settings file (`conversion`); the File Explorer submits the ticked files with them.
 
+## Results and preview (`dataopt.core.results`)
+
+Results are read from the output folder itself (`.dataopt/raw/*/run.json` and the job reports),
+not from the job database, so a folder converted on another machine or by the CLI previews the
+same way. Every path from the client is relative, checked (no `..`, absolute paths, drive letters
+or backslashes) and resolved strictly inside the output folder.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /results?output=` | Converted files: engine, profile, page count, conversion time, source size and mtime. |
+| `GET /results/file?output&file` | One result: raw Markdown cut into page segments, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`). |
+| `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
+| `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
+
+- Segments split `raw.md` at line starts where a block of a new page begins (blocks from
+  `document.json` matched by their text). Joined in order they are `raw.md` exactly; text before
+  the first located block has `page: null`. Hidden blocks (left out by the engine) are counted.
+- Preview screen (`src/screens/PreviewScreen.tsx`, lazily loaded so pdf.js stays out of the main
+  bundle): `PdfView` draws only pages near the viewport, `MarkdownView` renders each segment
+  (GFM, KaTeX math, engine HTML through `rehype-sanitize`; links never navigate) or shows the
+  source. The pane the user scrolls drives the other one; page markers jump the PDF to a page.
+- pdf.js resources (cmaps, ICC profiles, standard fonts, wasm) are served from `/pdfjs/` by a
+  Vite plugin and copied into `dist/`: nothing is fetched from a CDN.
+- The File Explorer marks scanned PDFs that have a result as `converted` or `outdated` (size or
+  mtime changed) and offers Preview; so does the queue for converted files.
+
 ## Output layout
 
 ```
@@ -320,7 +346,7 @@ settings file (`conversion`); the File Explorer submits the ticked files with th
                                document.json  blocks with page references, assets, warnings
                                baseline.json  PDF text layer per page (for QA)
                                run.json       provenance: source hash, engine + version, options, attempts
-                               assets/        extracted images etc.
+                               images/ assets/ extracted images (engine-specific name)
 <output>/.dataopt/reports/<job_id>.json  job report (per-file results, summary)
 <output>/.dataopt/tmp/                   staging, removed after each file and job
 ```
@@ -355,7 +381,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 
 1. Foundation: workspace and tooling, scanner/manifest, baseline text extraction, config, SQLite, CLI, FastAPI skeleton, Tauri shell.
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
-3. Processing UX: queue, progress, cancellation, profiles, explorer, preview.
+3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance.
 5. Optimization and token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

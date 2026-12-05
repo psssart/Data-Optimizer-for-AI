@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Columns2,
   FileText,
   Folder,
   FolderOpen,
@@ -18,9 +19,11 @@ import {
   type JobRequest,
   type Manifest,
   type ManifestEntry,
+  type ResultSummary,
   type Settings,
   type SkippedPath,
 } from "@/api/client";
+import { useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,6 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
+import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 
@@ -64,18 +68,27 @@ interface Selection {
   set: (paths: string[], selected: boolean) => void;
 }
 
+/** What earlier jobs already converted into the output folder. */
+interface Outputs {
+  results: ReadonlyMap<string, ResultSummary> | null;
+  onPreview: (file: string) => void;
+}
+
 export function FileExplorer({
   state,
   onConverting,
   onOpenConversionSettings,
+  onPreview,
 }: {
   state: ExplorerState;
   /** Called after a job was submitted. */
   onConverting: () => void;
   onOpenConversionSettings: () => void;
+  onPreview: (output: string, file: string) => void;
 }) {
   const { client } = useBackend();
   const { input, setInput, output, setOutput, manifest, setManifest } = state;
+  const { results } = useResults(client, manifest?.output_root ?? null);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -165,6 +178,10 @@ export function FileExplorer({
       {manifest && (
         <ScanResult
           manifest={manifest}
+          outputs={{
+            results,
+            onPreview: (file) => onPreview(manifest.output_root, file),
+          }}
           selection={{
             deselected: state.deselected,
             set: (paths, selected) => {
@@ -220,7 +237,15 @@ function FolderField(props: {
   );
 }
 
-function ScanResult({ manifest, selection }: { manifest: Manifest; selection: Selection }) {
+function ScanResult({
+  manifest,
+  selection,
+  outputs,
+}: {
+  manifest: Manifest;
+  selection: Selection;
+  outputs: Outputs;
+}) {
   const entries = manifest.entries ?? [];
   const skipped = manifest.skipped ?? [];
   const tree = useMemo(() => buildTree(entries, (e) => e.relative_path), [entries]);
@@ -279,7 +304,13 @@ function ScanResult({ manifest, selection }: { manifest: Manifest; selection: Se
           ) : (
             <ul role="tree" className="text-sm">
               {tree.children.map((node) => (
-                <TreeRow key={node.path} node={node} depth={0} selection={selection} />
+                <TreeRow
+                  key={node.path}
+                  node={node}
+                  depth={0}
+                  selection={selection}
+                  outputs={outputs}
+                />
               ))}
             </ul>
           )}
@@ -318,16 +349,26 @@ function TreeRow({
   node,
   depth,
   selection,
+  outputs,
 }: {
   node: TreeNode<ManifestEntry>;
   depth: number;
   selection: Selection;
+  outputs: Outputs;
 }) {
   const indent = { paddingLeft: `${depth * 1.25 + 0.25}rem` };
   if (node.kind === "file") {
-    return <FileRow entry={node.item} name={node.name} style={indent} selection={selection} />;
+    return (
+      <FileRow
+        entry={node.item}
+        name={node.name}
+        style={indent}
+        selection={selection}
+        outputs={outputs}
+      />
+    );
   }
-  return <DirRow dir={node} depth={depth} style={indent} selection={selection} />;
+  return <DirRow dir={node} depth={depth} style={indent} selection={selection} outputs={outputs} />;
 }
 
 function DirRow({
@@ -335,11 +376,13 @@ function DirRow({
   depth,
   style,
   selection,
+  outputs,
 }: {
   dir: TreeDir<ManifestEntry>;
   depth: number;
   style: React.CSSProperties;
   selection: Selection;
+  outputs: Outputs;
 }) {
   const [expanded, setExpanded] = useState(depth < 2);
   const paths = useMemo(() => filePaths(dir), [dir]);
@@ -371,7 +414,13 @@ function DirRow({
       {expanded && (
         <ul role="group">
           {dir.children.map((child) => (
-            <TreeRow key={child.path} node={child} depth={depth + 1} selection={selection} />
+            <TreeRow
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              selection={selection}
+              outputs={outputs}
+            />
           ))}
         </ul>
       )}
@@ -384,13 +433,17 @@ function FileRow({
   name,
   style,
   selection,
+  outputs,
 }: {
   entry: ManifestEntry;
   name: string;
   style: React.CSSProperties;
   selection: Selection;
+  outputs: Outputs;
 }) {
   const collision = (entry.issues ?? []).includes("output_collision");
+  const result = outputs.results?.get(entry.relative_path);
+  const state = result && freshness(result, entry);
   const selected = !selection.deselected.has(entry.relative_path);
   return (
     <li
@@ -414,6 +467,34 @@ function FileRow({
         → {baseName(entry.output_relative_path)}
       </span>
       {collision && <Badge variant="destructive">collision</Badge>}
+      {result &&
+        (state === "current" ? (
+          <Badge
+            variant="secondary"
+            title={`Converted ${new Date(result.converted_at).toLocaleString()}`}
+          >
+            converted · {result.engine_id}
+          </Badge>
+        ) : (
+          <Badge
+            variant="outline"
+            className="text-amber-600"
+            title="The PDF changed after it was converted. Convert it again to refresh."
+          >
+            outdated · {result.engine_id}
+          </Badge>
+        ))}
+      {result && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-2 text-xs"
+          onClick={() => outputs.onPreview(entry.relative_path)}
+        >
+          <Columns2 />
+          Preview
+        </Button>
+      )}
       <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
         {humanSize(entry.size_bytes)}
       </span>

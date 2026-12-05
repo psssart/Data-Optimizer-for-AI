@@ -314,3 +314,55 @@ def test_openapi_lists_stream_events(client: TestClient) -> None:
         components
     )
     assert components["JobStreamEvent"]["discriminator"]["propertyName"] == "type"
+
+
+def test_results(client: TestClient, pdf_tree: Path) -> None:
+    output = pdf_tree.parent / "out"
+    assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"
+    query = {"output": str(output)}
+
+    listed = client.get(f"{API_PREFIX}/results", params=query).json()
+    assert [r["relative_path"] for r in listed] == ["Lecture1.pdf", "Math/Calculus.pdf"]
+
+    query["file"] = "Math/Calculus.pdf"
+    detail = client.get(f"{API_PREFIX}/results/file", params=query).json()
+    assert detail["source_state"] == "unchanged" and detail["export_state"] == "same"
+    assert "".join(s["markdown"] for s in detail["segments"]) == (
+        output / ".dataopt/raw/Math/Calculus.pdf/raw.md"
+    ).read_text(encoding="utf-8")
+
+    source = client.get(f"{API_PREFIX}/results/source", params=query)
+    assert source.status_code == 200
+    assert source.headers["content-type"] == "application/pdf"
+    assert source.headers["cache-control"] == "no-store"
+    assert source.content == (pdf_tree / "Math" / "Calculus.pdf").read_bytes()
+
+    (output / ".dataopt/raw/Math/Calculus.pdf/fig.jpg").write_bytes(b"jpeg")
+    asset = client.get(f"{API_PREFIX}/results/asset", params={**query, "path": "fig.jpg"})
+    assert asset.headers["content-type"] == "image/jpeg" and asset.content == b"jpeg"
+    query["path"] = "raw.md"
+    response = client.get(f"{API_PREFIX}/results/asset", params=query)
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("route", "file", "status", "code"),
+    [
+        ("results/file", "../secret.pdf", 400, "invalid_path"),
+        ("results/file", "Nope.pdf", 404, "result_not_found"),
+        ("results/source", "Nope.pdf", 404, "result_not_found"),
+        ("results/source", ".dataopt/raw/x.pdf", 400, "invalid_path"),
+    ],
+)
+def test_result_errors(
+    client: TestClient, tmp_path: Path, route: str, file: str, status: int, code: str
+) -> None:
+    response = client.get(f"{API_PREFIX}/{route}", params={"output": str(tmp_path), "file": file})
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+
+
+def test_results_of_a_missing_output(client: TestClient, tmp_path: Path) -> None:
+    response = client.get(f"{API_PREFIX}/results", params={"output": str(tmp_path / "nope")})
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "output_not_found"
