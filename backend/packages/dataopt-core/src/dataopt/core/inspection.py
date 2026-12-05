@@ -11,8 +11,12 @@ result's ``status``; this module does not raise for broken or protected PDFs.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
+import re
+import statistics
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -27,6 +31,18 @@ like a text page.
 """
 
 _HASH_CHUNK = 1024 * 1024
+
+MONOSPACE_MIN_SHARE = 0.8
+"""A line counts as monospace when at least this share of its characters is."""
+_FIXED_PITCH = 1
+"""The FixedPitch bit of a PDF font descriptor's flags."""
+_MONOSPACE_NAME = re.compile(
+    r"courier|mono|consol|menlo|monaco|typewriter|inconsolata|cascadia|sourcecode|firacode"
+    r"|^(?:cmtt|sftt|txtt|lmtt|ectt|pcr)",
+    re.IGNORECASE,
+)
+"""Monospace font names, for fonts without a descriptor (the standard Courier) or one that
+does not set FixedPitch. TeX's typewriter fonts are ``CMTT10``, ``SFTT1000``, ``pcrr8r``…"""
 
 
 class InspectionStatus(StrEnum):
@@ -59,11 +75,26 @@ class PageInfo(BaseModel):
     has_text: bool
 
 
+class MonospaceLine(BaseModel):
+    """A line of the text layer set (mostly) in a monospace font: code, as a rule."""
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int
+    """0-based index into the page text's lines."""
+    x: float
+    """Left edge of the line's first character, in points."""
+    advance: float
+    """Width of one character, in points; 0 when the line has too few to measure."""
+
+
 class PageText(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     number: int
     text: str
+    monospace: list[MonospaceLine] = []
+    """Lines set in a monospace font, with the position that gives their indentation."""
 
 
 class DocumentProperties(BaseModel):
@@ -161,6 +192,7 @@ def _inspect_open_document(
             textpage = page.get_textpage()
             try:
                 text = _normalize_newlines(textpage.get_text_range())
+                monospace = _monospace_lines(textpage, text) if extract_text else []
             finally:
                 textpage.close()
         finally:
@@ -177,7 +209,7 @@ def _inspect_open_document(
             )
         )
         if extract_text:
-            texts.append(PageText(number=index + 1, text=text))
+            texts.append(PageText(number=index + 1, text=text, monospace=monospace))
 
     version = pdf.get_version()
     properties = DocumentProperties(
@@ -204,6 +236,65 @@ def _classify(pages: list[PageInfo]) -> TextLayer | None:
     if with_text == 0:
         return TextLayer.NONE
     return TextLayer.PARTIAL
+
+
+def _monospace_lines(textpage: pdfium.PdfTextPage, text: str) -> list[MonospaceLine]:
+    """Lines of ``text`` (the page's normalized text) set in a monospace font."""
+    raw = textpage.raw
+    count = pdfium_c.FPDFText_CountChars(raw)
+    name = ctypes.create_string_buffer(256)
+    flags = ctypes.c_int(0)
+    x = ctypes.c_double(0)
+    y = ctypes.c_double(0)
+    fonts: dict[tuple[bytes, int], bool] = {}
+
+    # Per line: characters (to compare with ``text``), non-space and monospace counts, and
+    # the x origins of the monospace characters by their position in the line.
+    lines: list[list[str]] = [[]]
+    stats: list[list[int]] = [[0, 0]]
+    origins: list[list[tuple[int, float]]] = [[]]
+    previous = ""
+    for index in range(count):
+        char = chr(pdfium_c.FPDFText_GetUnicode(raw, index))
+        if char in "\r\n":
+            if not (char == "\n" and previous == "\r"):
+                lines.append([])
+                stats.append([0, 0])
+                origins.append([])
+            previous = char
+            continue
+        previous = char
+        lines[-1].append(char)
+        if char.isspace():
+            continue
+        stats[-1][0] += 1
+        pdfium_c.FPDFText_GetFontInfo(raw, index, name, len(name), ctypes.byref(flags))
+        key = (name.value, flags.value)
+        if key not in fonts:
+            font = name.value.decode("latin-1").split("+")[-1]
+            fonts[key] = bool(flags.value & _FIXED_PITCH) or bool(_MONOSPACE_NAME.search(font))
+        if fonts[key]:
+            stats[-1][1] += 1
+            pdfium_c.FPDFText_GetCharOrigin(raw, index, ctypes.byref(x), ctypes.byref(y))
+            origins[-1].append((len(lines[-1]) - 1, x.value))
+
+    if ["".join(line) for line in lines] != text.split("\n"):
+        return []  # The characters do not line up with the text: no positions to give.
+    found: list[MonospaceLine] = []
+    for number, ((chars, mono), placed) in enumerate(zip(stats, origins, strict=True)):
+        if not chars or mono < MONOSPACE_MIN_SHARE * chars or not placed:
+            continue
+        steps = [(b - a) / (j - i) for (i, a), (j, b) in pairwise(placed) if j > i and b > a]
+        first_column, first_x = placed[0]
+        advance = statistics.median(steps) if steps else 0.0
+        found.append(
+            MonospaceLine(
+                line=number,
+                x=round(first_x - first_column * advance, 2),
+                advance=round(advance, 3),
+            )
+        )
+    return found
 
 
 def _normalize_newlines(text: str) -> str:

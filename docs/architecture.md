@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4: the check framework, text coverage, numbers, formulas and tables are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4: the check framework, text coverage, numbers, formulas, tables and code are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -271,7 +271,7 @@ runs (Marker takes no password).
 |---|---|---|
 | 1–2 | scan, manifest | `dataopt.core.scanner` |
 | – | prepare | case-collision → failed; existing output → skipped (unless overwrite) |
-| 3 | inspect | page count, text layer, baseline text; unreadable/encrypted PDFs fail here |
+| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted PDFs fail here |
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
@@ -451,6 +451,36 @@ visible `table` blocks the engine wrote as pictures or as fenced preformatted te
   header and last row as paragraphs) is not reported; a line next to a table dropped for another
   reason is reported as a possible lost row; rows under 3 letters and digits are not compared.
 
+**Code** (`code`): is each code listing of the PDF a code block in the Markdown, unchanged,
+with its line breaks and indentation?
+Listings come from the font: inspection records, per page, the text-layer lines whose
+characters are at least 80% in a monospace font (the descriptor's FixedPitch flag, or a name
+such as Courier, `*Mono*`, Consolas, Menlo, CMTT/SFTT) with the line's left edge and character
+advance (`monospace` in `baseline.json`). Consecutive monospace lines (blank lines allowed) form
+a listing; a lone line counts only with 20+ characters and code punctuation (`(){}[];=<>$|&`);
+monospace lines repeated on half the pages (3+) apart from digits are running headers/footers.
+
+- Located by its lines (3+ characters, half of them needed): in a fenced block of the page's
+  Markdown, else in an inline code span (a one-line listing: fine), else in the page's text
+  outside fences (`code_not_fenced`), else in hidden blocks (`code_hidden`), else
+  `code_missing` (`fail` with 3+ lines).
+- Compared character by character (whitespace ignored, NFKC, typographic quotes and dashes as
+  ASCII, Markdown escapes and entities resolved outside code): PDF lines with characters lost or
+  gained are `code_differs`, quoting the PDF line and what stands for it (MinerU's lost `{`,
+  Marker's dropped `}`). Lines that do not start a line in the Markdown are joined
+  (`code_lines_joined` in a block, part of `code_not_fenced` otherwise).
+- Indentation, in code blocks: the PDF's (left edge minus the listing's, over the advance) and
+  the Markdown's (tabs as 4) are compared as ranks, so 2- or 4-space and tab indentation all
+  match; a flat block for an indented listing is `code_indentation_lost` (MinerU), other
+  differences `code_indentation_differs`.
+- Per page: `fail` when listings lost or changed 3+ lines that are over a quarter of their lines,
+  `warn` with any finding; pages without a text layer that have code blocks are `unverifiable`.
+  At most 5 findings per page plus `more_code_findings`, 100 per check. Conversions from before
+  monospace lines were recorded are `unverifiable`: convert again.
+- Limits: code set in a proportional font is not seen, and Markdown code blocks with no
+  monospace text on their page are not compared; a fence language is not checked; whitespace
+  inside a line is not compared.
+
 The Preview shows the report under the result info (findings jump both panes to their page,
 Re-check calls the endpoint); the queue and explorer show each checked file's status.
 
@@ -467,7 +497,7 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
 <data>/outputs/<key>/output.json              which output folder this workspace belongs to
 <data>/outputs/<key>/raw/<rel.pdf>/raw.md        engine Markdown, byte for byte
                                   document.json  blocks with page references, assets, warnings
-                                  baseline.json  PDF text layer per page (for QA)
+                                  baseline.json  PDF text layer per page, monospace lines (for QA)
                                   run.json       provenance: source hash, engine + version, options, attempts
                                   quality.json   quality report (see Quality checks)
                                   images/ assets/ extracted images (engine-specific name)
@@ -511,6 +541,6 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 1. Foundation: workspace and tooling, scanner/manifest, baseline text extraction, config, SQLite, CLI, FastAPI skeleton, Tauri shell.
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
-4. Quality assurance: check framework, text coverage, numbers, formulas, tables (done); code; quality reports.
+4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code (done); quality reports.
 5. Optimization and token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

@@ -132,6 +132,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
         "numbers": "unverifiable",
         "formulas": "pass",
         "tables": "pass",
+        "code": "pass",
     }
     lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
     assert lecture.quality is not None and lecture.quality.status == "pass"

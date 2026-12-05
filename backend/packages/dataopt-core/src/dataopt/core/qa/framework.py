@@ -27,7 +27,7 @@ from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityRep
 from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 4
+QA_VERSION = 5
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"
@@ -49,6 +49,10 @@ class QaInput:
     pages_without_text: frozenset[int] = frozenset()
     converted_pages: frozenset[int] | None = None
     """Pages the engine was asked to convert; ``None`` means all of them."""
+    monospace: dict[int, dict[int, tuple[float, float]]] | None = None
+    """Lines of the text layer set in a monospace font, per page: ``{line index: (x,
+    advance)}`` (``dataopt.core.inspection.MonospaceLine``). ``None`` when the stored
+    baseline predates font information."""
     hidden_blocks: list[Block] = field(init=False)
     """Blocks the engine left out of the Markdown on purpose (``in_markdown: false``)."""
 
@@ -110,12 +114,13 @@ def run_checks(data: QaInput, checks: Sequence[QualityCheck]) -> QualityReport:
 
 
 def default_checks() -> list[QualityCheck]:
+    from dataopt.core.qa.code import CodeCheck
     from dataopt.core.qa.coverage import TextCoverageCheck
     from dataopt.core.qa.formulas import FormulaCheck
     from dataopt.core.qa.numbers import NumericCheck
     from dataopt.core.qa.tables import TableCheck
 
-    return [TextCoverageCheck(), NumericCheck(), FormulaCheck(), TableCheck()]
+    return [TextCoverageCheck(), NumericCheck(), FormulaCheck(), TableCheck(), CodeCheck()]
 
 
 # --- stored raw output ----------------------------------------------------------------
@@ -135,7 +140,19 @@ def load_input(raw_dir: Path) -> QaInput:
         baseline_data = {"pages": []}
     try:
         blocks = [Block.model_validate(b) for b in document.get("blocks", [])]
-        baseline = {int(p["number"]): str(p["text"]) for p in baseline_data.get("pages", [])}
+        pages = baseline_data.get("pages", [])
+        baseline = {int(p["number"]): str(p["text"]) for p in pages}
+        monospace = (
+            {
+                int(p["number"]): {
+                    int(m["line"]): (float(m["x"]), float(m["advance"]))
+                    for m in p.get("monospace", [])
+                }
+                for p in pages
+            }
+            if pages and all("monospace" in p for p in pages)
+            else None
+        )
         page_count = int(run["page_count"])
         pages_without_text = frozenset(int(p) for p in run.get("pages_without_text", []))
         page_range = ((run.get("options") or {}).get("convert") or {}).get("pages")
@@ -153,6 +170,7 @@ def load_input(raw_dir: Path) -> QaInput:
         page_count=page_count,
         pages_without_text=pages_without_text,
         converted_pages=converted,
+        monospace=monospace,
     )
 
 

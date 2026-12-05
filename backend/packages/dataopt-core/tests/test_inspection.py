@@ -8,6 +8,7 @@ import pikepdf
 import pytest
 
 from dataopt.core.inspection import InspectionStatus, TextLayer, inspect_pdf
+from dataopt.core.testing import Code
 
 MakePdf = Callable[..., Path]
 
@@ -114,3 +115,12 @@ def test_invalid_pdf_is_reported(tmp_path: Path, content: bytes) -> None:
 def test_missing_file_is_reported(tmp_path: Path) -> None:
     result = inspect_pdf(tmp_path / "missing.pdf")
     assert result.properties.status is InspectionStatus.UNREADABLE
+
+
+def test_monospace_lines_with_their_positions(make_pdf: MakePdf) -> None:
+    lines = ["A listing:", Code("def f(x):"), Code("    return x"), "That was code."]
+    result = inspect_pdf(make_pdf("code.pdf", [lines]))
+    assert result.baseline_text is not None
+    page = result.baseline_text[0]
+    assert page.text.split("\n")[1:3] == ["def f(x):", "return x"]
+    assert [(m.line, m.x, m.advance) for m in page.monospace] == [(1, 72.0, 6.0), (2, 96.0, 6.0)]

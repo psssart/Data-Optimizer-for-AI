@@ -219,7 +219,7 @@ def _write_raw(raw: Path, markdown: str, pages: list[str], **run: object) -> Non
     (raw / "document.json").write_text(json.dumps({"blocks": blocks}), encoding="utf-8")
     baseline = {
         "source": "pdf_text_layer",
-        "pages": [{"number": i + 1, "text": t} for i, t in enumerate(pages)],
+        "pages": [{"number": i + 1, "text": t, "monospace": []} for i, t in enumerate(pages)],
     }
     (raw / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
     record = {"page_count": len(pages), "pages_without_text": [], **run}
