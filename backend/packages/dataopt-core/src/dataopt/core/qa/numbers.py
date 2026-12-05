@@ -43,6 +43,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from dataopt.core.qa.framework import QaInput, page_list_text
+from dataopt.core.qa.latex import MATH
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 from dataopt.engine_sdk.models import BlockType
 
@@ -63,7 +64,6 @@ _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _HTML_TAG = re.compile(r"<[^>\n]+>")
 _ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
-_MATH = re.compile(r"\$\$.+?\$\$|\$[^$\n]+\$|\\\[.+?\\\]|\\\(.+?\\\)", re.DOTALL)
 _MATH_SINGLE_SCRIPT = re.compile(r"([\^_])\s*(\d)")
 """``\\log_5 125``: an unbraced script is one character and does not run on."""
 _MATH_SPACE = re.compile(r"(?<=\d)(?:\s|\\[,!;: ]|~)+(?=\d)")
@@ -136,7 +136,7 @@ def markdown_number_text(markdown: str, *, join_scripts: bool = False) -> str:
     markdown = _normalize(markdown)
     parts: list[str] = []
     position = 0
-    for match in _MATH.finditer(markdown):
+    for match in MATH.finditer(markdown):
         parts.append(_plain_text(markdown[position : match.start()], join_scripts=join_scripts))
         parts.append(_math_text(match.group(), join_scripts=join_scripts))
         position = match.end()

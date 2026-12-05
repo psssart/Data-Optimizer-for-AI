@@ -288,7 +288,11 @@ def test_quality_is_listed_and_can_be_checked_again(converted: tuple[Path, Path]
     _, output = converted
     first = list_results(_data(output), output)[0]
     assert first.quality is not None
-    assert first.quality.checks == {"text_coverage": "unverifiable", "numbers": "unverifiable"}
+    assert first.quality.checks == {
+        "text_coverage": "unverifiable",
+        "numbers": "unverifiable",
+        "formulas": "pass",
+    }
     detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.quality_report is not None
     assert detail.quality_report.summary() == first.quality

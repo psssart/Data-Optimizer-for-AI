@@ -29,6 +29,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from dataopt.core.qa.framework import QaInput, page_list_text
+from dataopt.core.qa.latex import MATH
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 
 PASS_MAX_MISSING = 0.03
@@ -56,7 +57,6 @@ _INNER_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010\u2011](?=[^\W_])")
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _HTML_TAG = re.compile(r"<[^>\n]+>")
-_MATH = re.compile(r"\$\$.+?\$\$|\$[^$\n]+\$|\\\[.+?\\\]|\\\(.+?\\\)", re.DOTALL)
 _LATEX_COMMAND = re.compile(r"\\([A-Za-z]+)\*?")
 _SPACED_LETTER = re.compile(r"(?<![A-Za-z])([A-Za-z]) (?=[A-Za-z](?![A-Za-z]))")
 """OCR'd LaTeX spells words letter by letter: ``\\mathrm { f o r }``."""
@@ -143,7 +143,7 @@ def markdown_text(markdown: str) -> str:
     text = _LINK.sub(r"\1", text)
     text = _HTML_TAG.sub(" ", text)
     text = html.unescape(text)
-    text = _MATH.sub(lambda m: _math_text(m.group()), text)
+    text = MATH.sub(lambda m: _math_text(m.group()), text)
     return _LINE_BREAK_HYPHEN.sub("", _SOFT_HYPHEN.sub("", text))
 
 
