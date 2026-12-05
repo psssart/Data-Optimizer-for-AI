@@ -38,6 +38,7 @@ from dataopt.core.pipeline.stages import (
     EnginePlan,
     UnsafeOutputPathError,
     check_assets,
+    check_quality,
     convert_with_fallback,
     export_markdown,
     inspect_entry,
@@ -312,7 +313,7 @@ def _process(
             options=options.for_report(),
             effective_engine_options=document.effective_options,
         )
-        converted = {
+        converted: dict[str, object] = {
             "attempts": attempts,
             "engine_id": engine_id,
             "engine_version": engine_version,
@@ -328,6 +329,12 @@ def _process(
         except OSError as exc:
             error = FileError(stage=Stage.SAVE_RAW, code="write_failed", message=str(exc))
             return result_for(entry, FileStatus.FAILED, started, error=error, **converted)
+
+        stage[0] = Stage.QUALITY
+        quality, quality_warning = check_quality(raw_dir)
+        if quality_warning is not None:
+            warnings.append(quality_warning)
+        converted["quality"] = quality
 
         stage[0] = Stage.EXPORT
         try:

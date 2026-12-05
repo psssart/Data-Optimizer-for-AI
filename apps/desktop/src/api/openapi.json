@@ -42,6 +42,79 @@
         "title": "Capabilities",
         "type": "object"
       },
+      "CheckResult": {
+        "properties": {
+          "findings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "findings_truncated": {
+            "default": 0,
+            "title": "Findings Truncated",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Metrics",
+            "type": "object"
+          },
+          "pages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PageCheck"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "summary"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
+      "CheckStatus": {
+        "enum": [
+          "pass",
+          "warn",
+          "fail",
+          "unverifiable"
+        ],
+        "title": "CheckStatus",
+        "type": "string"
+      },
       "ConversionDefaults": {
         "additionalProperties": false,
         "description": "What the UI pre-selects for a new job. Every job stores its own options.",
@@ -718,6 +791,16 @@
             ],
             "title": "Page Count"
           },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "raw_dir": {
             "anyOf": [
               {
@@ -810,6 +893,51 @@
           "file"
         ],
         "title": "FileUpdatedEvent",
+        "type": "object"
+      },
+      "Finding": {
+        "description": "One thing a check flags. Nothing is corrected: findings are for people to review.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "message"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1572,6 +1700,38 @@
         "title": "OcrMode",
         "type": "string"
       },
+      "PageCheck": {
+        "properties": {
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Metrics",
+            "type": "object"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        },
+        "required": [
+          "page",
+          "status"
+        ],
+        "title": "PageCheck",
+        "type": "object"
+      },
       "PageInfo": {
         "properties": {
           "char_count": {
@@ -1697,6 +1857,68 @@
         "title": "PipelineWarning",
         "type": "object"
       },
+      "QualityReport": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "qa_version": {
+            "title": "Qa Version",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        },
+        "required": [
+          "qa_version",
+          "checked_at",
+          "status",
+          "checks"
+        ],
+        "title": "QualityReport",
+        "type": "object"
+      },
+      "QualitySummary": {
+        "description": "What lists (queue, explorer) show about a file's quality report.",
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CheckStatus"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "qa_version": {
+            "title": "Qa Version",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        },
+        "required": [
+          "status",
+          "qa_version",
+          "checks",
+          "findings"
+        ],
+        "title": "QualitySummary",
+        "type": "object"
+      },
       "ResultDetail": {
         "properties": {
           "converted_at": {
@@ -1763,6 +1985,26 @@
               }
             ],
             "title": "Profile"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "raw_dir": {
             "title": "Raw Dir",
@@ -1835,7 +2077,8 @@
           "pipeline_warnings",
           "source_path",
           "source_state",
-          "effective_engine_options"
+          "effective_engine_options",
+          "quality_report"
         ],
         "title": "ResultDetail",
         "type": "object"
@@ -1882,6 +2125,16 @@
               }
             ],
             "title": "Profile"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "raw_dir": {
             "title": "Raw Dir",
@@ -2113,6 +2366,7 @@
           "select_engine",
           "convert",
           "save_raw",
+          "quality",
           "export"
         ],
         "title": "Stage",
@@ -3251,6 +3505,109 @@
           }
         ],
         "summary": "Result",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/quality": {
+      "post": {
+        "description": "Run the quality checks again on a converted file and store the new report.\n\nChecks read only the stored raw output: no engine runs and the PDF is not opened.",
+        "operationId": "recheck_result_api_v1_results_quality_post",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recheck Result",
         "tags": [
           "results"
         ]

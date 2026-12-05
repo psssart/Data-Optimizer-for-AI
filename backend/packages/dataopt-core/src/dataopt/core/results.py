@@ -29,6 +29,7 @@ from dataopt.core.pipeline.models import (
     RunRecord,
 )
 from dataopt.core.pipeline.stages import DOCUMENT_JSON, RAW_MARKDOWN, RUN_JSON
+from dataopt.core.qa import QaInputError, QualityReport, QualitySummary, check_raw_dir, read_report
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.workspace import Workspace, workspace_for
 from dataopt.engine_sdk.models import Block, EngineWarning
@@ -80,6 +81,8 @@ class ResultSummary(BaseModel):
     page_count: int
     source_size_bytes: int | None
     source_modified_at: datetime
+    quality: QualitySummary | None = None
+    """``None`` when the file was never checked (converted before quality checks existed)."""
 
 
 class MarkdownSegment(BaseModel):
@@ -115,6 +118,7 @@ class ResultDetail(ResultSummary):
     """Absolute path of the source PDF, when the job report names the input folder."""
     source_state: SourceState
     effective_engine_options: dict[str, Any]
+    quality_report: QualityReport | None
 
 
 # --- paths ----------------------------------------------------------------------------
@@ -197,8 +201,15 @@ def _read_run(raw_dir: Path) -> RunRecord:
         raise ResultError("result_invalid", f"Cannot read {raw_dir / RUN_JSON}: {exc}") from exc
 
 
-def _summary(relative: PurePosixPath, record: RunRecord, raw_dir: Path) -> ResultSummary:
+def _summary(
+    relative: PurePosixPath,
+    record: RunRecord,
+    raw_dir: Path,
+    quality: QualityReport | None = None,
+) -> ResultSummary:
     profile = record.options.get("convert", {}).get("profile")
+    if quality is None:
+        quality = read_report(raw_dir)
     return ResultSummary(
         relative_path=str(relative),
         output_relative_path=output_relative_path(str(relative)),
@@ -213,6 +224,7 @@ def _summary(relative: PurePosixPath, record: RunRecord, raw_dir: Path) -> Resul
         page_count=record.page_count,
         source_size_bytes=record.source_size_bytes,
         source_modified_at=record.source_modified_at,
+        quality=quality.summary() if quality else None,
     )
 
 
@@ -233,7 +245,8 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
     except (OSError, ValueError, ValidationError) as exc:
         raise ResultError("result_invalid", f"Cannot read the result in {raw_dir}: {exc}") from exc
 
-    summary = _summary(relative, record, raw_dir)
+    quality = read_report(raw_dir)
+    summary = _summary(relative, record, raw_dir, quality)
     report = _read_report(workspace, record.job_id)
     file_result = _file_result(report, summary.relative_path)
     source = _source_path(report, relative)
@@ -248,7 +261,23 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
         source_path=str(source) if source else None,
         source_state=_source_state(source, record),
         effective_engine_options=record.effective_engine_options,
+        quality_report=quality,
     )
+
+
+def check_result(data_dir: Path, output_root: Path, relative_path: str) -> QualityReport:
+    """Run the quality checks again on a stored conversion (and store the new report).
+
+    Checks only read the stored raw output, so this works for results converted before
+    the checks existed or changed, without the engine or the PDF.
+    """
+    workspace = _workspace(data_dir, output_root)
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
+    _read_run(raw_dir)
+    try:
+        return check_raw_dir(raw_dir)
+    except (QaInputError, OSError) as exc:
+        raise ResultError("result_invalid", str(exc)) from exc
 
 
 def source_pdf(data_dir: Path, output_root: Path, relative_path: str) -> Path:

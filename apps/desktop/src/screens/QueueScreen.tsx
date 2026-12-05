@@ -24,6 +24,7 @@ import {
   type JobStatus,
 } from "@/api/client";
 import { useBackend } from "@/backend/BackendContext";
+import { QualityBadge } from "@/components/QualityBadge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -331,6 +332,7 @@ function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string)
             {plural(warnings, "warning")}
           </Badge>
         )}
+        {result?.quality && <QualityBadge status={result.quality.status} />}
         <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
           {result?.page_count != null && plural(result.page_count, "page")}
           {result && result.duration_s > 0 && ` · ${formatDuration(result.duration_s * 1000)}`}

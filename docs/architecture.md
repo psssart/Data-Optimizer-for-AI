@@ -95,7 +95,7 @@ with `WorkerClient` and never imports engine code.
 - **Orphans:** when stdin closes (parent gone), the worker cancels the current request and
   exits after 30 s at most.
 - **Work directory:** each conversion gets an empty `workdir`; engine assets must stay inside it
-  (`raw.md`, `document.json`, `baseline.json`, `run.json` are reserved names).
+  (`raw.md`, `document.json`, `baseline.json`, `run.json`, `quality.json` are reserved names).
 
 Which Python runs an engine (`EngineManager`, first match wins):
 
@@ -275,7 +275,9 @@ runs (Marker takes no password).
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
-| 7–9 | optimize, QA, report | later phases; the export is the raw Markdown for now |
+| 7 | optimize | later phase; the export is the raw Markdown for now |
+| 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
+| 9 | report | job report with each file's quality summary |
 | 10 | export | atomic write; never outside the output tree |
 
 - One file's failure never stops the job; errors carry stage, code, engine and details.
@@ -325,6 +327,10 @@ converted by the CLI preview the same way. Every path from the client is relativ
 | `GET /results/file?output&file` | One result: raw Markdown cut into page segments, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`). |
 | `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
+| `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
+
+Result summaries carry the quality summary (`null` when never checked); the detail carries
+the full report.
 
 - Segments split `raw.md` at line starts where a block of a new page begins (blocks from
   `document.json` matched by their text). Joined in order they are `raw.md` exactly; text before
@@ -337,6 +343,36 @@ converted by the CLI preview the same way. Every path from the client is relativ
   Vite plugin and copied into `dist/`: nothing is fetched from a CDN.
 - The File Explorer marks scanned PDFs that have a result as `converted` or `outdated` (size or
   mtime changed) and offers Preview; so does the queue for converted files.
+
+## Quality checks (`dataopt.core.qa`)
+
+Checks compare a conversion with its source using only the stored raw output (`raw.md`,
+`document.json`, `baseline.json`, `run.json`), so they can be re-run any time, without the engine
+or the PDF. They never change the Markdown: each reports `pass`, `warn`, `fail` or `unverifiable`
+with findings for people to review. A report's status is the worst of its checks, where
+`unverifiable` ranks above `pass`; a crashing check becomes `unverifiable` and the others still run.
+`qa_version` is bumped when results change, so older reports can be told apart.
+
+**Text coverage** (`text_coverage`): how much of the PDF text layer is found in the Markdown.
+
+- Words: letter runs of 3+ letters, NFKC + casefold. Baseline line-end hyphenation and soft
+  hyphens are joined. Markdown images, link targets, HTML tags and entities are dropped; inside
+  math, LaTeX commands are separators (function names like `gcd`, `log` are kept) and spaced
+  letters (`f o r`) are joined.
+- A baseline word is found when a 3-word sequence containing it occurs in the Markdown (single
+  words on pages with fewer than 3), so reordered columns match but scattered words do not. Gaps
+  of up to 2 words between found words are accepted when those words occur in the Markdown.
+  Words in blocks the engine hid on purpose (`in_markdown: false`) are excluded, not missing.
+- Per page: `fail` above 15% missing (and 10+ words), `warn` above 3% (and 3+ words). Pages
+  without a text layer are `unverifiable`; only the pages the engine was asked to convert count.
+- Findings: `no_text_layer`, `low_page_coverage`, `missing_passage` (6+ consecutive missing
+  words with an excerpt, at most 5 per page), capped at 100 per check (`findings_truncated`).
+- Limits: it can only see what the text layer has (no OCR'd or image text), it does not check
+  that numbers, formulas or tables are right (next checks), and it cannot see text the engine
+  added.
+
+The Preview shows the report under the result info (findings jump both panes to their page,
+Re-check calls the endpoint); the queue and explorer show each checked file's status.
 
 ## Output layout
 
@@ -353,6 +389,7 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
                                   document.json  blocks with page references, assets, warnings
                                   baseline.json  PDF text layer per page (for QA)
                                   run.json       provenance: source hash, engine + version, options, attempts
+                                  quality.json   quality report (see Quality checks)
                                   images/ assets/ extracted images (engine-specific name)
 <data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
 <data>/outputs/<key>/tmp/                     staging, removed after each file and job
@@ -394,6 +431,6 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 1. Foundation: workspace and tooling, scanner/manifest, baseline text extraction, config, SQLite, CLI, FastAPI skeleton, Tauri shell.
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
-4. Quality assurance.
+4. Quality assurance: check framework, text coverage (done); numbers, formulas, tables, code; quality reports.
 5. Optimization and token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

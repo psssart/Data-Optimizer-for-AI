@@ -347,6 +347,16 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
     response = client.get(f"{API_PREFIX}/results/asset", params=query)
     assert response.status_code == 400
 
+    del query["path"]
+    assert detail["quality_report"]["checks"][0]["id"] == "text_coverage"
+    (raw_dir / "quality.json").unlink()
+    recheck = client.post(f"{API_PREFIX}/results/quality", params=query)
+    assert recheck.status_code == 200
+    assert recheck.json()["checks"][0]["id"] == "text_coverage"
+    assert (raw_dir / "quality.json").is_file()
+    response = client.post(f"{API_PREFIX}/results/quality", params={**query, "file": "No.pdf"})
+    assert response.status_code == 404
+
 
 @pytest.mark.parametrize(
     ("route", "file", "status", "code"),

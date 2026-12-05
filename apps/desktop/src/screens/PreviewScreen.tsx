@@ -22,6 +22,7 @@ import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
+import { QualityPanel } from "@/preview/QualityPanel";
 
 import { PROFILES } from "./ConversionScreen";
 
@@ -50,6 +51,8 @@ export function PreviewScreen({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [mode, setMode] = useState<MarkdownMode>("rendered");
   const [sync, setSync] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const pdfRef = useRef<PageScroller>(null);
   const markdownRef = useRef<PageScroller>(null);
   // The pane the user scrolls drives the other, so programmatic scrolls never echo back.
@@ -73,6 +76,7 @@ export function PreviewScreen({
     setDetailError(null);
     setPdf(null);
     setPdfError(null);
+    setCheckError(null);
     if (!client || !output || !file) return;
     let cancelled = false;
     const query = { output, file };
@@ -109,6 +113,29 @@ export function PreviewScreen({
       setOutputDraft(selected);
       onTargetChange({ output: selected, file: null });
     }
+  }
+
+  async function recheck() {
+    if (!client || !output || !detail) return;
+    const query = { output, file: detail.relative_path };
+    setChecking(true);
+    setCheckError(null);
+    try {
+      const report = await call(client.POST("/api/v1/results/quality", { params: { query } }));
+      setDetail((current) =>
+        current?.relative_path === query.file ? { ...current, quality_report: report } : current,
+      );
+      reload();
+    } catch (exc) {
+      setCheckError(describeError(exc));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function showPage(page: number) {
+    pdfRef.current?.scrollToPage(page);
+    markdownRef.current?.scrollToPage(page);
   }
 
   function follow(from: Pane, page: number) {
@@ -193,6 +220,13 @@ export function PreviewScreen({
       {detail && output && client && (
         <>
           <ResultInfo detail={detail} />
+          <QualityPanel
+            report={detail.quality_report ?? null}
+            checking={checking}
+            error={checkError}
+            onRecheck={recheck}
+            onPage={showPage}
+          />
           <div className="grid min-h-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border">
             <div className="min-h-0 border-r" {...drive("pdf")}>
               {pdf ? (

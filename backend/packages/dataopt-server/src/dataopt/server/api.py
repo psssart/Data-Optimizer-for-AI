@@ -46,11 +46,13 @@ from dataopt.core.jobs import (
 )
 from dataopt.core.manifest import Manifest, UnknownEntriesError
 from dataopt.core.pipeline import JobOptions
+from dataopt.core.qa import QualityReport
 from dataopt.core.results import (
     IMAGE_TYPES,
     ResultDetail,
     ResultError,
     ResultSummary,
+    check_result,
     list_results,
     load_result,
     result_asset,
@@ -437,6 +439,22 @@ def create_app(config: ServerConfig) -> FastAPI:
         """Raw Markdown split by source page, provenance, warnings, source state."""
         try:
             return load_result(services.data_dir, output, file)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.post(
+        "/results/quality",
+        response_model=QualityReport,
+        tags=["results"],
+        responses=result_errors,
+    )
+    def recheck_result(output: OutputParam, file: FileParam) -> QualityReport:
+        """Run the quality checks again on a converted file and store the new report.
+
+        Checks read only the stored raw output: no engine runs and the PDF is not opened.
+        """
+        try:
+            return check_result(services.data_dir, output, file)
         except ResultError as exc:
             raise _result_error(exc) from exc
 

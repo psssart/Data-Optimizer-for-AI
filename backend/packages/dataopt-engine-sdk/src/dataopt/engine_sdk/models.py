@@ -185,5 +185,7 @@ class ConvertRequest(BaseModel):
     options: ConvertOptions = ConvertOptions()
 
 
-RESERVED_WORKDIR_NAMES = frozenset({"raw.md", "document.json", "run.json", "baseline.json"})
+RESERVED_WORKDIR_NAMES = frozenset(
+    {"raw.md", "document.json", "run.json", "baseline.json", "quality.json"}
+)
 """Names in the work directory written by the application. Engines must not use them."""

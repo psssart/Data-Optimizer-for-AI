@@ -25,6 +25,9 @@ export type ResultDetail = Schemas["ResultDetail"];
 export type MarkdownSegment = Schemas["MarkdownSegment"];
 export type SourceState = Schemas["SourceState"];
 export type ExportState = Schemas["ExportState"];
+export type CheckStatus = Schemas["CheckStatus"];
+export type QualityReport = Schemas["QualityReport"];
+export type QualitySummary = Schemas["QualitySummary"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

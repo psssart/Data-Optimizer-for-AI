@@ -120,8 +120,22 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     assert sorted(p.name for p in raw.iterdir()) == [
         "baseline.json",
         "document.json",
+        "quality.json",
         "raw.md",
         "run.json",
+    ]
+    # Page 1 is scanned: its text cannot be compared, so the file is not fully verified.
+    assert linear.quality is not None
+    assert linear.quality.status == "unverifiable"
+    assert linear.quality.checks == {"text_coverage": "unverifiable"}
+    lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
+    assert lecture.quality is not None and lecture.quality.status == "pass"
+    quality = json.loads((raw / "quality.json").read_text())
+    coverage = quality["checks"][0]
+    assert coverage["id"] == "text_coverage"
+    assert [(p["page"], p["status"]) for p in coverage["pages"]] == [
+        (1, "unverifiable"),
+        (2, "pass"),
     ]
     run = json.loads((raw / "run.json").read_text())
     assert run["engine_id"] == "fake" and run["page_count"] == 2
@@ -246,6 +260,21 @@ def test_assets_are_kept_in_raw_dir(university: Path, manager: EngineManager) ->
     assert [w.code for w in result.warnings] == ["assets_not_exported"]
     assert result.raw_dir is not None
     assert (Path(result.raw_dir) / "assets" / "fake.png").is_file()
+
+
+def test_quality_check_problems_never_fail_a_file(
+    university: Path, manager: EngineManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(raw_dir: Path) -> None:
+        raise RuntimeError("checks are broken")
+
+    monkeypatch.setattr("dataopt.core.pipeline.stages.check_raw_dir", broken)
+    report = run_job(_scan(university), _options(), manager)
+    assert report.summary.converted == 3
+    for result in report.files:
+        assert result.quality is None
+        assert [w.code for w in result.warnings] == ["quality_not_checked"]
+        assert "checks are broken" in result.warnings[0].message
 
 
 def test_output_collision_fails_only_those_files(tmp_path: Path, manager: EngineManager) -> None:

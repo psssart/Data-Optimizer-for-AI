@@ -25,6 +25,7 @@ import {
 } from "@/api/client";
 import { useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
+import { QualityBadge } from "@/components/QualityBadge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -484,6 +485,7 @@ function FileRow({
             outdated · {result.engine_id}
           </Badge>
         ))}
+      {result?.quality && <QualityBadge status={result.quality.status} />}
       {result && (
         <Button
           variant="ghost"

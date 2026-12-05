@@ -214,6 +214,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recheck Result
+         * @description Run the quality checks again on a converted file and store the new report.
+         *
+         *     Checks read only the stored raw output: no engine runs and the PDF is not opened.
+         */
+        post: operations["recheck_result_api_v1_results_quality_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/source": {
         parameters: {
             query?: never;
@@ -311,6 +333,43 @@ export interface components {
              */
             tables: boolean;
         };
+        /** CheckResult */
+        CheckResult: {
+            /**
+             * Findings
+             * @default []
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Findings Truncated
+             * @default 0
+             */
+            findings_truncated: number;
+            /** Id */
+            id: string;
+            /**
+             * Metrics
+             * @default {}
+             */
+            metrics: {
+                [key: string]: number;
+            };
+            /**
+             * Pages
+             * @default []
+             */
+            pages: components["schemas"]["PageCheck"][];
+            status: components["schemas"]["CheckStatus"];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CheckStatus
+         * @enum {string}
+         */
+        CheckStatus: "pass" | "warn" | "fail" | "unverifiable";
         /**
          * ConversionDefaults
          * @description What the UI pre-selects for a new job. Every job stores its own options.
@@ -600,6 +659,7 @@ export interface components {
             output_relative_path: string;
             /** Page Count */
             page_count?: number | null;
+            quality?: components["schemas"]["QualitySummary"] | null;
             /** Raw Dir */
             raw_dir?: string | null;
             /** Relative Path */
@@ -631,6 +691,21 @@ export interface components {
              * @enum {string}
              */
             type: "file_updated";
+        };
+        /**
+         * Finding
+         * @description One thing a check flags. Nothing is corrected: findings are for people to review.
+         */
+        Finding: {
+            /** Code */
+            code: string;
+            /** Excerpt */
+            excerpt?: string | null;
+            /** Message */
+            message: string;
+            /** Page */
+            page?: number | null;
+            status: components["schemas"]["CheckStatus"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1006,6 +1081,19 @@ export interface components {
          * @enum {string}
          */
         OcrMode: "auto" | "force" | "off";
+        /** PageCheck */
+        PageCheck: {
+            /**
+             * Metrics
+             * @default {}
+             */
+            metrics: {
+                [key: string]: number;
+            };
+            /** Page */
+            page: number;
+            status: components["schemas"]["CheckStatus"];
+        };
         /** PageInfo */
         PageInfo: {
             /** Char Count */
@@ -1057,6 +1145,34 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** QualityReport */
+        QualityReport: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Checks */
+            checks: components["schemas"]["CheckResult"][];
+            /** Qa Version */
+            qa_version: number;
+            status: components["schemas"]["CheckStatus"];
+        };
+        /**
+         * QualitySummary
+         * @description What lists (queue, explorer) show about a file's quality report.
+         */
+        QualitySummary: {
+            /** Checks */
+            checks: {
+                [key: string]: components["schemas"]["CheckStatus"];
+            };
+            /** Findings */
+            findings: number;
+            /** Qa Version */
+            qa_version: number;
+            status: components["schemas"]["CheckStatus"];
+        };
         /** ResultDetail */
         ResultDetail: {
             /**
@@ -1088,6 +1204,8 @@ export interface components {
             pipeline_warnings: components["schemas"]["PipelineWarning"][];
             /** Profile */
             profile: string | null;
+            quality?: components["schemas"]["QualitySummary"] | null;
+            quality_report: components["schemas"]["QualityReport"] | null;
             /** Raw Dir */
             raw_dir: string;
             /** Relative Path */
@@ -1131,6 +1249,7 @@ export interface components {
             page_count: number;
             /** Profile */
             profile: string | null;
+            quality?: components["schemas"]["QualitySummary"] | null;
             /** Raw Dir */
             raw_dir: string;
             /** Relative Path */
@@ -1254,7 +1373,7 @@ export interface components {
          * Stage
          * @enum {string}
          */
-        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "export";
+        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "quality" | "export";
         /**
          * TextLayer
          * @enum {string}
@@ -2030,6 +2149,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recheck_result_api_v1_results_quality_post: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReport"];
                 };
             };
             /** @description Bad Request */

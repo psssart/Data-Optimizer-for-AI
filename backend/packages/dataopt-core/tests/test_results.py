@@ -13,6 +13,7 @@ from dataopt.core.results import (
     ExportState,
     ResultError,
     SourceState,
+    check_result,
     checked_relative_path,
     list_results,
     load_result,
@@ -281,3 +282,32 @@ def test_assets_are_images_inside_the_result(converted: tuple[Path, Path]) -> No
     with pytest.raises(ResultError) as info:
         result_asset(_data(output), output, "Lecture1.pdf", "escape.png")
     assert info.value.code == "invalid_path"
+
+
+def test_quality_is_listed_and_can_be_checked_again(converted: tuple[Path, Path]) -> None:
+    _, output = converted
+    first = list_results(_data(output), output)[0]
+    assert first.quality is not None and first.quality.checks == {"text_coverage": "unverifiable"}
+    detail = load_result(_data(output), output, "Lecture1.pdf")
+    assert detail.quality_report is not None
+    assert detail.quality_report.summary() == first.quality
+
+    # Converted before quality checks existed: nothing to show until it is checked.
+    (_raw(output, "Lecture1.pdf") / "quality.json").unlink()
+    assert list_results(_data(output), output)[0].quality is None
+    assert load_result(_data(output), output, "Lecture1.pdf").quality_report is None
+
+    report = check_result(_data(output), output, "Lecture1.pdf")
+    assert report.status == "unverifiable"  # page 2 has no text layer
+    assert load_result(_data(output), output, "Lecture1.pdf").quality_report == report
+
+
+def test_checking_a_broken_or_unknown_result(converted: tuple[Path, Path]) -> None:
+    _, output = converted
+    with pytest.raises(ResultError) as info:
+        check_result(_data(output), output, "Nope.pdf")
+    assert info.value.code == "result_not_found"
+    (_raw(output, "Lecture1.pdf") / "document.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ResultError) as info:
+        check_result(_data(output), output, "Lecture1.pdf")
+    assert info.value.code == "result_invalid"

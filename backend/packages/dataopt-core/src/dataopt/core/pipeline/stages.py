@@ -1,8 +1,8 @@
 """Pipeline stages. Each function does one step and can be tested on its own.
 
-Stages 1-2 (scan, manifest) live in ``dataopt.core.scanner``.
-Stages 7-9 (optimization, quality checks, processing report) come in later phases;
-until then the exported Markdown is the engine's raw Markdown.
+Stages 1-2 (scan, manifest) live in ``dataopt.core.scanner``; the checks of stage 8
+in ``dataopt.core.qa``. Stage 7 (optimization) comes in a later phase; until then
+the exported Markdown is the engine's raw Markdown.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from dataopt.core.pipeline.models import (
     RunRecord,
     Stage,
 )
+from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
 from dataopt.core.workspace import Workspace
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
@@ -288,6 +289,28 @@ def _replace_dir(source: Path, target: Path) -> None:
         raise
     if previous is not None:
         shutil.rmtree(previous, ignore_errors=True)
+
+
+# --- stage 8: quality checks ---------------------------------------------------------
+
+
+def check_quality(raw_dir: Path) -> tuple[QualitySummary | None, PipelineWarning | None]:
+    """Run the quality checks on a saved raw output and store ``quality.json``.
+
+    Checks only report. A problem running them never fails the file: it is returned
+    as a warning, and the result has no quality summary.
+    """
+    try:
+        report = check_raw_dir(raw_dir)
+    except QaInputError as exc:
+        message = str(exc)
+    except Exception as exc:
+        message = f"{type(exc).__name__}: {exc}"
+    else:
+        return report.summary(), None
+    return None, PipelineWarning(
+        code="quality_not_checked", message=f"Quality checks did not run: {message}"
+    )
 
 
 # --- stage 10: export -----------------------------------------------------------------

@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE, TextLayer
+from dataopt.core.qa.models import QualitySummary
 from dataopt.engine_sdk.models import ConvertOptions, EngineWarning
 
 
@@ -48,6 +49,7 @@ class Stage(StrEnum):
     SELECT_ENGINE = "select_engine"
     CONVERT = "convert"
     SAVE_RAW = "save_raw"
+    QUALITY = "quality"
     EXPORT = "export"
 
 
@@ -98,6 +100,8 @@ class FileResult(BaseModel):
     warnings: list[PipelineWarning] = []
     raw_dir: str | None = None
     """Absolute path of the raw output directory, in the app data directory."""
+    quality: QualitySummary | None = None
+    """Quality checks of the raw output; ``None`` when they did not run."""
     duration_s: float = 0.0
 
 
