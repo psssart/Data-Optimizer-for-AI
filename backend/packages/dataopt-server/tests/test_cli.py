@@ -292,6 +292,108 @@ def test_quality(university: Path, tmp_path: Path, data_dir: Path) -> None:
     assert code == EXIT_USAGE
 
 
+# --- token estimates ---------------------------------------------------------------------
+
+
+def test_tokenizers_list_and_errors(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import partial
+
+    from dataopt.core.tokens import TokenizerManager
+    from dataopt.server import cli
+
+    settings = tmp_path / "s.json"
+    code, output = run("tokenizers", settings=settings)
+    assert code == EXIT_OK
+    assert "approx " in output and "available" in output
+    assert "not downloaded (dataopt tokenizers download o200k_base)" in output
+    assert "not usage measured by a provider's API" in output
+
+    code, output = run("tokenizers", "--json", settings=settings)
+    states = {s["id"]: s["state"] for s in json.loads(output)}
+    assert states["approx"] == "available" and states["o200k_base"] == "not_downloaded"
+
+    code, output = run("tokenizers", "remove", "o200k_base", settings=settings)
+    assert code == EXIT_OK and "o200k_base was not downloaded." in output
+
+    # A download whose bytes do not match the pinned hash stores nothing.
+    monkeypatch.setattr(cli, "TokenizerManager", partial(TokenizerManager, fetch=lambda _: b"x"))
+    code, _ = run("tokenizers", "download", "o200k_base", settings=settings)
+    assert code == EXIT_PROBLEMS
+    assert not (data_dir / "tokenizers" / "o200k_base.tiktoken").exists()
+
+
+def test_convert_prints_tokens_and_tokens_command(
+    university: Path, tmp_path: Path, data_dir: Path
+) -> None:
+    out_dir = tmp_path / "University_MD"
+    settings = tmp_path / "s.json"
+    code, output = run(
+        "convert",
+        str(university),
+        str(out_dir),
+        "--engine",
+        "fake",
+        "--option",
+        "untidy=true",
+        "--optimize",
+        "lossless",
+        "--tokenizer",
+        "approx",
+        settings=settings,
+    )
+    assert code == EXIT_OK, output
+    assert "  tokens (approx, approximate): converted " in output
+    assert " -> exported " in output and "; PDF text layer " in output
+
+    code, output = run("tokens", str(out_dir), settings=settings)
+    assert code == EXIT_OK, output
+    assert output.startswith("# Token estimates\n")
+    assert "| Math/Algebra/Linear.pdf |" in output
+    assert "not usage measured by a provider's API" in output
+
+    code, output = run("tokens", str(out_dir), "--json", settings=settings)
+    report = json.loads(output)
+    assert report["tokenizer"] == "approx" and report["not_counted"] == 0
+    assert report["totals"]["files"] == 3 and report["totals"]["optimized_files"] == 3
+    assert report["totals"]["saved"] == report["totals"]["raw"] - report["totals"]["exported"]
+
+    target = tmp_path / "tokens.json"
+    code, output = run("tokens", str(out_dir), "-o", str(target), settings=settings)
+    assert code == EXIT_OK and output == f"Report: {target}\n"
+    assert json.loads(target.read_text(encoding="utf-8"))["totals"]["files"] == 3
+
+    code, _ = run("tokens", str(out_dir), "-o", str(tmp_path / "t.txt"), settings=settings)
+    assert code == EXIT_USAGE
+    code, _ = run("tokens", str(out_dir), "--tokenizer", "o200k_base", settings=settings)
+    assert code == EXIT_USAGE
+    code, _ = run("tokens", str(tmp_path / "nope"), settings=settings)
+    assert code == EXIT_USAGE
+
+    # The quality report carries the token section.
+    code, output = run("quality", str(out_dir), settings=settings)
+    assert "## Token estimates" in output
+
+
+def test_convert_unknown_tokenizer_is_a_usage_error(
+    university: Path, tmp_path: Path, data_dir: Path
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        run(
+            "convert",
+            str(university),
+            str(tmp_path / "out"),
+            "--engine",
+            "fake",
+            "--tokenizer",
+            "nope",
+            settings=tmp_path / "s.json",
+        )
+    assert exited.value.code == EXIT_USAGE
+    assert not (tmp_path / "out").exists()
+
+
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
 def test_engine_install_prepare_uninstall(
     tmp_path: Path,

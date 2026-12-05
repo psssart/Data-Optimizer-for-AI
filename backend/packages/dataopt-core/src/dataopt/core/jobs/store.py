@@ -13,8 +13,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from dataopt.core.jobs.models import Job, JobFile, JobFileStatus, JobStats, JobStatus
+from dataopt.core.jobs.models import Job, JobFile, JobFileStatus, JobStats, JobStatus, TokenTotals
 from dataopt.core.pipeline.models import FileResult, FileStatus, JobOptions, JobSummary
+from dataopt.core.tokens import TokenMethod, percent
 
 DATABASE_FILE = "jobs.sqlite3"
 SCHEMA_VERSION = 1
@@ -213,6 +214,15 @@ class JobStore:
                 "SELECT COALESCE(SUM(page_count), 0) FROM job_files WHERE status = ?",
                 (FileStatus.CONVERTED.value,),
             ).fetchone()[0]
+            tokens = self._conn.execute(
+                "SELECT json_extract(result, '$.tokens.tokenizer') AS tokenizer,"
+                " json_extract(result, '$.tokens.method'), COUNT(*),"
+                " SUM(json_extract(result, '$.tokens.raw')),"
+                " SUM(json_extract(result, '$.tokens.exported'))"
+                " FROM job_files WHERE status = ? AND tokenizer IS NOT NULL"
+                " GROUP BY tokenizer ORDER BY COUNT(*) DESC, tokenizer",
+                (FileStatus.CONVERTED.value,),
+            ).fetchall()
         processed = (FileStatus.CONVERTED, FileStatus.SKIPPED, FileStatus.FAILED)
         return JobStats(
             jobs=jobs,
@@ -222,6 +232,18 @@ class JobStore:
             failed=counts.get(FileStatus.FAILED.value, 0),
             cancelled=counts.get(FileStatus.CANCELLED.value, 0),
             pages_converted=pages,
+            tokens=[
+                TokenTotals(
+                    tokenizer=tokenizer,
+                    method=TokenMethod(method),
+                    files=files,
+                    raw=raw,
+                    exported=exported,
+                    saved=raw - exported,
+                    reduction_percent=percent(raw - exported, raw),
+                )
+                for tokenizer, method, files, raw, exported in tokens
+            ],
         )
 
 

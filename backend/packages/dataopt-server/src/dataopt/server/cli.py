@@ -57,6 +57,14 @@ from dataopt.core.settings import (
     default_settings_path,
     load_settings,
 )
+from dataopt.core.tokens import (
+    TOKENIZERS,
+    TokenCounts,
+    TokenizerError,
+    TokenizerManager,
+    TokenizerState,
+    TokenMethod,
+)
 from dataopt.engine_sdk import ConversionProfile, ConvertOptions, LogLevel, OcrMode, PageRange
 
 EXIT_OK = 0
@@ -113,6 +121,33 @@ def build_parser() -> argparse.ArgumentParser:
     quality.add_argument(
         "-o", "--report", type=Path, help="write the report to a .md or .json file instead"
     )
+
+    tokens = commands.add_parser(
+        "tokens",
+        help="estimate the tokens of a converted output folder (estimates, not API usage)",
+    )
+    tokens.add_argument("output", type=Path, help="output directory of a conversion")
+    tokens.add_argument(
+        "--tokenizer",
+        choices=list(TOKENIZERS),
+        help="tokenizer (default: the one in the settings)",
+    )
+    tokens.add_argument("--json", action="store_true", help="machine-readable output")
+    tokens.add_argument(
+        "-o", "--report", type=Path, help="write the estimates to a .md or .json file instead"
+    )
+
+    tokenizers = commands.add_parser(
+        "tokenizers", help="list tokenizers for token estimates, or download and remove them"
+    )
+    tokenizers.add_argument("--json", action="store_true", help="machine-readable output")
+    tokenizer_commands = tokenizers.add_subparsers(dest="tokenizers_command", metavar="ACTION")
+    download = tokenizer_commands.add_parser(
+        "download", help="download a tokenizer's vocabulary and verify its SHA-256"
+    )
+    download.add_argument("tokenizer", choices=list(TOKENIZERS))
+    remove = tokenizer_commands.add_parser("remove", help="delete a downloaded vocabulary")
+    remove.add_argument("tokenizer", choices=list(TOKENIZERS))
 
     commands.add_parser("settings", help="show the settings file location and values")
 
@@ -189,6 +224,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="optimization mode for the exported Markdown; the raw output is always kept "
         "(lossless: whitespace and heading formatting only, verified)",
     )
+    convert.add_argument(
+        "--tokenizer",
+        choices=list(TOKENIZERS),
+        help="tokenizer for the token estimates (default: the one in the settings)",
+    )
     convert.add_argument("--json", action="store_true", help="print the job report as JSON")
     convert.add_argument("--follow-symlinks", action="store_true")
     convert.add_argument("--include-hidden", action="store_true")
@@ -232,7 +272,11 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     if args.command == "convert":
         return _cmd_convert(args, settings, out)
     if args.command == "quality":
-        return _cmd_quality(args, out)
+        return _cmd_quality(args, settings, out)
+    if args.command == "tokens":
+        return _cmd_tokens(args, settings, out)
+    if args.command == "tokenizers":
+        return _cmd_tokenizers(args, out)
     return _cmd_scan(args, settings, out)
 
 
@@ -608,6 +652,7 @@ def _job_options(args: argparse.Namespace, settings: Settings) -> JobOptions:
             existing_output=ExistingOutput.OVERWRITE if args.overwrite else ExistingOutput.SKIP,
             optimization=OptimizationMode(args.optimize),
             min_chars_per_page=settings.inspection.min_chars_per_page,
+            tokenizer=args.tokenizer or settings.tokens.tokenizer,
         )
     except ValidationError as exc:
         raise _UsageError(str(exc)) from exc
@@ -668,9 +713,10 @@ def _cmd_convert(args: argparse.Namespace, settings: Settings, out: TextIO) -> i
     return EXIT_PROBLEMS if summary.failed or summary.cancelled else EXIT_OK
 
 
-def _cmd_quality(args: argparse.Namespace, out: TextIO) -> int:
+def _cmd_quality(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
     from dataopt.core.quality_report import export_report, folder_quality, render_markdown
     from dataopt.core.results import ResultError, check_result
+    from dataopt.core.token_report import report_tokens
 
     data_dir = default_data_dir()
     try:
@@ -687,18 +733,102 @@ def _cmd_quality(args: argparse.Namespace, out: TextIO) -> int:
                     print(f"  cannot check: {exc}", file=sys.stderr)
             if stale:
                 folder = folder_quality(data_dir, args.output)
-        if args.report:
-            path = export_report(data_dir, args.output, args.report.expanduser().absolute())
-            print(f"Report: {path}", file=out)
-        elif args.json:
+        if args.json and not args.report:
             out.write(folder.model_dump_json(indent=2) + "\n")
         else:
-            out.write(render_markdown(data_dir, args.output))
+            tokens = report_tokens(
+                data_dir, args.output, TokenizerManager(data_dir), settings.tokens.tokenizer
+            )
+            if args.report:
+                destination = args.report.expanduser().absolute()
+                path = export_report(data_dir, args.output, destination, tokens)
+                print(f"Report: {path}", file=out)
+            else:
+                out.write(render_markdown(data_dir, args.output, tokens))
     except ResultError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
     problems = folder.statuses[CheckStatus.FAIL] + folder.statuses[CheckStatus.WARN]
     return EXIT_PROBLEMS if problems else EXIT_OK
+
+
+def _cmd_tokens(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+    from dataopt.core.results import ResultError
+    from dataopt.core.token_report import folder_tokens, render_markdown
+
+    data_dir = default_data_dir()
+    try:
+        report = folder_tokens(
+            data_dir,
+            args.output,
+            TokenizerManager(data_dir),
+            args.tokenizer or settings.tokens.tokenizer,
+        )
+    except (ResultError, TokenizerError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if args.report:
+        path = args.report.expanduser().absolute()
+        if path.suffix.lower() not in (".md", ".json"):
+            print("error: the report file must end in .md or .json", file=sys.stderr)
+            return EXIT_USAGE
+        text = (
+            report.model_dump_json(indent=2) + "\n"
+            if path.suffix.lower() == ".json"
+            else render_markdown(report)
+        )
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"error: cannot write {path}: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        print(f"Report: {path}", file=out)
+    elif args.json:
+        out.write(report.model_dump_json(indent=2) + "\n")
+    else:
+        out.write(render_markdown(report))
+    return EXIT_PROBLEMS if report.not_counted else EXIT_OK
+
+
+def _cmd_tokenizers(args: argparse.Namespace, out: TextIO) -> int:
+    manager = TokenizerManager(default_data_dir())
+    try:
+        if args.tokenizers_command == "download":
+            print(f"Downloading {args.tokenizer}...", file=sys.stderr)
+            manager.download(args.tokenizer)
+        elif args.tokenizers_command == "remove" and not manager.remove(args.tokenizer):
+            print(f"{args.tokenizer} was not downloaded.", file=out)
+    except TokenizerError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_PROBLEMS
+    statuses = manager.statuses()
+    if args.json:
+        out.write(json.dumps([s.model_dump(mode="json") for s in statuses], indent=2) + "\n")
+        return EXIT_OK
+    for status in statuses:
+        state = {
+            TokenizerState.AVAILABLE: "available",
+            TokenizerState.NOT_DOWNLOADED: f"not downloaded (dataopt tokenizers download "
+            f"{status.id})",
+            TokenizerState.BROKEN: f"broken, download again (dataopt tokenizers download "
+            f"{status.id})",
+        }[status.state]
+        print(f"{status.id:<12} {status.name}: {state}", file=out)
+        print(f"{'':<12} {status.description}", file=out)
+        if status.license:
+            print(f"{'':<12} license: {status.license}", file=out)
+    print("\nToken counts are local estimates, not usage measured by a provider's API.", file=out)
+    return EXIT_OK
+
+
+def _token_line(t: TokenCounts) -> str:
+    method = "approximate" if t.method is TokenMethod.APPROXIMATION else "estimated"
+    line = f"  tokens ({t.tokenizer}, {method}): converted {t.raw:,}"
+    if t.optimized is not None:
+        line += f" -> exported {t.exported:,}, saved {t.saved:,} ({t.reduction_percent:g} %)"
+    if t.source is not None:
+        line += f"; PDF text layer {t.source:,}"
+    return line
 
 
 class _ProgressPrinter:
@@ -754,6 +884,8 @@ class _ProgressPrinter:
                 f"{flagged}, verified",
                 file=self.out,
             )
+        if r.tokens is not None:
+            print(_token_line(r.tokens), file=self.out)
         for warning in r.warnings:
             print(f"  warning [{warning.code}]: {warning.message}", file=self.out)
         if r.engine_warnings:

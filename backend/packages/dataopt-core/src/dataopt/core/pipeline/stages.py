@@ -39,6 +39,7 @@ from dataopt.core.pipeline.models import (
     Stage,
 )
 from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
+from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
 from dataopt.core.workspace import Workspace
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
@@ -353,6 +354,32 @@ def check_quality(raw_dir: Path) -> tuple[QualitySummary | None, PipelineWarning
         return report.summary(), None
     return None, PipelineWarning(
         code="quality_not_checked", message=f"Quality checks did not run: {message}"
+    )
+
+
+# --- token estimates (after the checks, part of stage 9: the report) -------------------
+
+
+def count_output(
+    raw_dir: Path, tokenizer: Tokenizer | None, unavailable: str | None = None
+) -> tuple[TokenCounts | None, PipelineWarning | None]:
+    """Estimate the tokens of a saved raw output (cached in ``tokens.json``).
+
+    ``tokenizer`` is ``None`` when the job's tokenizer could not be loaded, and
+    ``unavailable`` says why. Like the checks, this never fails the file.
+    """
+    if tokenizer is None:
+        return None, PipelineWarning(
+            code="tokens_not_counted", message=f"Tokens were not counted: {unavailable}"
+        )
+    try:
+        return count_tokens(raw_dir, tokenizer), None
+    except TokenInputError as exc:
+        message = str(exc)
+    except Exception as exc:
+        message = f"{type(exc).__name__}: {exc}"
+    return None, PipelineWarning(
+        code="tokens_not_counted", message=f"Tokens were not counted: {message}"
     )
 
 

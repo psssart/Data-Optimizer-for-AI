@@ -12,12 +12,13 @@ import os
 from pathlib import Path
 
 import platformdirs
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.optimize.models import OptimizationMode
 from dataopt.core.scanner import ScanOptions
+from dataopt.core.tokens import DEFAULT_TOKENIZER, known_tokenizer
 from dataopt.engine_sdk.models import ConversionProfile, OcrMode
 
 APP_NAME = "data-optimizer-for-ai"
@@ -52,6 +53,18 @@ class ConversionDefaults(BaseModel):
     """Export the raw Markdown, or an optimized copy (the raw output is always kept)."""
 
 
+class TokenSettings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tokenizer: str = DEFAULT_TOKENIZER
+    """Tokenizer of the token estimates of new jobs and of the reports."""
+
+    @field_validator("tokenizer")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        return known_tokenizer(value)
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -59,6 +72,7 @@ class Settings(BaseModel):
     scan: ScanOptions = ScanOptions()
     inspection: InspectionSettings = InspectionSettings()
     conversion: ConversionDefaults = ConversionDefaults()
+    tokens: TokenSettings = TokenSettings()
 
 
 def default_settings_path() -> Path:

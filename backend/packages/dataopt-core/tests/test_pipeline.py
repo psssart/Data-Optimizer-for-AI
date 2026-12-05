@@ -123,6 +123,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
         "quality.json",
         "raw.md",
         "run.json",
+        "tokens.json",
     ]
     # Page 1 is scanned: its text cannot be compared, so the file is not fully verified.
     assert linear.quality is not None

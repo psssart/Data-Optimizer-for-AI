@@ -214,6 +214,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/file/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result File Tokens
+         * @description Estimated tokens of one converted file (not API usage).
+         */
+        get: operations["result_file_tokens_api_v1_results_file_tokens_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/quality": {
         parameters: {
             query?: never;
@@ -271,7 +291,8 @@ export interface paths {
         put?: never;
         /**
          * Export Quality Report
-         * @description Write the folder's quality report to a file the user chose (``.md`` or ``.json``).
+         * @description Write the folder's quality report to a file the user chose (``.md`` or ``.json``),
+         *     with token estimates.
          */
         post: operations["export_quality_report_api_v1_results_report_export_post"];
         delete?: never;
@@ -289,7 +310,8 @@ export interface paths {
         };
         /**
          * Quality Report Markdown
-         * @description The folder's quality report as Markdown, with every stored finding.
+         * @description The folder's quality report as Markdown, with every stored finding and token
+         *     estimates (settings' tokenizer, else the approximation).
          */
         get: operations["quality_report_markdown_api_v1_results_report_markdown_get"];
         put?: never;
@@ -312,6 +334,28 @@ export interface paths {
          * @description The source PDF of a converted file. Only the path recorded by its job is served.
          */
         get: operations["result_source_api_v1_results_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Tokens
+         * @description Estimated tokens of every converted file and their totals (not API usage).
+         *
+         *     Counts are cached next to each raw output and made again when its texts change.
+         */
+        get: operations["result_tokens_api_v1_results_tokens_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -349,6 +393,66 @@ export interface paths {
         /** Put Settings */
         put: operations["put_settings_api_v1_settings_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokenizers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tokenizers
+         * @description Tokenizers for token estimates and whether each is downloaded.
+         */
+        get: operations["tokenizers_api_v1_tokenizers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokenizers/{tokenizer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Tokenizer
+         * @description Delete a downloaded vocabulary. Nothing happens when there is none.
+         */
+        delete: operations["remove_tokenizer_api_v1_tokenizers__tokenizer_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokenizers/{tokenizer_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Tokenizer
+         * @description Download a tokenizer's vocabulary (a few MB) and verify its pinned SHA-256.
+         */
+        post: operations["download_tokenizer_api_v1_tokenizers__tokenizer_id__download_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -824,6 +928,7 @@ export interface components {
             skip_reason?: string | null;
             status: components["schemas"]["FileStatus"];
             text_layer?: components["schemas"]["TextLayer"] | null;
+            tokens?: components["schemas"]["TokenCounts"] | null;
             /**
              * Warnings
              * @default []
@@ -835,6 +940,18 @@ export interface components {
          * @enum {string}
          */
         FileStatus: "converted" | "skipped" | "failed" | "cancelled";
+        /** FileTokens */
+        FileTokens: {
+            counts: components["schemas"]["TokenCounts"] | null;
+            /** Error */
+            error?: string | null;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Page Count */
+            page_count: number;
+            /** Relative Path */
+            relative_path: string;
+        };
         /** FileUpdatedEvent */
         FileUpdatedEvent: {
             file: components["schemas"]["JobFile"];
@@ -907,6 +1024,53 @@ export interface components {
             statuses: {
                 [key: string]: number;
             };
+            tokens?: components["schemas"]["FolderTokenReport"] | null;
+        };
+        /** FolderTokenReport */
+        FolderTokenReport: {
+            /** Files */
+            files: components["schemas"]["FileTokens"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            method: components["schemas"]["TokenMethod"];
+            /** Not Counted */
+            not_counted: number;
+            /**
+             * Note
+             * @default Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the PDF's own text layer; pages without one (scanned pages) add nothing to it.
+             */
+            note: string;
+            /** Output Root */
+            output_root: string;
+            /** Tokenizer */
+            tokenizer: string;
+            /** Tokenizer Name */
+            tokenizer_name: string;
+            totals: components["schemas"]["FolderTokenTotals"];
+        };
+        /** FolderTokenTotals */
+        FolderTokenTotals: {
+            /** Exported */
+            exported: number;
+            /** Files */
+            files: number;
+            /** Optimized Files */
+            optimized_files: number;
+            /** Raw */
+            raw: number;
+            /** Reduction Percent */
+            reduction_percent: number;
+            /** Saved */
+            saved: number;
+            /** Source */
+            source: number;
+            /** Source Files */
+            source_files: number;
+            /** Source Pages Without Text */
+            source_pages_without_text: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1084,6 +1248,11 @@ export interface components {
             min_chars_per_page: number;
             /** @default none */
             optimization: components["schemas"]["OptimizationMode"];
+            /**
+             * Tokenizer
+             * @default approx
+             */
+            tokenizer: string;
         };
         /** JobRemovedEvent */
         JobRemovedEvent: {
@@ -1153,6 +1322,11 @@ export interface components {
              * @default 0
              */
             skipped: number;
+            /**
+             * Tokens
+             * @default []
+             */
+            tokens: components["schemas"]["TokenTotals"][];
         };
         /**
          * JobStatus
@@ -1628,6 +1802,12 @@ export interface components {
              * @default 1
              */
             schema_version: number;
+            /**
+             * @default {
+             *       "tokenizer": "approx"
+             *     }
+             */
+            tokens: components["schemas"]["TokenSettings"];
         };
         /**
          * SkipReason
@@ -1670,12 +1850,100 @@ export interface components {
          * Stage
          * @enum {string}
          */
-        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "optimize" | "quality" | "export";
+        Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "optimize" | "quality" | "tokens" | "export";
         /**
          * TextLayer
          * @enum {string}
          */
         TextLayer: "full" | "partial" | "none";
+        /**
+         * TokenCounts
+         * @description Estimated tokens of one converted file. Never measured API usage.
+         */
+        TokenCounts: {
+            /** Exported */
+            exported: number;
+            method: components["schemas"]["TokenMethod"];
+            /** Optimized */
+            optimized: number | null;
+            /** Raw */
+            raw: number;
+            /** Reduction Percent */
+            reduction_percent: number;
+            /** Saved */
+            saved: number;
+            /** Source */
+            source: number | null;
+            /**
+             * Source Pages
+             * @default 0
+             */
+            source_pages: number;
+            /**
+             * Source Pages Without Text
+             * @default 0
+             */
+            source_pages_without_text: number;
+            /** Tokenizer */
+            tokenizer: string;
+        };
+        /**
+         * TokenMethod
+         * @description How a count was estimated. Both are estimates: neither is measured API usage.
+         * @enum {string}
+         */
+        TokenMethod: "approximation" | "tokenizer";
+        /** TokenSettings */
+        TokenSettings: {
+            /**
+             * Tokenizer
+             * @default approx
+             */
+            tokenizer: string;
+        };
+        /**
+         * TokenTotals
+         * @description Estimated tokens of converted files, by one tokenizer (not measured API usage).
+         */
+        TokenTotals: {
+            /** Exported */
+            exported: number;
+            /** Files */
+            files: number;
+            method: components["schemas"]["TokenMethod"];
+            /** Raw */
+            raw: number;
+            /** Reduction Percent */
+            reduction_percent: number;
+            /** Saved */
+            saved: number;
+            /** Tokenizer */
+            tokenizer: string;
+        };
+        /**
+         * TokenizerState
+         * @enum {string}
+         */
+        TokenizerState: "available" | "not_downloaded" | "broken";
+        /** TokenizerStatus */
+        TokenizerStatus: {
+            /** Description */
+            description: string;
+            /** Downloadable */
+            downloadable: boolean;
+            /** Id */
+            id: string;
+            /** License */
+            license: string | null;
+            method: components["schemas"]["TokenMethod"];
+            /** Name */
+            name: string;
+            /** Path */
+            path: string | null;
+            /** Source Url */
+            source_url: string | null;
+            state: components["schemas"]["TokenizerState"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2515,6 +2783,87 @@ export interface operations {
             };
         };
     };
+    result_file_tokens_api_v1_results_file_tokens_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                /** @description Tokenizer id; the one in the settings when omitted. */
+                tokenizer?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCounts"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     result_quality_api_v1_results_quality_get: {
         parameters: {
             query: {
@@ -2931,6 +3280,85 @@ export interface operations {
             };
         };
     };
+    result_tokens_api_v1_results_tokens_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Tokenizer id; the one in the settings when omitted. */
+                tokenizer?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderTokenReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     scan_api_v1_scan_post: {
         parameters: {
             query?: never;
@@ -3089,6 +3517,221 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tokenizers_api_v1_tokenizers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenizerStatus"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_tokenizer_api_v1_tokenizers__tokenizer_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenizer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_tokenizer_api_v1_tokenizers__tokenizer_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenizer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenizerStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

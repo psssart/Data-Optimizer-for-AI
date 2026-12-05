@@ -546,6 +546,7 @@ function ConvertBar({
         fallback_engines: defaults.fallback_engines ?? [],
         existing_output: defaults.overwrite ? "overwrite" : "skip",
         optimization: defaults.optimization,
+        tokenizer: settings.tokens.tokenizer,
         min_chars_per_page: settings.inspection.min_chars_per_page,
         convert: {
           profile: defaults.profile,

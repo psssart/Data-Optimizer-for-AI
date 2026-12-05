@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from dataopt.core.pipeline.models import FileResult, FileStatus, JobOptions, JobSummary
+from dataopt.core.tokens import TokenMethod
 
 
 class JobStatus(StrEnum):
@@ -79,6 +80,19 @@ class JobDetail(Job):
     files: list[JobFile]
 
 
+class TokenTotals(BaseModel):
+    """Estimated tokens of converted files, by one tokenizer (not measured API usage)."""
+
+    tokenizer: str
+    method: TokenMethod
+    files: int
+    raw: int
+    exported: int
+    saved: int
+    """``raw - exported``: the estimated reduction by optimization."""
+    reduction_percent: float
+
+
 class JobStats(BaseModel):
     """Totals over the stored job history (files are counted once per job)."""
 
@@ -90,6 +104,9 @@ class JobStats(BaseModel):
     failed: int = 0
     cancelled: int = 0
     pages_converted: int = 0
+    tokens: list[TokenTotals] = []
+    """Converted files with token estimates, per tokenizer (counts by different
+    tokenizers cannot be added up). Most files first."""
 
 
 def summary_of(files: list[JobFile]) -> JobSummary:

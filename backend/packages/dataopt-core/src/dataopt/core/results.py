@@ -278,6 +278,14 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
     )
 
 
+def result_dir(data_dir: Path, output_root: Path, relative_path: str) -> Path:
+    """The raw directory of one converted file (with a readable ``run.json``)."""
+    workspace = _workspace(data_dir, output_root)
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
+    _read_run(raw_dir)
+    return raw_dir
+
+
 def check_result(data_dir: Path, output_root: Path, relative_path: str) -> QualityReport:
     """Run the quality checks again on a stored conversion (and store the new report).
 

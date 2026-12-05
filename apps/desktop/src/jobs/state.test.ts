@@ -17,6 +17,7 @@ function job(id: string, status: JobStatus = "queued"): Job {
       fallback_engines: [],
       existing_output: "skip",
       optimization: "none",
+      tokenizer: "approx",
       min_chars_per_page: 20,
       convert: {
         profile: "balanced",

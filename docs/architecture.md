@@ -279,6 +279,7 @@ runs (Marker takes no password).
 | 6 | save raw | written to staging, then renamed into place |
 | 7 | optimize | selected mode (`none`, `lossless`, `rules`) on the saved raw Markdown (and, for `rules`, its blocks and `baseline.json`) → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
+| – | tokens | estimated tokens of the PDF text layer, raw and exported Markdown → `tokens.json`, `FileResult.tokens`; a tokenizer that cannot be loaded (once per job) is a `tokens_not_counted` warning, never a failed file |
 | 9 | report | job report with each file's quality summary |
 | 10 | export | the verified optimized Markdown, else the raw Markdown; atomic write; never outside the output tree |
 
@@ -508,7 +509,9 @@ explicit step (the screen's "Check stale files", `dataopt quality --recheck`).
   links open the Preview at that page (`PreviewTarget.page`). "Check stale files" re-checks
   never-checked and outdated files one by one through `POST /results/quality` (stoppable);
   "Copy as Markdown" and "Save report…" (native save dialog, written by the backend).
-- Token statistics join the report in Phase 5.
+- Token estimates (`token_report.markdown_section`) are a `## Token estimates` section of the
+  Markdown report and `FolderQualityReport.tokens` in JSON export, made with the settings'
+  tokenizer, or the approximation when that one is not downloaded (the section names it).
 
 ## Optimization (`dataopt.core.optimize`)
 
@@ -558,6 +561,43 @@ Markdown, the engine's own output.
   the changes by rule (whitespace made visible, removed lines struck through) and the flags
   ("For review"), with page links into the PDF.
 
+## Token analytics (`dataopt.core.tokens`, `dataopt.core.token_report`)
+
+Every token number is an **estimate** made locally on the text alone, never usage measured by a
+provider's API: a request adds instructions and message formatting, and providers may count
+differently. The UI, CLI, reports and `TokenCounts` say so (`ESTIMATE_NOTE`); actual API usage
+is not measured anywhere yet.
+
+- **Tokenizers** (`TokenizerManager`, registry `TOKENIZERS`): `approx` (UTF-8 bytes ÷ 4, no
+  download, the default), `o200k_base` (GPT-4o, GPT-4.1, o-series) and `cl100k_base` (GPT-4,
+  GPT-3.5). The BPE tokenizers run with `tiktoken` (MIT) from a vocabulary file downloaded on
+  request from `openaipublic.blob.core.windows.net/encodings/<id>.tiktoken` into
+  `<data>/tokenizers/<id>.tiktoken`, checked against a pinned SHA-256 before it is stored and
+  again when loaded (a changed file is `broken`). tiktoken's own network cache is never used,
+  so counting works offline once downloaded. States: `available`, `not_downloaded`, `broken`.
+  More providers' tokenizers (Anthropic models have no public local tokenizer) can be added as
+  specs.
+- **Counts** (`count_tokens(raw_dir, tokenizer)` → `TokenCounts`): `source` (the PDF text
+  layer from `baseline.json`, a lower bound when pages have no text layer,
+  `source_pages_without_text`), `raw` (`raw.md`), `optimized` (only a verified `optimized.md`),
+  `exported`, `saved = raw - exported`, `reduction_percent`. Cached per tokenizer in
+  `tokens.json` next to `raw.md`, keyed by a SHA-256 of the three texts and `TOKENS_VERSION`, so
+  re-optimizing or re-converting recounts; an unwritable cache only costs time.
+- **Folder** (`folder_tokens` → `FolderTokenReport`): per-file counts (from the cache, counted
+  when stale) and totals; files that cannot be read are `not_counted`. `report_tokens` falls
+  back to `approx` when the chosen tokenizer cannot be loaded (quality reports).
+- **History** (`GET /jobs/stats` → `JobStats.tokens`): converted/exported/saved totals per
+  tokenizer over the stored job results, never mixed across tokenizers.
+- The default tokenizer is a setting (`tokens.tokenizer`) and a job option
+  (`JobOptions.tokenizer`, `convert --tokenizer`).
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /tokenizers` | Tokenizer statuses (state, source URL, license, stored file). |
+| `POST /tokenizers/{id}/download`, `DELETE /tokenizers/{id}` | Download and verify a vocabulary (502 `download_failed`, also on a hash mismatch: nothing is stored); remove it (204). |
+| `GET /results/tokens?output=&tokenizer=` | `FolderTokenReport` of an output folder (409 `not_downloaded`, 404 unknown tokenizer). |
+| `GET /results/file/tokens?output=&path=&tokenizer=` | `TokenCounts` of one converted file. |
+
 ## Output layout
 
 The output folder belongs to the user and holds only the exported Markdown. Everything else
@@ -576,9 +616,11 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
                                   quality.json   quality report (see Quality checks)
                                   optimized.md       optimized Markdown, only when verified
                                   optimization.json  mode, verification, every change (see Optimization)
+                                  tokens.json        cached token estimates per tokenizer (see Token analytics)
                                   images/ assets/ extracted images (engine-specific name)
 <data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
 <data>/outputs/<key>/tmp/                     staging, removed after each file and job
+<data>/tokenizers/<id>.tiktoken               downloaded tokenizer vocabularies (SHA-256 pinned)
 ```
 
 Moving or renaming an output folder detaches it from its workspace: the Markdown is unaffected,
@@ -599,11 +641,14 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
 | `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
-| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless\|rules`, `--json` (print the report). |
+| `dataopt tokens OUT [--tokenizer ID] [--json] [-o FILE]` | Token estimates of an output folder (per file and totals) as Markdown, `--json`, or a `.md`/`.json` file. |
+| `dataopt tokenizers [--json]`, `dataopt tokenizers download\|remove ID` | List tokenizers with state and license; download (SHA-256 verified) or remove a vocabulary. |
+| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless\|rules`, `--tokenizer ID`, `--json` (print the report). Each file prints its token estimates. |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
 2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
-warned, 2 usage error. `engines install/prepare/uninstall`: 0 done, 1 failed
+warned, 2 usage error. `tokens`: 0 every file counted, 1 some file not counted, 2 usage error
+or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `engines install/prepare/uninstall`: 0 done, 1 failed
 (details printed), 2 usage error, uv missing or engine locked, 130 cancelled. The first Ctrl-C cancels cleanly, the second aborts.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
@@ -620,5 +665,5 @@ warned, 2 usage error. `engines install/prepare/uninstall`: 0 done, 1 failed
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics.
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (backend done; UI next).
 6. Release: benchmarks, packaging, CI, license audit.

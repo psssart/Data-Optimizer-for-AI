@@ -13,6 +13,7 @@ from dataopt.core.jobs.models import (
     JobStreamEvent,
     JobUpdatedEvent,
     SnapshotEvent,
+    TokenTotals,
     summary_of,
 )
 from dataopt.core.jobs.queue import (
@@ -54,6 +55,7 @@ __all__ = [
     "SnapshotEvent",
     "Subscription",
     "SubscriptionClosed",
+    "TokenTotals",
     "default_database_path",
     "summary_of",
 ]

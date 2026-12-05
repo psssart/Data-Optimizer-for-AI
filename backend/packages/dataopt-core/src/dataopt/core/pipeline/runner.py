@@ -40,6 +40,7 @@ from dataopt.core.pipeline.stages import (
     check_assets,
     check_quality,
     convert_with_fallback,
+    count_output,
     export_markdown,
     inspect_entry,
     inspection_error,
@@ -50,6 +51,7 @@ from dataopt.core.pipeline.stages import (
     result_for,
     save_raw,
 )
+from dataopt.core.tokens import Tokenizer, TokenizerError, TokenizerManager
 from dataopt.core.workspace import Workspace, workspace_for
 from dataopt.engine_sdk.models import ConvertedDocument, ConvertRequest, EngineInfo
 
@@ -107,6 +109,8 @@ class _Job:
     cancel: threading.Event
     emit: EventHandler
     total: int
+    tokenizer: Tokenizer | None
+    tokenizer_error: str | None
 
 
 def run_job(
@@ -131,6 +135,7 @@ def run_job(
     started_at = datetime.now(UTC)
     pool = WorkerPool(manager)
     workspace = workspace_for(manager.data_dir, manifest.output_root)
+    tokenizer, tokenizer_error = _load_tokenizer(manager.data_dir, options.tokenizer)
     results: list[FileResult] = []
     try:
         plan = plan_engines(options, pool.info)
@@ -144,6 +149,8 @@ def run_job(
             cancel=cancel,
             emit=emit,
             total=len(selected),
+            tokenizer=tokenizer,
+            tokenizer_error=tokenizer_error,
         )
         workspace.ensure()
         emit(JobStarted(job_id=job.job_id, total_files=job.total))
@@ -183,6 +190,13 @@ def run_job(
         )
     )
     return report
+
+
+def _load_tokenizer(data_dir: Path, tokenizer_id: str) -> tuple[Tokenizer | None, str | None]:
+    try:
+        return TokenizerManager(data_dir).get(tokenizer_id), None
+    except TokenizerError as exc:
+        return None, exc.message
 
 
 def write_report(workspace: Workspace, report: JobReport) -> Path | None:
@@ -344,6 +358,12 @@ def _process(
         if quality_warning is not None:
             warnings.append(quality_warning)
         converted["quality"] = quality
+
+        stage[0] = Stage.TOKENS
+        tokens, tokens_warning = count_output(raw_dir, job.tokenizer, job.tokenizer_error)
+        if tokens_warning is not None:
+            warnings.append(tokens_warning)
+        converted["tokens"] = tokens
 
         stage[0] = Stage.EXPORT
         try:

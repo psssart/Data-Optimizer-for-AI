@@ -73,6 +73,18 @@ from dataopt.core.settings import (
     load_settings,
     save_settings,
 )
+from dataopt.core.token_report import (
+    FolderTokenReport,
+    file_tokens,
+    folder_tokens,
+    report_tokens,
+)
+from dataopt.core.tokens import (
+    TokenCounts,
+    TokenizerError,
+    TokenizerManager,
+    TokenizerStatus,
+)
 
 API_VERSION = "v1"
 API_PREFIX = f"/api/{API_VERSION}"
@@ -182,6 +194,7 @@ class Services:
     def __init__(self, config: ServerConfig) -> None:
         self.data_dir = config.data_dir or default_data_dir()
         self.engines = EngineManager(self.data_dir)
+        self.tokenizers = TokenizerManager(self.data_dir)
         self._lock = threading.Lock()
         self._store: JobStore | None = None
         self._jobs: JobQueue | None = None
@@ -309,6 +322,50 @@ def create_app(config: ServerConfig) -> FastAPI:
         """Starts each installed engine's worker briefly; can take a few seconds."""
         return services.engines.statuses(include_testing=include_testing)
 
+    # --- tokenizers ---
+
+    tokenizer_errors: dict[int | str, dict[str, Any]] = {
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+    }
+
+    @private.get("/tokenizers", response_model=list[TokenizerStatus], tags=["tokens"])
+    def tokenizers() -> list[TokenizerStatus]:
+        """Tokenizers for token estimates and whether each is downloaded."""
+        return services.tokenizers.statuses()
+
+    @private.post(
+        "/tokenizers/{tokenizer_id}/download",
+        response_model=TokenizerStatus,
+        tags=["tokens"],
+        responses=tokenizer_errors,
+    )
+    def download_tokenizer(tokenizer_id: str) -> TokenizerStatus:
+        """Download a tokenizer's vocabulary (a few MB) and verify its pinned SHA-256."""
+        try:
+            return services.tokenizers.download(tokenizer_id)
+        except TokenizerError as exc:
+            raise _tokenizer_error(exc) from exc
+
+    @private.delete(
+        "/tokenizers/{tokenizer_id}",
+        status_code=204,
+        tags=["tokens"],
+        responses=tokenizer_errors,
+    )
+    def remove_tokenizer(tokenizer_id: str) -> None:
+        """Delete a downloaded vocabulary. Nothing happens when there is none."""
+        try:
+            services.tokenizers.remove(tokenizer_id)
+        except TokenizerError as exc:
+            raise _tokenizer_error(exc) from exc
+
+    def tokens_for_report(output: Path, settings: Settings) -> FolderTokenReport:
+        return report_tokens(
+            services.data_dir, output, services.tokenizers, settings.tokens.tokenizer
+        )
+
     # --- jobs (fixed paths before /jobs/{job_id}) ---
 
     @private.post("/jobs", response_model=Job, status_code=201, tags=["jobs"])
@@ -325,6 +382,8 @@ def create_app(config: ServerConfig) -> FastAPI:
             options = options.model_copy(
                 update={"min_chars_per_page": settings.inspection.min_chars_per_page}
             )
+        if "tokenizer" not in options.model_fields_set:
+            options = options.model_copy(update={"tokenizer": settings.tokens.tokenizer})
         try:
             manifest = scan_directory(request.input, request.output, settings.scan)
             entries = manifest.select(request.files)
@@ -511,10 +570,13 @@ def create_app(config: ServerConfig) -> FastAPI:
             200: {"content": {"text/markdown": {"schema": {"type": "string"}}}},
         },
     )
-    def quality_report_markdown(output: OutputParam) -> PlainTextResponse:
-        """The folder's quality report as Markdown, with every stored finding."""
+    def quality_report_markdown(
+        output: OutputParam, settings: Annotated[Settings, Depends(current_settings)]
+    ) -> PlainTextResponse:
+        """The folder's quality report as Markdown, with every stored finding and token
+        estimates (settings' tokenizer, else the approximation)."""
         try:
-            text = render_markdown(services.data_dir, output)
+            text = render_markdown(services.data_dir, output, tokens_for_report(output, settings))
         except ResultError as exc:
             raise _result_error(exc) from exc
         return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
@@ -525,13 +587,76 @@ def create_app(config: ServerConfig) -> FastAPI:
         tags=["results"],
         responses={400: {"model": ErrorResponse}, **result_errors},
     )
-    def export_quality_report(request: ReportExportRequest) -> ReportExportResponse:
-        """Write the folder's quality report to a file the user chose (``.md`` or ``.json``)."""
+    def export_quality_report(
+        request: ReportExportRequest, settings: Annotated[Settings, Depends(current_settings)]
+    ) -> ReportExportResponse:
+        """Write the folder's quality report to a file the user chose (``.md`` or ``.json``),
+        with token estimates."""
         try:
-            path = export_report(services.data_dir, request.output, request.path)
+            tokens = tokens_for_report(request.output, settings)
+            path = export_report(services.data_dir, request.output, request.path, tokens)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return ReportExportResponse(path=str(path))
+
+    TokenizerParam = Annotated[
+        str | None,
+        Query(description="Tokenizer id; the one in the settings when omitted."),
+    ]
+    token_errors = {**result_errors, 409: {"model": ErrorResponse}}
+
+    @private.get(
+        "/results/tokens",
+        response_model=FolderTokenReport,
+        tags=["results", "tokens"],
+        responses=token_errors,
+    )
+    def result_tokens(
+        output: OutputParam,
+        settings: Annotated[Settings, Depends(current_settings)],
+        tokenizer: TokenizerParam = None,
+    ) -> FolderTokenReport:
+        """Estimated tokens of every converted file and their totals (not API usage).
+
+        Counts are cached next to each raw output and made again when its texts change.
+        """
+        try:
+            return folder_tokens(
+                services.data_dir,
+                output,
+                services.tokenizers,
+                tokenizer or settings.tokens.tokenizer,
+            )
+        except TokenizerError as exc:
+            raise _tokenizer_error(exc) from exc
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
+        "/results/file/tokens",
+        response_model=TokenCounts,
+        tags=["results", "tokens"],
+        responses=token_errors,
+    )
+    def result_file_tokens(
+        output: OutputParam,
+        file: FileParam,
+        settings: Annotated[Settings, Depends(current_settings)],
+        tokenizer: TokenizerParam = None,
+    ) -> TokenCounts:
+        """Estimated tokens of one converted file (not API usage)."""
+        try:
+            return file_tokens(
+                services.data_dir,
+                output,
+                file,
+                services.tokenizers,
+                tokenizer or settings.tokens.tokenizer,
+            )
+        except TokenizerError as exc:
+            raise _tokenizer_error(exc) from exc
+        except ResultError as exc:
+            raise _result_error(exc) from exc
 
     binary = {"schema": {"type": "string", "format": "binary"}}
 
@@ -606,6 +731,18 @@ _RESULT_STATUS = {
 
 def _result_error(exc: ResultError) -> ApiError:
     return ApiError(_RESULT_STATUS.get(exc.code, 400), exc.code, str(exc))
+
+
+_TOKENIZER_STATUS = {
+    "unknown_tokenizer": 404,
+    "not_downloaded": 409,
+    "broken": 409,
+    "download_failed": 502,
+}
+
+
+def _tokenizer_error(exc: TokenizerError) -> ApiError:
+    return ApiError(_TOKENIZER_STATUS.get(exc.code, 400), exc.code, str(exc))
 
 
 def _job_not_found(job_id: str) -> ApiError:

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dataopt.core.testing import build_pdf
+from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
     API_PREFIX,
     DEFAULT_ALLOWED_HOSTS,
@@ -466,3 +470,89 @@ def test_results_of_a_missing_output(client: TestClient, tmp_path: Path) -> None
     response = client.get(f"{API_PREFIX}/results", params={"output": str(tmp_path / "nope")})
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "output_not_found"
+
+
+# --- token analytics ----------------------------------------------------------------------
+
+
+def _fake_tokenizers(client: TestClient, tmp_path: Path) -> list[str]:
+    """Swap in a manager whose ``o200k_base`` is a tiny byte vocabulary, fetched offline."""
+    vocab = b"".join(base64.b64encode(bytes([b])) + b" %d\n" % b for b in range(256))
+    spec = replace(
+        TOKENIZERS["o200k_base"],
+        url="https://example.invalid/o200k_base.tiktoken",
+        sha256=hashlib.sha256(vocab).hexdigest(),
+    )
+    fetched: list[str] = []
+
+    def fetch(url: str) -> bytes:
+        fetched.append(url)
+        return vocab
+
+    app: Any = client.app
+    app.state.services.tokenizers = TokenizerManager(
+        tmp_path / "data", specs={"approx": TOKENIZERS["approx"], "o200k_base": spec}, fetch=fetch
+    )
+    return fetched
+
+
+def test_tokenizers(client: TestClient, tmp_path: Path) -> None:
+    fetched = _fake_tokenizers(client, tmp_path)
+    listed = {t["id"]: t for t in client.get(f"{API_PREFIX}/tokenizers").json()}
+    assert listed["approx"]["state"] == "available" and not listed["approx"]["downloadable"]
+    assert listed["o200k_base"]["state"] == "not_downloaded"
+
+    downloaded = client.post(f"{API_PREFIX}/tokenizers/o200k_base/download")
+    assert downloaded.status_code == 200 and downloaded.json()["state"] == "available"
+    assert fetched == ["https://example.invalid/o200k_base.tiktoken"]
+
+    assert client.delete(f"{API_PREFIX}/tokenizers/o200k_base").status_code == 204
+    assert client.delete(f"{API_PREFIX}/tokenizers/o200k_base").status_code == 204
+    unknown = client.post(f"{API_PREFIX}/tokenizers/gpt-9/download")
+    assert unknown.status_code == 404 and unknown.json()["error"]["code"] == "unknown_tokenizer"
+
+
+def test_token_estimates(client: TestClient, pdf_tree: Path, tmp_path: Path) -> None:
+    settings = client.get(f"{API_PREFIX}/settings").json()
+    assert settings["tokens"] == {"tokenizer": "approx"}
+    job = _submit(client, pdf_tree, options={"engine": "fake", "optimization": "lossless"})
+    assert job.json()["options"]["tokenizer"] == "approx"
+    done = _wait(client, job.json()["id"])
+    assert all(f["result"]["tokens"]["tokenizer"] == "approx" for f in done["files"])
+    stats = client.get(f"{API_PREFIX}/jobs/stats").json()
+    assert [(t["tokenizer"], t["files"]) for t in stats["tokens"]] == [("approx", 2)]
+
+    output = str(pdf_tree.parent / "out")
+    folder = client.get(f"{API_PREFIX}/results/tokens", params={"output": output})
+    assert folder.status_code == 200, folder.text
+    report = folder.json()
+    assert report["tokenizer"] == "approx" and report["method"] == "approximation"
+    assert report["totals"]["files"] == 2 and report["not_counted"] == 0
+    query = {"output": output, "file": "Math/Calculus.pdf"}
+    single = client.get(f"{API_PREFIX}/results/file/tokens", params=query).json()
+    assert single == report["files"][1]["counts"]
+
+    # Not downloaded: the estimates refuse, the quality report falls back and says so.
+    _fake_tokenizers(client, tmp_path)
+    missing = client.get(
+        f"{API_PREFIX}/results/tokens", params={"output": output, "tokenizer": "o200k_base"}
+    )
+    assert missing.status_code == 409 and missing.json()["error"]["code"] == "not_downloaded"
+    settings["tokens"]["tokenizer"] = "o200k_base"
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 200
+    markdown = client.get(f"{API_PREFIX}/results/report/markdown", params={"output": output})
+    assert "## Token estimates" in markdown.text and "Approximate (no tokenizer)" in markdown.text
+
+    client.post(f"{API_PREFIX}/tokenizers/o200k_base/download")
+    counted = client.get(f"{API_PREFIX}/results/file/tokens", params=query).json()
+    assert counted["tokenizer"] == "o200k_base" and counted["method"] == "tokenizer"
+    destination = tmp_path / "report.json"
+    exported = client.post(
+        f"{API_PREFIX}/results/report/export",
+        json={"output": output, "path": str(destination)},
+    )
+    assert exported.status_code == 200
+    assert json.loads(destination.read_text())["tokens"]["tokenizer"] == "o200k_base"
+
+    bad = _submit(client, pdf_tree, options={"engine": "fake", "tokenizer": "gpt-9"})
+    assert bad.status_code == 422

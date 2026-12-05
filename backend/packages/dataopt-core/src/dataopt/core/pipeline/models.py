@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE, TextLayer
 from dataopt.core.optimize.models import OptimizationMode, OptimizationSummary
 from dataopt.core.qa.models import QualitySummary
+from dataopt.core.tokens.counts import TokenCounts
+from dataopt.core.tokens.tokenizers import DEFAULT_TOKENIZER, known_tokenizer
 from dataopt.engine_sdk.models import ConvertOptions, EngineWarning
 
 
@@ -32,6 +34,8 @@ class JobOptions(BaseModel):
     min_chars_per_page: int = Field(default=DEFAULT_MIN_CHARS_PER_PAGE, ge=1)
     optimization: OptimizationMode = OptimizationMode.NONE
     """What is exported: the raw Markdown (``none``) or an optimized copy of it."""
+    tokenizer: str = DEFAULT_TOKENIZER
+    """Tokenizer of the token estimates (see ``dataopt.core.tokens``)."""
 
     @field_validator("fallback_engines")
     @classmethod
@@ -39,6 +43,11 @@ class JobOptions(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("fallback engines must not repeat")
         return value
+
+    @field_validator("tokenizer")
+    @classmethod
+    def _known_tokenizer(cls, value: str) -> str:
+        return known_tokenizer(value)
 
     def for_report(self) -> dict[str, Any]:
         data = self.model_dump(mode="json")
@@ -54,6 +63,7 @@ class Stage(StrEnum):
     SAVE_RAW = "save_raw"
     OPTIMIZE = "optimize"
     QUALITY = "quality"
+    TOKENS = "tokens"
     EXPORT = "export"
 
 
@@ -108,6 +118,8 @@ class FileResult(BaseModel):
     """Quality checks of the raw output; ``None`` when they did not run."""
     optimization: OptimizationSummary | None = None
     """``None`` when no optimization was asked for or it could not run."""
+    tokens: TokenCounts | None = None
+    """Estimated tokens (not measured API usage); ``None`` when they were not counted."""
     duration_s: float = 0.0
 
 

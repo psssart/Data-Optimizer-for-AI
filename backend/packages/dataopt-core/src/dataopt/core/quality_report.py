@@ -18,6 +18,7 @@ from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.qa import QA_VERSION, CheckStatus, QualityReport
 from dataopt.core.qa.models import worst
 from dataopt.core.results import ResultError, ResultSummary, results_with_reports
+from dataopt.core.token_report import FolderTokenReport, markdown_section
 
 STATUS_ORDER = [
     CheckStatus.FAIL,
@@ -76,6 +77,8 @@ class FolderQualityReport(BaseModel):
     """In the order the checks run."""
     status: CheckStatus | None
     """Worst status of all checked files; ``None`` when no file was checked."""
+    tokens: FolderTokenReport | None = None
+    """Token estimates, in exported reports when asked for (the folder report has none)."""
 
 
 def folder_quality(data_dir: Path, output_root: Path) -> FolderQualityReport:
@@ -151,15 +154,25 @@ def _build(
 # --- Markdown -------------------------------------------------------------------------
 
 
-def render_markdown(data_dir: Path, output_root: Path) -> str:
+def render_markdown(
+    data_dir: Path, output_root: Path, tokens: FolderTokenReport | None = None
+) -> str:
     """The folder report as Markdown, with every finding of the files that have any."""
     results = results_with_reports(data_dir, output_root)
     reports = {summary.relative_path: r for summary, r in results if r is not None}
-    return markdown_report(_build(output_root, results), reports)
+    folder = _build(output_root, results).model_copy(update={"tokens": tokens})
+    return markdown_report(folder, reports)
 
 
-def export_report(data_dir: Path, output_root: Path, destination: Path) -> Path:
+def export_report(
+    data_dir: Path,
+    output_root: Path,
+    destination: Path,
+    tokens: FolderTokenReport | None = None,
+) -> Path:
     """Write the folder report to ``destination``: Markdown (``.md``) or JSON (``.json``).
+
+    ``tokens``, when given, adds the folder's token estimates.
 
     The destination is chosen by the user; it must not be one of the converted Markdown
     files of the folder, which the report would replace.
@@ -185,7 +198,7 @@ def export_report(data_dir: Path, output_root: Path, destination: Path) -> Path:
                 f"{destination} is the converted Markdown of {summary.relative_path}; "
                 "choose another name for the report.",
             )
-    folder = _build(output_root, results)
+    folder = _build(output_root, results).model_copy(update={"tokens": tokens})
     if suffix == ".json":
         text = folder.model_dump_json(indent=2) + "\n"
     else:
@@ -268,6 +281,8 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
             f"| {_cell(file.relative_path)} | {status} | {checks} | {sum(file.findings.values())} |"
         )
     lines.append("")
+    if folder.tokens is not None:
+        lines += markdown_section(folder.tokens)
 
     severity = {s: i for i, s in enumerate(STATUS_ORDER)}
     flagged = sorted(
