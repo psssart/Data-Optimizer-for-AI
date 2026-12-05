@@ -6,6 +6,7 @@ import { Dashboard } from "@/screens/Dashboard";
 import { FileExplorer, useExplorerState } from "@/screens/FileExplorer";
 import { Placeholder } from "@/screens/Placeholder";
 import type { PreviewTarget } from "@/screens/PreviewScreen";
+import { QualityScreen } from "@/screens/QualityScreen";
 import { QueueScreen } from "@/screens/QueueScreen";
 import { SCREENS, type ScreenId } from "@/screens/registry";
 import { SettingsScreen } from "@/screens/SettingsScreen";
@@ -22,11 +23,13 @@ export default function App() {
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const info = SCREENS.find((s) => s.id === screen) ?? SCREENS[0]!;
 
-  const openPreview = useCallback((output: string, file: string) => {
-    setPreviewTarget({ output, file });
+  const openPreview = useCallback((output: string, file: string, page?: number) => {
+    setPreviewTarget({ output, file, page });
     setScreen("preview");
   }, []);
   const defaultOutput = explorer.manifest?.output_root ?? explorer.output;
+  // The folder the report was last shown for, else the one previewed or scanned.
+  const [qualityOutput, setQualityOutput] = useState<string | null>(null);
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
@@ -50,6 +53,13 @@ export default function App() {
               onTargetChange={setPreviewTarget}
             />
           </Suspense>
+        )}
+        {screen === "quality" && (
+          <QualityScreen
+            output={qualityOutput ?? previewTarget?.output ?? defaultOutput}
+            onOutputChange={setQualityOutput}
+            onOpen={openPreview}
+          />
         )}
         {screen === "settings" && <SettingsScreen />}
         {info.plannedFor && <Placeholder screen={info} />}

@@ -47,6 +47,7 @@ from dataopt.core.pipeline import (
     JobOptions,
     run_job,
 )
+from dataopt.core.qa import CheckStatus
 from dataopt.core.scanner import ScanConfigError, scan_directory
 from dataopt.core.settings import (
     Settings,
@@ -95,6 +96,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan.add_argument(
         "--include-hidden", action="store_true", help="also scan hidden files and folders"
+    )
+
+    quality = commands.add_parser(
+        "quality",
+        help="report the quality checks of a converted output folder (Markdown by default)",
+    )
+    quality.add_argument("output", type=Path, help="output directory of a conversion")
+    quality.add_argument(
+        "--recheck",
+        choices=["outdated", "all"],
+        help="check again first: files never checked or checked by an older version, or all",
+    )
+    quality.add_argument("--json", action="store_true", help="machine-readable output")
+    quality.add_argument(
+        "-o", "--report", type=Path, help="write the report to a .md or .json file instead"
     )
 
     commands.add_parser("settings", help="show the settings file location and values")
@@ -207,6 +223,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         return _cmd_engines(args, out)
     if args.command == "convert":
         return _cmd_convert(args, settings, out)
+    if args.command == "quality":
+        return _cmd_quality(args, out)
     return _cmd_scan(args, settings, out)
 
 
@@ -639,6 +657,39 @@ def _cmd_convert(args: argparse.Namespace, settings: Settings, out: TextIO) -> i
         out.write(report.model_dump_json(indent=2) + "\n")
     summary = report.summary
     return EXIT_PROBLEMS if summary.failed or summary.cancelled else EXIT_OK
+
+
+def _cmd_quality(args: argparse.Namespace, out: TextIO) -> int:
+    from dataopt.core.quality_report import export_report, folder_quality, render_markdown
+    from dataopt.core.results import ResultError, check_result
+
+    data_dir = default_data_dir()
+    try:
+        folder = folder_quality(data_dir, args.output)
+        if args.recheck:
+            stale = [
+                f for f in folder.files if args.recheck == "all" or f.status is None or f.outdated
+            ]
+            for index, file in enumerate(stale, 1):
+                print(f"[{index}/{len(stale)}] checking {file.relative_path}", file=sys.stderr)
+                try:
+                    check_result(data_dir, args.output, file.relative_path)
+                except ResultError as exc:
+                    print(f"  cannot check: {exc}", file=sys.stderr)
+            if stale:
+                folder = folder_quality(data_dir, args.output)
+        if args.report:
+            path = export_report(data_dir, args.output, args.report.expanduser().absolute())
+            print(f"Report: {path}", file=out)
+        elif args.json:
+            out.write(folder.model_dump_json(indent=2) + "\n")
+        else:
+            out.write(render_markdown(data_dir, args.output))
+    except ResultError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    problems = folder.statuses[CheckStatus.FAIL] + folder.statuses[CheckStatus.WARN]
+    return EXIT_PROBLEMS if problems else EXIT_OK
 
 
 class _ProgressPrinter:

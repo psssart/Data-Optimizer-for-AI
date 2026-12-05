@@ -221,7 +221,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Result Quality
+         * @description The stored quality report of a converted file (404 ``not_checked`` when none).
+         */
+        get: operations["result_quality_api_v1_results_quality_get"];
         put?: never;
         /**
          * Recheck Result
@@ -230,6 +234,66 @@ export interface paths {
          *     Checks read only the stored raw output: no engine runs and the PDF is not opened.
          */
         post: operations["recheck_result_api_v1_results_quality_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quality Report
+         * @description Every converted file's quality status, with totals per check. Checks nothing.
+         */
+        get: operations["quality_report_api_v1_results_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/report/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Quality Report
+         * @description Write the folder's quality report to a file the user chose (``.md`` or ``.json``).
+         */
+        post: operations["export_quality_report_api_v1_results_report_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/report/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quality Report Markdown
+         * @description The folder's quality report as Markdown, with every stored finding.
+         */
+        get: operations["quality_report_markdown_api_v1_results_report_markdown_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -370,6 +434,26 @@ export interface components {
          * @enum {string}
          */
         CheckStatus: "pass" | "warn" | "fail" | "unverifiable";
+        /**
+         * CheckTotals
+         * @description One check across the folder.
+         */
+        CheckTotals: {
+            /** Codes */
+            codes: {
+                [key: string]: number;
+            };
+            /** Files */
+            files: {
+                [key: string]: number;
+            };
+            /** Findings */
+            findings: number;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /**
          * ConversionDefaults
          * @description What the UI pre-selects for a new job. Every job stores its own options.
@@ -628,6 +712,44 @@ export interface components {
             message: string;
             stage: components["schemas"]["Stage"];
         };
+        /**
+         * FileQuality
+         * @description One converted file in the folder report.
+         */
+        FileQuality: {
+            /**
+             * Checks
+             * @default {}
+             */
+            checks: {
+                [key: string]: components["schemas"]["CheckStatus"];
+            };
+            /**
+             * Converted At
+             * Format: date-time
+             */
+            converted_at: string;
+            /** Engine Id */
+            engine_id: string;
+            /**
+             * Findings
+             * @default {}
+             */
+            findings: {
+                [key: string]: number;
+            };
+            /** Outdated */
+            outdated: boolean;
+            /** Output Relative Path */
+            output_relative_path: string;
+            /** Page Count */
+            page_count: number;
+            /** Qa Version */
+            qa_version: number | null;
+            /** Relative Path */
+            relative_path: string;
+            status: components["schemas"]["CheckStatus"] | null;
+        };
         /** FileResult */
         FileResult: {
             /**
@@ -706,6 +828,35 @@ export interface components {
             /** Page */
             page?: number | null;
             status: components["schemas"]["CheckStatus"];
+        };
+        /** FolderQualityReport */
+        FolderQualityReport: {
+            /** Checks */
+            checks: components["schemas"]["CheckTotals"][];
+            /** Files */
+            files: components["schemas"]["FileQuality"][];
+            /** Findings */
+            findings: number;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Not Checked */
+            not_checked: number;
+            /** Outdated */
+            outdated: number;
+            /** Output Root */
+            output_root: string;
+            /** Pages */
+            pages: number;
+            /** Qa Version */
+            qa_version: number;
+            status: components["schemas"]["CheckStatus"] | null;
+            /** Statuses */
+            statuses: {
+                [key: string]: number;
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1077,6 +1228,18 @@ export interface components {
             page: number | null;
         };
         /**
+         * MonospaceLine
+         * @description A line of the text layer set (mostly) in a monospace font: code, as a rule.
+         */
+        MonospaceLine: {
+            /** Advance */
+            advance: number;
+            /** Line */
+            line: number;
+            /** X */
+            x: number;
+        };
+        /**
          * OcrMode
          * @enum {string}
          */
@@ -1130,6 +1293,11 @@ export interface components {
         };
         /** PageText */
         PageText: {
+            /**
+             * Monospace
+             * @default []
+             */
+            monospace: components["schemas"]["MonospaceLine"][];
             /** Number */
             number: number;
             /** Text */
@@ -1172,6 +1340,24 @@ export interface components {
             /** Qa Version */
             qa_version: number;
             status: components["schemas"]["CheckStatus"];
+        };
+        /** ReportExportRequest */
+        ReportExportRequest: {
+            /**
+             * Output
+             * Format: path
+             */
+            output: string;
+            /**
+             * Path
+             * Format: path
+             */
+            path: string;
+        };
+        /** ReportExportResponse */
+        ReportExportResponse: {
+            /** Path */
+            path: string;
         };
         /** ResultDetail */
         ResultDetail: {
@@ -2198,6 +2384,76 @@ export interface operations {
             };
         };
     };
+    result_quality_api_v1_results_quality_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     recheck_result_api_v1_results_quality_post: {
         parameters: {
             query: {
@@ -2264,6 +2520,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quality_report_api_v1_results_report_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderQualityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_quality_report_api_v1_results_report_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportExportResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quality_report_markdown_api_v1_results_report_markdown_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ErrorResponse"];
                 };
             };
         };

@@ -29,6 +29,8 @@ import { PROFILES } from "./ConversionScreen";
 export interface PreviewTarget {
   output: string;
   file: string | null;
+  /** Source page to show first, for example the page of a quality finding. */
+  page?: number;
 }
 
 type Pane = "pdf" | "markdown";
@@ -59,6 +61,16 @@ export function PreviewScreen({
   const driver = useRef<Pane>("pdf");
 
   useEffect(() => setOutputDraft(target.output), [target.output]);
+
+  // The Markdown pane follows the requested page once the result is shown; the PDF pane
+  // scrolls to it itself once its pages are laid out.
+  const startPage = target.page;
+  const segments = detail?.segments;
+  useEffect(() => {
+    if (!segments || !startPage) return;
+    const frame = requestAnimationFrame(() => markdownRef.current?.scrollToPage(startPage));
+    return () => cancelAnimationFrame(frame);
+  }, [segments, startPage]);
 
   // Choose the first result when none (or one that is gone) is selected.
   useEffect(() => {
@@ -230,7 +242,12 @@ export function PreviewScreen({
           <div className="grid min-h-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border">
             <div className="min-h-0 border-r" {...drive("pdf")}>
               {pdf ? (
-                <PdfView ref={pdfRef} data={pdf} onPageChange={(page) => follow("pdf", page)} />
+                <PdfView
+                  ref={pdfRef}
+                  data={pdf}
+                  initialPage={startPage}
+                  onPageChange={(page) => follow("pdf", page)}
+                />
               ) : (
                 <SourceUnavailable detail={detail} error={pdfError} />
               )}

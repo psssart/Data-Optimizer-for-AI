@@ -42,7 +42,6 @@ export const SCREENS: ScreenInfo[] = [
     id: "quality",
     title: "Quality Report",
     icon: ClipboardCheck,
-    plannedFor: "Phase 4–5: formula, numeric, table and text-coverage checks; token statistics.",
   },
   { id: "settings", title: "Settings", icon: Settings },
 ];

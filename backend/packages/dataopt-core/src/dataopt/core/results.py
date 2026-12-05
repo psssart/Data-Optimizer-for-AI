@@ -152,11 +152,18 @@ def list_results(data_dir: Path, output_root: Path) -> list[ResultSummary]:
     Unreadable or invalid ``run.json`` files are left out (a half-written result is
     never there: raw directories are moved into place complete).
     """
+    return [summary for summary, _ in results_with_reports(data_dir, output_root)]
+
+
+def results_with_reports(
+    data_dir: Path, output_root: Path
+) -> list[tuple[ResultSummary, QualityReport | None]]:
+    """:func:`list_results` with each file's full quality report (``None``: never checked)."""
     workspace = _workspace(data_dir, output_root)
     base = workspace.raw_root
     if not base.is_dir():
         return []
-    results: list[ResultSummary] = []
+    results: list[tuple[ResultSummary, QualityReport | None]] = []
     for directory, dirnames, filenames in os.walk(base, followlinks=False):
         # Raw directories being replaced are hidden (".name.old-…"); sources never are.
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
@@ -168,8 +175,9 @@ def list_results(data_dir: Path, output_root: Path) -> list[ResultSummary]:
             record = _read_run(Path(directory))
         except ResultError:
             continue
-        results.append(_summary(relative, record, Path(directory)))
-    results.sort(key=lambda r: r.relative_path)
+        quality = read_report(Path(directory))
+        results.append((_summary(relative, record, Path(directory), quality), quality))
+    results.sort(key=lambda r: r[0].relative_path)
     return results
 
 
@@ -257,6 +265,18 @@ def check_result(data_dir: Path, output_root: Path, relative_path: str) -> Quali
         return check_raw_dir(raw_dir)
     except (QaInputError, OSError) as exc:
         raise ResultError("result_invalid", str(exc)) from exc
+
+
+def stored_report(data_dir: Path, output_root: Path, relative_path: str) -> QualityReport:
+    """The stored quality report of a converted file, without checking it again."""
+    workspace = _workspace(data_dir, output_root)
+    relative = checked_relative_path(relative_path)
+    raw_dir = _raw_dir(workspace, relative)
+    _read_run(raw_dir)
+    report = read_report(raw_dir)
+    if report is None:
+        raise ResultError("not_checked", f"{relative} has not been checked yet.")
+    return report
 
 
 def source_pdf(data_dir: Path, output_root: Path, relative_path: str) -> Path:

@@ -115,6 +115,49 @@
         "title": "CheckStatus",
         "type": "string"
       },
+      "CheckTotals": {
+        "description": "One check across the folder.",
+        "properties": {
+          "codes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Codes",
+            "type": "object"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/CheckStatus"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "files",
+          "findings",
+          "codes"
+        ],
+        "title": "CheckTotals",
+        "type": "object"
+      },
       "ConversionDefaults": {
         "additionalProperties": false,
         "description": "What the UI pre-selects for a new job. Every job stores its own options.",
@@ -716,6 +759,85 @@
         "title": "FileError",
         "type": "object"
       },
+      "FileQuality": {
+        "description": "One converted file in the folder report.",
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CheckStatus"
+            },
+            "default": {},
+            "title": "Checks",
+            "type": "object"
+          },
+          "converted_at": {
+            "format": "date-time",
+            "title": "Converted At",
+            "type": "string"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "findings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Findings",
+            "type": "object"
+          },
+          "outdated": {
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "output_relative_path": {
+            "title": "Output Relative Path",
+            "type": "string"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "qa_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Version"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "relative_path",
+          "output_relative_path",
+          "engine_id",
+          "page_count",
+          "converted_at",
+          "status",
+          "qa_version",
+          "outdated"
+        ],
+        "title": "FileQuality",
+        "type": "object"
+      },
       "FileResult": {
         "properties": {
           "attempts": {
@@ -938,6 +1060,88 @@
           "message"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FolderQualityReport": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckTotals"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileQuality"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "not_checked": {
+            "title": "Not Checked",
+            "type": "integer"
+          },
+          "outdated": {
+            "title": "Outdated",
+            "type": "integer"
+          },
+          "output_root": {
+            "title": "Output Root",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "qa_version": {
+            "title": "Qa Version",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statuses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/CheckStatus"
+            },
+            "title": "Statuses",
+            "type": "object"
+          }
+        },
+        "required": [
+          "output_root",
+          "generated_at",
+          "qa_version",
+          "files",
+          "statuses",
+          "not_checked",
+          "outdated",
+          "pages",
+          "findings",
+          "checks",
+          "status"
+        ],
+        "title": "FolderQualityReport",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1691,6 +1895,30 @@
         "title": "MarkdownSegment",
         "type": "object"
       },
+      "MonospaceLine": {
+        "description": "A line of the text layer set (mostly) in a monospace font: code, as a rule.",
+        "properties": {
+          "advance": {
+            "title": "Advance",
+            "type": "number"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          }
+        },
+        "required": [
+          "line",
+          "x",
+          "advance"
+        ],
+        "title": "MonospaceLine",
+        "type": "object"
+      },
       "OcrMode": {
         "enum": [
           "auto",
@@ -1822,6 +2050,14 @@
       },
       "PageText": {
         "properties": {
+          "monospace": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MonospaceLine"
+            },
+            "title": "Monospace",
+            "type": "array"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -1917,6 +2153,39 @@
           "findings"
         ],
         "title": "QualitySummary",
+        "type": "object"
+      },
+      "ReportExportRequest": {
+        "properties": {
+          "output": {
+            "format": "path",
+            "title": "Output",
+            "type": "string"
+          },
+          "path": {
+            "format": "path",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "output",
+          "path"
+        ],
+        "title": "ReportExportRequest",
+        "type": "object"
+      },
+      "ReportExportResponse": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ReportExportResponse",
         "type": "object"
       },
       "ResultDetail": {
@@ -3511,6 +3780,107 @@
       }
     },
     "/api/v1/results/quality": {
+      "get": {
+        "description": "The stored quality report of a converted file (404 ``not_checked`` when none).",
+        "operationId": "result_quality_api_v1_results_quality_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Quality",
+        "tags": [
+          "results"
+        ]
+      },
       "post": {
         "description": "Run the quality checks again on a converted file and store the new report.\n\nChecks read only the stored raw output: no engine runs and the PDF is not opened.",
         "operationId": "recheck_result_api_v1_results_quality_post",
@@ -3608,6 +3978,280 @@
           }
         ],
         "summary": "Recheck Result",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/report": {
+      "get": {
+        "description": "Every converted file's quality status, with totals per check. Checks nothing.",
+        "operationId": "quality_report_api_v1_results_report_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderQualityReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quality Report",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/report/export": {
+      "post": {
+        "description": "Write the folder's quality report to a file the user chose (``.md`` or ``.json``).",
+        "operationId": "export_quality_report_api_v1_results_report_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportExportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Quality Report",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/report/markdown": {
+      "get": {
+        "description": "The folder's quality report as Markdown, with every stored finding.",
+        "operationId": "quality_report_markdown_api_v1_results_report_markdown_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quality Report Markdown",
         "tags": [
           "results"
         ]

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4: the check framework, text coverage, numbers, formulas, tables and code are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -327,7 +327,11 @@ converted by the CLI preview the same way. Every path from the client is relativ
 | `GET /results/file?output&file` | One result: raw Markdown cut into page segments, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`). |
 | `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
+| `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
 | `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
+| `GET /results/report?output` | The folder's quality report (see Quality report): per-file statuses and finding counts, totals by status and by check. No findings: they load per file. |
+| `GET /results/report/markdown?output` | The same report as Markdown, with every stored finding. |
+| `POST /results/report/export` `{output, path}` | Writes the report to an absolute `.md` or `.json` path the user chose (400 `invalid_destination` for other paths, missing folders, or a converted Markdown file of the folder). |
 
 Result summaries carry the quality summary (`null` when never checked); the detail carries
 the full report.
@@ -484,6 +488,26 @@ monospace lines repeated on half the pages (3+) apart from digits are running he
 The Preview shows the report under the result info (findings jump both panes to their page,
 Re-check calls the endpoint); the queue and explorer show each checked file's status.
 
+## Quality report (`dataopt.core.quality_report`)
+
+The report of an output folder is built only from the stored `quality.json` and `run.json`
+of its files: cheap, and it changes nothing. Files never checked (`not_checked`) or checked by
+an older `QA_VERSION` (`outdated`) are counted, not checked; checking them again is a separate,
+explicit step (the screen's "Check stale files", `dataopt quality --recheck`).
+
+- `FolderQualityReport`: per file the overall and per-check status and finding counts (findings
+  left out of a stored report included); totals by overall status, per check the files by status,
+  findings and the most frequent finding codes; pages; the worst status.
+- Markdown (`render_markdown`): summary, the not-lossless disclaimer, tables of files by status,
+  checks and files, then every finding of each flagged file, worst first, with page and
+  excerpt. JSON export is the `FolderQualityReport` itself.
+- Quality Report screen (`src/screens/QualityScreen.tsx`): status cards and the checks table
+  filter the file list (worst first, searchable); expanding a file loads its findings, whose page
+  links open the Preview at that page (`PreviewTarget.page`). "Check stale files" re-checks
+  never-checked and outdated files one by one through `POST /results/quality` (stoppable);
+  "Copy as Markdown" and "Save report…" (native save dialog, written by the backend).
+- Token statistics join the report in Phase 5.
+
 ## Output layout
 
 The output folder belongs to the user and holds only the exported Markdown. Everything else
@@ -522,10 +546,12 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt engines install ID [--torch-backend B] [--skip-models]` | Create the managed environment and download models. |
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
 | `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
+| `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
 | `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--json` (print the report). |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
-2 usage error or unusable engine. `engines install/prepare/uninstall`: 0 done, 1 failed
+2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
+warned, 2 usage error. `engines install/prepare/uninstall`: 0 done, 1 failed
 (details printed), 2 usage error, uv missing or engine locked, 130 cancelled. The first Ctrl-C cancels cleanly, the second aborts.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
@@ -541,6 +567,6 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 1. Foundation: workspace and tooling, scanner/manifest, baseline text extraction, config, SQLite, CLI, FastAPI skeleton, Tauri shell.
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
-4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code (done); quality reports.
+4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
 5. Optimization and token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

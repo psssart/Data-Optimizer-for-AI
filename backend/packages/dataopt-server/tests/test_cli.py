@@ -208,6 +208,47 @@ def test_convert_usage_errors(
     assert not (tmp_path / "out").exists()
 
 
+def test_quality(university: Path, tmp_path: Path, data_dir: Path) -> None:
+    from dataopt.core.workspace import workspace_for
+
+    out_dir = tmp_path / "University_MD"
+    settings = tmp_path / "s.json"
+    code, _ = run("convert", str(university), str(out_dir), "--engine", "fake", settings=settings)
+    assert code == EXIT_OK
+
+    code, output = run("quality", str(out_dir), settings=settings)
+    assert code == EXIT_OK, output
+    assert output.startswith("# Quality report\n")
+    assert "| Math/Algebra/Linear.pdf | unverifiable |" in output
+
+    quality = workspace_for(data_dir, out_dir).raw_dir("Lecture1.pdf") / "quality.json"
+    quality.unlink()
+    code, output = run("quality", str(out_dir), "--json", settings=settings)
+    report = json.loads(output)
+    assert report["not_checked"] == 1 and report["files"][0]["status"] is None
+
+    report_path = tmp_path / "report.json"
+    code, output = run(
+        "quality", str(out_dir), "--recheck", "outdated", "-o", str(report_path), settings=settings
+    )
+    assert code == EXIT_OK
+    assert output == f"Report: {report_path}\n"
+    assert quality.is_file()
+    assert json.loads(report_path.read_text(encoding="utf-8"))["not_checked"] == 0
+
+    # A failing file makes the exit code say so.
+    stored = json.loads(quality.read_text(encoding="utf-8"))
+    stored["status"] = stored["checks"][0]["status"] = "fail"
+    quality.write_text(json.dumps(stored), encoding="utf-8")
+    code, _ = run("quality", str(out_dir), settings=settings)
+    assert code == EXIT_PROBLEMS
+
+    code, _ = run("quality", str(tmp_path / "nope"), settings=settings)
+    assert code == EXIT_USAGE
+    code, _ = run("quality", str(out_dir), "-o", str(out_dir / "Lecture1.md"), settings=settings)
+    assert code == EXIT_USAGE
+
+
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
 def test_engine_install_prepare_uninstall(
     tmp_path: Path,

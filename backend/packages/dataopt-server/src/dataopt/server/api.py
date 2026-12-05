@@ -25,7 +25,7 @@ import anyio
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, TypeAdapter
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -47,6 +47,12 @@ from dataopt.core.jobs import (
 from dataopt.core.manifest import Manifest, UnknownEntriesError
 from dataopt.core.pipeline import JobOptions
 from dataopt.core.qa import QualityReport
+from dataopt.core.quality_report import (
+    FolderQualityReport,
+    export_report,
+    folder_quality,
+    render_markdown,
+)
 from dataopt.core.results import (
     IMAGE_TYPES,
     ResultDetail,
@@ -57,6 +63,7 @@ from dataopt.core.results import (
     load_result,
     result_asset,
     source_pdf,
+    stored_report,
 )
 from dataopt.core.scanner import ScanConfigError, ScanOptions, scan_directory
 from dataopt.core.settings import (
@@ -153,6 +160,17 @@ class JobRequest(BaseModel):
     files: list[str] | None = None
     """Relative paths from the scan of ``input``. ``None`` converts every PDF found."""
     options: JobOptions
+
+
+class ReportExportRequest(BaseModel):
+    output: Path
+    """Output folder of a conversion."""
+    path: Path
+    """Absolute destination, ``.md`` (Markdown) or ``.json``."""
+
+
+class ReportExportResponse(BaseModel):
+    path: str
 
 
 # --- services --------------------------------------------------------------------------
@@ -458,6 +476,63 @@ def create_app(config: ServerConfig) -> FastAPI:
         except ResultError as exc:
             raise _result_error(exc) from exc
 
+    @private.get(
+        "/results/quality",
+        response_model=QualityReport,
+        tags=["results"],
+        responses=result_errors,
+    )
+    def result_quality(output: OutputParam, file: FileParam) -> QualityReport:
+        """The stored quality report of a converted file (404 ``not_checked`` when none)."""
+        try:
+            return stored_report(services.data_dir, output, file)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
+        "/results/report",
+        response_model=FolderQualityReport,
+        tags=["results"],
+        responses=result_errors,
+    )
+    def quality_report(output: OutputParam) -> FolderQualityReport:
+        """Every converted file's quality status, with totals per check. Checks nothing."""
+        try:
+            return folder_quality(services.data_dir, output)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
+        "/results/report/markdown",
+        tags=["results"],
+        response_class=PlainTextResponse,
+        responses={
+            **result_errors,
+            200: {"content": {"text/markdown": {"schema": {"type": "string"}}}},
+        },
+    )
+    def quality_report_markdown(output: OutputParam) -> PlainTextResponse:
+        """The folder's quality report as Markdown, with every stored finding."""
+        try:
+            text = render_markdown(services.data_dir, output)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
+
+    @private.post(
+        "/results/report/export",
+        response_model=ReportExportResponse,
+        tags=["results"],
+        responses={400: {"model": ErrorResponse}, **result_errors},
+    )
+    def export_quality_report(request: ReportExportRequest) -> ReportExportResponse:
+        """Write the folder's quality report to a file the user chose (``.md`` or ``.json``)."""
+        try:
+            path = export_report(services.data_dir, request.output, request.path)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        return ReportExportResponse(path=str(path))
+
     binary = {"schema": {"type": "string", "format": "binary"}}
 
     @private.get(
@@ -525,6 +600,7 @@ _RESULT_STATUS = {
     "source_unknown": 404,
     "source_missing": 404,
     "result_invalid": 422,
+    "not_checked": 404,
 }
 
 

@@ -24,15 +24,18 @@ const GAP = 12;
 
 /**
  * A PDF rendered with pdf.js. Pages are drawn on canvases only while near the viewport,
- * so long documents stay light. `onPageChange` reports the page at the top of the view.
+ * so long documents stay light. `onPageChange` reports the page at the top of the view;
+ * `initialPage` is scrolled to once the pages are laid out.
  */
 export function PdfView({
   data,
   onPageChange,
+  initialPage,
   ref,
 }: {
   data: Uint8Array;
   onPageChange: (page: number) => void;
+  initialPage?: number;
   ref?: Ref<PageScroller>;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,6 +114,20 @@ export function PdfView({
   }, [sizes]);
 
   const currentRef = useRef(1);
+
+  // Once per document, when the pages have their sizes at the container's width.
+  const initialRef = useRef(initialPage);
+  useEffect(() => {
+    initialRef.current = initialPage;
+  }, [data, initialPage]);
+  useEffect(() => {
+    const page = initialRef.current;
+    const element = page ? pageRefs.current[page - 1] : null;
+    const container = containerRef.current;
+    if (!element || !container || width === 0) return;
+    initialRef.current = undefined;
+    container.scrollTo({ top: element.offsetTop - GAP });
+  }, [sizes, width]);
 
   function updateCurrent() {
     const container = containerRef.current;

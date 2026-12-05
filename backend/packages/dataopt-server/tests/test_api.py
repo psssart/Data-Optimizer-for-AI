@@ -358,6 +358,49 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
     assert response.status_code == 404
 
 
+def test_quality_report(client: TestClient, pdf_tree: Path, tmp_path: Path) -> None:
+    output = pdf_tree.parent / "out"
+    assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"
+    query = {"output": str(output), "file": "Math/Calculus.pdf"}
+
+    stored = client.get(f"{API_PREFIX}/results/quality", params=query)
+    assert stored.status_code == 200
+    assert stored.json()["checks"][0]["id"] == "text_coverage"
+
+    folder = client.get(f"{API_PREFIX}/results/report", params={"output": str(output)}).json()
+    assert [f["relative_path"] for f in folder["files"]] == ["Lecture1.pdf", "Math/Calculus.pdf"]
+    assert folder["not_checked"] == 0
+    assert folder["checks"][0]["id"] == "text_coverage"
+
+    markdown = client.get(f"{API_PREFIX}/results/report/markdown", params={"output": str(output)})
+    assert markdown.status_code == 200
+    assert markdown.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert markdown.text.startswith("# Quality report\n")
+
+    destination = tmp_path / "report.md"
+    exported = client.post(
+        f"{API_PREFIX}/results/report/export",
+        json={"output": str(output), "path": str(destination)},
+    )
+    assert exported.status_code == 200 and exported.json() == {"path": str(destination)}
+    assert destination.read_text(encoding="utf-8").startswith("# Quality report\n")
+    refused = client.post(
+        f"{API_PREFIX}/results/report/export",
+        json={"output": str(output), "path": str(output / "Lecture1.md")},
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "invalid_destination"
+
+    listed = client.get(f"{API_PREFIX}/results", params={"output": str(output)}).json()
+    raw_dir = Path(listed[1]["raw_dir"])
+    (raw_dir / "quality.json").unlink()
+    missing = client.get(f"{API_PREFIX}/results/quality", params=query)
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_checked"
+    folder = client.get(f"{API_PREFIX}/results/report", params={"output": str(output)}).json()
+    assert folder["not_checked"] == 1
+
+
 @pytest.mark.parametrize(
     ("route", "file", "status", "code"),
     [
