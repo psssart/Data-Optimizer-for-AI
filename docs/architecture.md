@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -333,8 +333,8 @@ converted by the CLI preview the same way. Every path from the client is relativ
 | `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
 | `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
 | `GET /results/report?output` | The folder's quality report (see Quality report): per-file statuses and finding counts, totals by status and by check. No findings: they load per file. |
-| `GET /results/report/markdown?output` | The same report as Markdown, with every stored finding. |
-| `POST /results/report/export` `{output, path}` | Writes the report to an absolute `.md` or `.json` path the user chose (400 `invalid_destination` for other paths, missing folders, or a converted Markdown file of the folder). |
+| `GET /results/report/markdown?output&tokenizer` | The same report as Markdown, with every stored finding and a token section (`tokenizer`, default the setting; `approx` when it cannot count). |
+| `POST /results/report/export` `{output, path, tokenizer?}` | Writes the report to an absolute `.md` or `.json` path the user chose (400 `invalid_destination` for other paths, missing folders, or a converted Markdown file of the folder). |
 
 Result summaries carry the quality summary (`null` when never checked); the detail carries
 the full report.
@@ -590,13 +590,20 @@ is not measured anywhere yet.
   tokenizer over the stored job results, never mixed across tokenizers.
 - The default tokenizer is a setting (`tokens.tokenizer`) and a job option
   (`JobOptions.tokenizer`, `convert --tokenizer`).
+- **UI**: Settings lists the tokenizers (state, license, source) with Download/Remove and
+  picks the default (only downloaded ones). The Dashboard's "Estimated tokens saved" card shows
+  the history totals of the default tokenizer, else of the one that counted the most files.
+  The Preview shows a file's converted → exported tokens, saved, and the PDF text layer; when the
+  default tokenizer cannot count it uses `approx` and says so. The Quality Report has a token
+  section (totals, per-file table) with a tokenizer select among the downloaded ones; Copy and
+  Save pass that tokenizer, so a saved report has the numbers on screen.
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /tokenizers` | Tokenizer statuses (state, source URL, license, stored file). |
 | `POST /tokenizers/{id}/download`, `DELETE /tokenizers/{id}` | Download and verify a vocabulary (502 `download_failed`, also on a hash mismatch: nothing is stored); remove it (204). |
 | `GET /results/tokens?output=&tokenizer=` | `FolderTokenReport` of an output folder (409 `not_downloaded`, 404 unknown tokenizer). |
-| `GET /results/file/tokens?output=&path=&tokenizer=` | `TokenCounts` of one converted file. |
+| `GET /results/file/tokens?output=&file=&tokenizer=` | `TokenCounts` of one converted file. |
 
 ## Output layout
 
@@ -665,5 +672,5 @@ or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `engines i
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (backend done; UI next).
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done).
 6. Release: benchmarks, packaging, CI, license audit.

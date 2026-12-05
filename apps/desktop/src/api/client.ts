@@ -36,6 +36,12 @@ export type OptimizationSummary = Schemas["OptimizationSummary"];
 export type OptimizationRecord = Schemas["OptimizationRecord"];
 export type OptimizationChange = Schemas["Change"];
 export type OptimizationFlag = Schemas["Flag"];
+export type TokenMethod = Schemas["TokenMethod"];
+export type TokenizerStatus = Schemas["TokenizerStatus"];
+export type TokenCounts = Schemas["TokenCounts"];
+export type TokenTotals = Schemas["TokenTotals"];
+export type FolderTokenReport = Schemas["FolderTokenReport"];
+export type FileTokens = Schemas["FileTokens"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

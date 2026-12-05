@@ -553,6 +553,15 @@ def test_token_estimates(client: TestClient, pdf_tree: Path, tmp_path: Path) -> 
     )
     assert exported.status_code == 200
     assert json.loads(destination.read_text())["tokens"]["tokenizer"] == "o200k_base"
+    exported = client.post(
+        f"{API_PREFIX}/results/report/export",
+        json={"output": output, "path": str(destination), "tokenizer": "approx"},
+    )
+    assert json.loads(destination.read_text())["tokens"]["tokenizer"] == "approx"
+    markdown = client.get(
+        f"{API_PREFIX}/results/report/markdown", params={"output": output, "tokenizer": "approx"}
+    )
+    assert "Approximate (no tokenizer)" in markdown.text
 
     bad = _submit(client, pdf_tree, options={"engine": "fake", "tokenizer": "gpt-9"})
     assert bad.status_code == 422

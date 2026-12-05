@@ -2611,6 +2611,17 @@
             "format": "path",
             "title": "Path",
             "type": "string"
+          },
+          "tokenizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokenizer"
           }
         },
         "required": [
@@ -5052,7 +5063,7 @@
     },
     "/api/v1/results/report/markdown": {
       "get": {
-        "description": "The folder's quality report as Markdown, with every stored finding and token\nestimates (settings' tokenizer, else the approximation).",
+        "description": "The folder's quality report as Markdown, with every stored finding and token\nestimates (with ``tokenizer``, else the settings' one; the approximation when that\ncannot be loaded).",
         "operationId": "quality_report_markdown_api_v1_results_report_markdown_get",
         "parameters": [
           {
@@ -5065,6 +5076,24 @@
               "format": "path",
               "title": "Output",
               "type": "string"
+            }
+          },
+          {
+            "description": "Tokenizer id; the one in the settings when omitted.",
+            "in": "query",
+            "name": "tokenizer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Tokenizer id; the one in the settings when omitted.",
+              "title": "Tokenizer"
             }
           }
         ],

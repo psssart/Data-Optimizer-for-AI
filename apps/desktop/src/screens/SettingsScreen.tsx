@@ -1,7 +1,8 @@
-import { AlertTriangle, Check, Loader2, RotateCw, Save } from "lucide-react";
+import { AlertTriangle, Check, Download, Loader2, RotateCw, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { call, type ApiClient, type Health, type Settings } from "@/api/client";
+import { useTokenizers } from "@/api/useTokenizers";
 import { useBackend, type BackendStatus } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,7 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ESTIMATE_NOTE } from "@/lib/tokens";
 
 export function SettingsScreen() {
   const { status, client, restart } = useBackend();
@@ -134,63 +143,179 @@ function SettingsForm({ client }: { client: ApiClient }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Scanning and inspection</CardTitle>
-        <CardDescription>Stored in the user configuration directory.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-5">
-        <ToggleRow
-          id="skip-hidden"
-          label="Skip hidden files and folders"
-          checked={settings.scan.skip_hidden}
-          onChange={(skip_hidden) =>
-            update({ ...settings, scan: { ...settings.scan, skip_hidden } })
-          }
-        />
-        <ToggleRow
-          id="follow-symlinks"
-          label="Follow symbolic links"
-          hint="Loops are detected and reported."
-          checked={settings.scan.follow_symlinks}
-          onChange={(follow_symlinks) =>
-            update({ ...settings, scan: { ...settings.scan, follow_symlinks } })
-          }
-        />
-        <div className="grid gap-1.5">
-          <Label htmlFor="min-chars">Minimum characters for a page to count as having text</Label>
-          <Input
-            id="min-chars"
-            type="number"
-            min={1}
-            className="w-32"
-            value={settings.inspection.min_chars_per_page}
-            onChange={(e) =>
-              update({
-                ...settings,
-                inspection: { min_chars_per_page: Number.parseInt(e.target.value, 10) || 1 },
-              })
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Scanning and inspection</CardTitle>
+          <CardDescription>Stored in the user configuration directory.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-5">
+          <ToggleRow
+            id="skip-hidden"
+            label="Skip hidden files and folders"
+            checked={settings.scan.skip_hidden}
+            onChange={(skip_hidden) =>
+              update({ ...settings, scan: { ...settings.scan, skip_hidden } })
             }
           />
+          <ToggleRow
+            id="follow-symlinks"
+            label="Follow symbolic links"
+            hint="Loops are detected and reported."
+            checked={settings.scan.follow_symlinks}
+            onChange={(follow_symlinks) =>
+              update({ ...settings, scan: { ...settings.scan, follow_symlinks } })
+            }
+          />
+          <div className="grid gap-1.5">
+            <Label htmlFor="min-chars">Minimum characters for a page to count as having text</Label>
+            <Input
+              id="min-chars"
+              type="number"
+              min={1}
+              className="w-32"
+              value={settings.inspection.min_chars_per_page}
+              onChange={(e) =>
+                update({
+                  ...settings,
+                  inspection: { min_chars_per_page: Number.parseInt(e.target.value, 10) || 1 },
+                })
+              }
+            />
+            <p className="text-xs text-muted-foreground">
+              Pages below this are treated as scanned (no text layer).
+            </p>
+          </div>
+          <div className="text-sm text-muted-foreground">
+            File types: {settings.scan.extensions.join(", ")}
+          </div>
+        </CardContent>
+      </Card>
+      <TokensCard
+        client={client}
+        tokenizer={settings.tokens.tokenizer}
+        onTokenizer={(tokenizer) => update({ ...settings, tokens: { tokenizer } })}
+      />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex items-center gap-3">
+        <Button onClick={save} disabled={saving}>
+          {saving ? <Loader2 className="animate-spin" /> : <Save />}
+          Save
+        </Button>
+        {saved && (
+          <span className="flex items-center gap-1 text-sm text-emerald-600">
+            <Check className="size-4" /> Saved
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+function TokensCard({
+  client,
+  tokenizer,
+  onTokenizer,
+}: {
+  client: ApiClient;
+  tokenizer: string;
+  onTokenizer: (tokenizer: string) => void;
+}) {
+  const { tokenizers, error, busy, download, remove } = useTokenizers(client);
+  const chosen = tokenizers?.find((t) => t.id === tokenizer);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Token estimates</CardTitle>
+        <CardDescription>{ESTIMATE_NOTE}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <div className="grid gap-1.5">
+          <Label htmlFor="tokenizer">Tokenizer</Label>
+          <Select value={tokenizer} onValueChange={onTokenizer} disabled={!tokenizers}>
+            <SelectTrigger id="tokenizer" className="w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(tokenizers ?? []).map((t) => (
+                <SelectItem key={t.id} value={t.id} disabled={t.state !== "available"}>
+                  {t.name}
+                  {t.state !== "available" && " (download first)"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <p className="text-xs text-muted-foreground">
-            Pages below this are treated as scanned (no text layer).
+            Counts new conversions and is the default of the Preview and Quality Report. Choose the
+            one of the model you will use; the approximation suits any model roughly.
           </p>
-        </div>
-        <div className="text-sm text-muted-foreground">
-          File types: {settings.scan.extensions.join(", ")}
-        </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex items-center gap-3">
-          <Button onClick={save} disabled={saving}>
-            {saving ? <Loader2 className="animate-spin" /> : <Save />}
-            Save
-          </Button>
-          {saved && (
-            <span className="flex items-center gap-1 text-sm text-emerald-600">
-              <Check className="size-4" /> Saved
-            </span>
+          {chosen && chosen.state !== "available" && (
+            <p className="text-xs text-amber-700">
+              {chosen.name} is not downloaded: conversions record a warning instead of counts, and
+              reports use the approximation until it is.
+            </p>
           )}
         </div>
+        <div className="grid divide-y rounded-lg border">
+          {!tokenizers && !error && (
+            <Loader2 className="m-3 size-4 animate-spin text-muted-foreground" />
+          )}
+          {(tokenizers ?? []).map((t) => (
+            <div key={t.id} className="flex items-start gap-3 p-3 text-sm">
+              <div className="grid flex-1 gap-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{t.name}</span>
+                  {t.state === "available" && (
+                    <Badge variant="secondary">{t.downloadable ? "downloaded" : "built in"}</Badge>
+                  )}
+                  {t.state === "not_downloaded" && <Badge variant="outline">not downloaded</Badge>}
+                  {t.state === "broken" && <Badge variant="destructive">damaged</Badge>}
+                </div>
+                <p className="text-xs text-muted-foreground">{t.description}</p>
+                {t.license && (
+                  <p className="text-xs text-muted-foreground">
+                    License: {t.license}
+                    {t.source_url && (
+                      <>
+                        {" "}
+                        · from <span className="font-mono break-all">{t.source_url}</span>
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+              {t.downloadable &&
+                (t.state === "available" ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => remove(t.id)}
+                  >
+                    {busy === t.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                    Remove
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => download(t.id)}
+                  >
+                    {busy === t.id ? <Loader2 className="animate-spin" /> : <Download />}
+                    {t.state === "broken" ? "Download again" : "Download"}
+                  </Button>
+                ))}
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A vocabulary is downloaded once (a few MB) and checked against a pinned SHA-256; counting
+          then runs offline. Anthropic, Google and other providers publish no local tokenizer for
+          their current models: use the approximation for them.
+        </p>
+        {error && <p className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>
   );

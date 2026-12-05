@@ -24,6 +24,7 @@ import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
+import { TokensInfo } from "@/preview/TokensInfo";
 
 import { PROFILES } from "./ConversionScreen";
 
@@ -236,6 +237,12 @@ export function PreviewScreen({
       {detail && output && client && (
         <>
           <ResultInfo detail={detail} />
+          <TokensInfo
+            client={client}
+            output={output}
+            file={detail.relative_path}
+            version={detail.converted_at}
+          />
           {detail.optimization_record && (
             <OptimizationPanel record={detail.optimization_record} onPage={showPage} />
           )}

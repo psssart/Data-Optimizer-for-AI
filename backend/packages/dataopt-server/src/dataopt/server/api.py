@@ -179,6 +179,8 @@ class ReportExportRequest(BaseModel):
     """Output folder of a conversion."""
     path: Path
     """Absolute destination, ``.md`` (Markdown) or ``.json``."""
+    tokenizer: str | None = None
+    """Tokenizer of the token estimates; the one in the settings when omitted."""
 
 
 class ReportExportResponse(BaseModel):
@@ -361,9 +363,11 @@ def create_app(config: ServerConfig) -> FastAPI:
         except TokenizerError as exc:
             raise _tokenizer_error(exc) from exc
 
-    def tokens_for_report(output: Path, settings: Settings) -> FolderTokenReport:
+    def tokens_for_report(
+        output: Path, settings: Settings, tokenizer: str | None
+    ) -> FolderTokenReport:
         return report_tokens(
-            services.data_dir, output, services.tokenizers, settings.tokens.tokenizer
+            services.data_dir, output, services.tokenizers, tokenizer or settings.tokens.tokenizer
         )
 
     # --- jobs (fixed paths before /jobs/{job_id}) ---
@@ -561,6 +565,11 @@ def create_app(config: ServerConfig) -> FastAPI:
         except ResultError as exc:
             raise _result_error(exc) from exc
 
+    TokenizerParam = Annotated[
+        str | None,
+        Query(description="Tokenizer id; the one in the settings when omitted."),
+    ]
+
     @private.get(
         "/results/report/markdown",
         tags=["results"],
@@ -571,12 +580,16 @@ def create_app(config: ServerConfig) -> FastAPI:
         },
     )
     def quality_report_markdown(
-        output: OutputParam, settings: Annotated[Settings, Depends(current_settings)]
+        output: OutputParam,
+        settings: Annotated[Settings, Depends(current_settings)],
+        tokenizer: TokenizerParam = None,
     ) -> PlainTextResponse:
         """The folder's quality report as Markdown, with every stored finding and token
-        estimates (settings' tokenizer, else the approximation)."""
+        estimates (with ``tokenizer``, else the settings' one; the approximation when that
+        cannot be loaded)."""
         try:
-            text = render_markdown(services.data_dir, output, tokens_for_report(output, settings))
+            tokens = tokens_for_report(output, settings, tokenizer)
+            text = render_markdown(services.data_dir, output, tokens)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
@@ -593,16 +606,12 @@ def create_app(config: ServerConfig) -> FastAPI:
         """Write the folder's quality report to a file the user chose (``.md`` or ``.json``),
         with token estimates."""
         try:
-            tokens = tokens_for_report(request.output, settings)
+            tokens = tokens_for_report(request.output, settings, request.tokenizer)
             path = export_report(services.data_dir, request.output, request.path, tokens)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return ReportExportResponse(path=str(path))
 
-    TokenizerParam = Annotated[
-        str | None,
-        Query(description="Tokenizer id; the one in the settings when omitted."),
-    ]
     token_errors = {**result_errors, 409: {"model": ErrorResponse}}
 
     @private.get(

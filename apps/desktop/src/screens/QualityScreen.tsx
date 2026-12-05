@@ -23,6 +23,7 @@ import {
   type FolderQualityReport,
   type QualityReport,
 } from "@/api/client";
+import { useTokenizers } from "@/api/useTokenizers";
 import { useBackend } from "@/backend/BackendContext";
 import { FindingsList } from "@/components/FindingsList";
 import { QualityBadge, statusTextClass } from "@/components/QualityBadge";
@@ -43,7 +44,9 @@ import {
   staleFiles,
   type FileFilter,
 } from "@/lib/quality";
+import { effectiveTokenizer } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
+import { TokensSection } from "@/quality/TokensSection";
 
 const STATUS_LABEL: Record<CheckStatus, string> = {
   fail: "Fail",
@@ -135,6 +138,19 @@ export function QualityScreen({
   const [running, setRunning] = useState(false);
   const cancelRef = useRef(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const { tokenizers } = useTokenizers(client);
+  const [preferred, setPreferred] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!client) return;
+    call(client.GET("/api/v1/settings")).then(
+      (settings) => setPreferred((current) => current ?? settings.tokens.tokenizer),
+      () => undefined,
+    );
+  }, [client]);
+  // The settings' tokenizer, or the approximation while it is not downloaded. Copy and
+  // Save use the same one, so a saved report has the numbers shown here.
+  const tokenizer = tokenizers ? effectiveTokenizer(tokenizers, preferred ?? "") : null;
 
   useEffect(() => setDraft(output), [output]);
   useEffect(() => {
@@ -200,7 +216,7 @@ export function QualityScreen({
     setNotice(null);
     try {
       const { data, error, response } = await client.GET("/api/v1/results/report/markdown", {
-        params: { query: { output: folder } },
+        params: { query: { output: folder, tokenizer: tokenizer ?? undefined } },
         parseAs: "text",
       });
       if (typeof data !== "string" || !response.ok) {
@@ -227,7 +243,9 @@ export function QualityScreen({
     if (!path) return;
     try {
       const saved = await call(
-        client.POST("/api/v1/results/report/export", { body: { output: folder, path } }),
+        client.POST("/api/v1/results/report/export", {
+          body: { output: folder, path, tokenizer },
+        }),
       );
       setNotice({ text: `Report saved to ${saved.path}` });
     } catch (exc) {
@@ -429,9 +447,18 @@ export function QualityScreen({
             </div>
           </section>
 
-          <p className="text-xs text-muted-foreground">
-            Checks version {report.qa_version}. Token statistics are planned for Phase 5.
-          </p>
+          {client && folder && tokenizers && tokenizer && (
+            <TokensSection
+              client={client}
+              output={folder}
+              tokenizers={tokenizers}
+              tokenizer={tokenizer}
+              onTokenizer={setPreferred}
+              version={report.generated_at}
+            />
+          )}
+
+          <p className="text-xs text-muted-foreground">Checks version {report.qa_version}.</p>
         </>
       )}
     </div>

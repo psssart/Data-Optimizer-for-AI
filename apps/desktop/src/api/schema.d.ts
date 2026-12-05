@@ -311,7 +311,8 @@ export interface paths {
         /**
          * Quality Report Markdown
          * @description The folder's quality report as Markdown, with every stored finding and token
-         *     estimates (settings' tokenizer, else the approximation).
+         *     estimates (with ``tokenizer``, else the settings' one; the approximation when that
+         *     cannot be loaded).
          */
         get: operations["quality_report_markdown_api_v1_results_report_markdown_get"];
         put?: never;
@@ -1632,6 +1633,8 @@ export interface components {
              * Format: path
              */
             path: string;
+            /** Tokenizer */
+            tokenizer?: string | null;
         };
         /** ReportExportResponse */
         ReportExportResponse: {
@@ -3146,6 +3149,8 @@ export interface operations {
             query: {
                 /** @description Output folder of a conversion. */
                 output: string;
+                /** @description Tokenizer id; the one in the settings when omitted. */
+                tokenizer?: string | null;
             };
             header?: never;
             path?: never;

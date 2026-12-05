@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 
-import { call, type JobStats, type Manifest } from "@/api/client";
+import { call, type JobStats, type Manifest, type TokenTotals } from "@/api/client";
 import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useJobs } from "@/jobs/JobsContext";
 import { isActive } from "@/jobs/state";
 import { plural } from "@/lib/format";
+import { compactTokens, pickTotals } from "@/lib/tokens";
 
 interface Stat {
   label: string;
@@ -14,11 +15,38 @@ interface Stat {
   note: string;
 }
 
+function tokensCard(totals: TokenTotals | null): Stat {
+  const label = "Estimated tokens saved";
+  if (!totals) return { label, value: "—", note: "estimate, not measured API usage" };
+  const share =
+    totals.saved < 0
+      ? `optimized Markdown is ${Math.abs(totals.reduction_percent)} % longer`
+      : `${totals.reduction_percent} % of ${compactTokens(totals.raw)} converted`;
+  return {
+    label,
+    value: compactTokens(totals.saved),
+    note:
+      `${share} in ${plural(totals.files, "file")}, ${totals.tokenizer}` +
+      `${totals.method === "approximation" ? " (approximation)" : ""}; ` +
+      "estimate, not measured API usage",
+  };
+}
+
 export function Dashboard({ manifest }: { manifest: Manifest | null }) {
   const { client } = useBackend();
   const { jobs, historyVersion } = useJobs();
   const [stats, setStats] = useState<JobStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tokenizer, setTokenizer] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!client) return;
+    // Only picks which tokenizer's totals to show; without it the most used one is shown.
+    call(client.GET("/api/v1/settings")).then(
+      (settings) => setTokenizer(settings.tokens.tokenizer),
+      () => setTokenizer(null),
+    );
+  }, [client]);
 
   // Reload when a job finishes or is removed; running jobs show in the queue.
   useEffect(() => {
@@ -58,7 +86,7 @@ export function Dashboard({ manifest }: { manifest: Manifest | null }) {
       note: stats?.cancelled ? `${stats.cancelled} cancelled` : history,
     },
     { label: "Total pages", value: value(stats?.pages_converted), note: "in converted files" },
-    { label: "Estimated tokens saved", value: "—", note: "estimate, not measured API usage" },
+    tokensCard(stats ? pickTotals(stats.tokens, tokenizer) : null),
   ];
 
   return (
