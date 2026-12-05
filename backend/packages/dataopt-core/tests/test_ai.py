@@ -14,6 +14,10 @@ from pydantic import ValidationError
 
 from dataopt.core.ai import (
     AI_DIR,
+    AIRunConflict,
+    AIRunManager,
+    AIRunNotFound,
+    AIRunState,
     AISettings,
     Completion,
     CompressTask,
@@ -116,7 +120,7 @@ def test_check_rejects(change: Any, reason: str) -> None:
 
 def _raw_dir(tmp_path: Path, markdown: str = DOCUMENT) -> Path:
     raw_dir = tmp_path / "raw"
-    raw_dir.mkdir()
+    raw_dir.mkdir(parents=True)
     (raw_dir / "raw.md").write_text(markdown, encoding="utf-8")
     blocks = [
         {
@@ -349,3 +353,107 @@ def test_unreachable_provider_is_fatal() -> None:
             [Message(role="user", content="x")], max_tokens=20
         )
     assert error.value.code == "unreachable" and error.value.fatal
+
+
+# --- background runs --------------------------------------------------------------------
+
+
+def test_run_manager_runs_one_at_a_time_and_cancels(tmp_path: Path) -> None:
+    gate = threading.Event()
+    entered = threading.Event()
+
+    def blocking(messages: Sequence[Message]) -> str:
+        entered.set()
+        gate.wait(5)
+        return _shorter(messages)
+
+    first, second = _raw_dir(tmp_path / "a"), _raw_dir(tmp_path / "b")
+    manager = AIRunManager()
+    try:
+        running = manager.start(
+            raw_dir=first,
+            file="a.pdf",
+            provider=ScriptedProvider(blocking),
+            output="/out",
+            task=CompressTask(),
+            provider_id="p",
+        )
+        queued = manager.start(
+            raw_dir=second,
+            file="b.pdf",
+            provider=ScriptedProvider(_shorter),
+            output="/out",
+            task=CompressTask(),
+            provider_id="p",
+        )
+        with pytest.raises(AIRunConflict):
+            manager.start(
+                raw_dir=first,
+                file="a.pdf",
+                provider=ScriptedProvider(_shorter),
+                output="/out",
+                task=CompressTask(),
+                provider_id="p",
+            )
+        assert entered.wait(5)
+        assert manager.get(running.id).state is AIRunState.RUNNING
+        assert manager.get(running.id).total == 2
+
+        assert manager.cancel(queued.id).state is AIRunState.CANCELLED
+        manager.cancel(running.id)
+        gate.set()
+        done = manager.wait(running.id)
+        assert done.state is AIRunState.CANCELLED and done.message == "Cancelled."
+        assert done.counts == {"rewritten": 1, "not_sent": 1}
+        # A cancelled run keeps what it did, marked so; the queued one never ran.
+        stored = read_ai_result(first, CompressTask())
+        assert stored is not None and stored.record.status is RunStatus.CANCELLED
+        assert read_ai_result(second, CompressTask()) is None
+        assert [r.id for r in manager.list(file="a.pdf")] == [running.id]
+        assert [r.id for r in manager.list()] == [queued.id, running.id]
+        with pytest.raises(AIRunNotFound):
+            manager.get("nope")
+    finally:
+        gate.set()
+        manager.close(5)
+
+
+def test_run_manager_reports_failures(tmp_path: Path) -> None:
+    def down(messages: Sequence[Message]) -> str:
+        raise ProviderError("unreachable", "Server down.", fatal=True)
+
+    manager = AIRunManager()
+    try:
+        failed = manager.start(
+            raw_dir=_raw_dir(tmp_path / "a"),
+            file="a.pdf",
+            provider=ScriptedProvider(down),
+            output="/out",
+            task=CompressTask(),
+            provider_id="p",
+        )
+        assert manager.wait(failed.id).state is AIRunState.FAILED
+        assert manager.get(failed.id).message == "Server down."
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        no_input = manager.start(
+            raw_dir=empty,
+            file="b.pdf",
+            provider=ScriptedProvider(_shorter),
+            output="/out",
+            task=CompressTask(),
+            provider_id="p",
+        )
+        run = manager.wait(no_input.id)
+        assert run.state is AIRunState.FAILED and "Cannot read" in (run.message or "")
+    finally:
+        manager.close(5)
+    with pytest.raises(RuntimeError):
+        manager.start(
+            raw_dir=tmp_path,
+            file="c.pdf",
+            provider=ScriptedProvider(_shorter),
+            output="/out",
+            task=CompressTask(),
+            provider_id="p",
+        )

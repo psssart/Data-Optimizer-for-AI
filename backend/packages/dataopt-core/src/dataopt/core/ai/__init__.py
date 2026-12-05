@@ -3,8 +3,11 @@
 A task (``tasks``) rewrites prose paragraphs (``paragraphs``) through a configured
 language-model provider (``providers``); the runner (``runner``) checks every answer and
 stores the result in ``ai/`` next to the raw output, apart from the exported Markdown.
+Runs (``runs``) go one at a time in the background; ``export`` saves a result where the
+user chooses.
 """
 
+from dataopt.core.ai.export import export_ai_result
 from dataopt.core.ai.paragraphs import Masked, Paragraph, check_rewrite, mask, paragraphs, unmask
 from dataopt.core.ai.providers import (
     AISettings,
@@ -35,6 +38,7 @@ from dataopt.core.ai.runner import (
     read_ai_result,
     run_ai_task,
 )
+from dataopt.core.ai.runs import AIRun, AIRunConflict, AIRunManager, AIRunNotFound, AIRunState
 from dataopt.core.ai.tasks import TASKS, AITask, CompressTask, TaskInfo
 
 __all__ = [
@@ -44,6 +48,11 @@ __all__ = [
     "AIInputError",
     "AIRecord",
     "AIResult",
+    "AIRun",
+    "AIRunConflict",
+    "AIRunManager",
+    "AIRunNotFound",
+    "AIRunState",
     "AISettings",
     "AITask",
     "Completion",
@@ -65,6 +74,7 @@ __all__ = [
     "TaskInfo",
     "Usage",
     "check_rewrite",
+    "export_ai_result",
     "is_loopback_url",
     "mask",
     "open_provider",

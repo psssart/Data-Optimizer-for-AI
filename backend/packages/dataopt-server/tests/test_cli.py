@@ -4,14 +4,12 @@ import io
 import json
 import shutil
 import sys
-import threading
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import PageSpec, build_pdf
+from dataopt.core.testing import PageSpec, build_pdf, openai_stub
 from dataopt.server.cli import EXIT_OK, EXIT_PROBLEMS, EXIT_USAGE, _page_ranges, main
 
 TEXT = ["Some lecture text that is long enough to count as a text layer."]
@@ -30,6 +28,13 @@ def university(tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(build_pdf(pages))
     return root
+
+
+@pytest.fixture
+def llm() -> Iterator[str]:
+    """A local OpenAI-compatible server that drops a few words."""
+    with openai_stub(lambda text: text.replace("long enough to ", "")) as url:
+        yield url
 
 
 def run(*argv: str, settings: Path) -> tuple[int, str]:
@@ -436,37 +441,6 @@ def test_engine_install_prepare_uninstall(
 
 
 # --- AI-assisted optimization ----------------------------------------------------------
-
-
-class _Shorten(BaseHTTPRequestHandler):
-    """An OpenAI-compatible server that drops a few words."""
-
-    def do_POST(self) -> None:
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        text = body["messages"][-1]["content"].replace("long enough to ", "")
-        payload = json.dumps(
-            {
-                "choices": [{"message": {"content": text}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 40, "completion_tokens": 10},
-            }
-        ).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def log_message(self, *args: object) -> None:
-        pass
-
-
-@pytest.fixture
-def llm() -> Iterator[str]:
-    httpd = HTTPServer(("127.0.0.1", 0), _Shorten)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{httpd.server_address[1]}/v1"
-    httpd.shutdown()
-    httpd.server_close()
 
 
 def test_ai_commands(university: Path, tmp_path: Path, data_dir: Path, llm: str) -> None:

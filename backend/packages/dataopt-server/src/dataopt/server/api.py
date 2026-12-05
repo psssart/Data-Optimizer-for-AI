@@ -27,14 +27,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from dataopt.core.ai import (
     TASKS,
     AIResult,
+    AIRun,
+    AIRunConflict,
+    AIRunManager,
+    AIRunNotFound,
+    ProviderError,
     ProviderStatus,
     TaskInfo,
+    export_ai_result,
+    open_provider,
     provider_statuses,
     read_ai_result,
 )
@@ -196,6 +203,24 @@ class ReportExportResponse(BaseModel):
     path: str
 
 
+class AIRunRequest(BaseModel):
+    output: Path
+    file: str
+    task: str
+    provider: str | None = None
+    """A configured provider id; the default provider when omitted."""
+    min_chars: int = Field(default=200, ge=1, le=100_000)
+    """Shorter paragraphs are not sent."""
+
+
+class AIExportRequest(BaseModel):
+    output: Path
+    file: str
+    task: str
+    path: Path
+    """Absolute ``.md`` destination chosen by the user."""
+
+
 # --- services --------------------------------------------------------------------------
 
 
@@ -209,6 +234,7 @@ class Services:
         self._lock = threading.Lock()
         self._store: JobStore | None = None
         self._jobs: JobQueue | None = None
+        self._ai_runs: AIRunManager | None = None
         self._closed = False
 
     @property
@@ -221,12 +247,23 @@ class Services:
                 self._jobs = JobQueue(self._store, lambda: EngineManager(self.data_dir))
             return self._jobs
 
+    @property
+    def ai_runs(self) -> AIRunManager:
+        with self._lock:
+            if self._closed:
+                raise ApiError(503, "shutting_down", "The application is shutting down.")
+            if self._ai_runs is None:
+                self._ai_runs = AIRunManager()
+            return self._ai_runs
+
     def close(self, timeout: float = 30.0) -> None:
         """Cancel the running job and end event streams. Safe to call more than once."""
         with self._lock:
             self._closed = True
-            jobs, store = self._jobs, self._store
-            self._jobs = self._store = None
+            jobs, store, ai_runs = self._jobs, self._store, self._ai_runs
+            self._jobs = self._store = self._ai_runs = None
+        if ai_runs is not None:
+            ai_runs.close(timeout)
         if jobs is not None:
             jobs.close(timeout)
         if store is not None:
@@ -711,6 +748,101 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise ApiError(404, "no_ai_result", f"No {task} result for {file}.")
         return found
 
+    ai_run_errors: dict[int | str, dict[str, Any]] = {
+        **result_errors,
+        409: {"model": ErrorResponse},
+    }
+
+    @private.post("/ai/runs", response_model=AIRun, tags=["ai"], responses=ai_run_errors)
+    def start_ai_run(
+        request: AIRunRequest, settings: Annotated[Settings, Depends(current_settings)]
+    ) -> AIRun:
+        """Start an AI task on one converted file in the background (one run at a time).
+
+        The provider is checked before anything is queued; the text is sent paragraph by
+        paragraph while the run goes. Poll ``/ai/runs/{run_id}``; the result is then at
+        ``/results/file/ai``.
+        """
+        if request.task not in TASKS:
+            raise ApiError(404, "unknown_task", f"Unknown AI task: {request.task}")
+        config = settings.ai.provider(request.provider)
+        if config is None:
+            if request.provider is None:
+                raise ApiError(
+                    404, "no_provider", "No provider given and no default provider configured."
+                )
+            raise ApiError(404, "unknown_provider", f"No provider {request.provider!r}.")
+        try:
+            raw_dir = result_dir(services.data_dir, request.output, request.file)
+            provider = open_provider(config)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        except ProviderError as exc:
+            raise ApiError(409, exc.code, exc.message) from exc
+        try:
+            return services.ai_runs.start(
+                raw_dir=raw_dir,
+                output=str(request.output),
+                file=request.file,
+                task=TASKS[request.task],
+                provider=provider,
+                provider_id=config.id,
+                min_chars=request.min_chars,
+            )
+        except AIRunConflict as exc:
+            raise ApiError(409, "ai_run_active", str(exc)) from exc
+
+    @private.get("/ai/runs", response_model=list[AIRun], tags=["ai"])
+    def ai_runs(
+        output: Annotated[Path | None, Query()] = None,
+        file: Annotated[str | None, Query()] = None,
+    ) -> list[AIRun]:
+        """Runs since the backend started, newest first (optionally of one file)."""
+        return services.ai_runs.list(None if output is None else str(output), file)
+
+    @private.get(
+        "/ai/runs/{run_id}",
+        response_model=AIRun,
+        tags=["ai"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def ai_run(run_id: str) -> AIRun:
+        try:
+            return services.ai_runs.get(run_id)
+        except AIRunNotFound as exc:
+            raise ApiError(404, "run_not_found", f"No AI run with id {run_id}.") from exc
+
+    @private.post(
+        "/ai/runs/{run_id}/cancel",
+        response_model=AIRun,
+        tags=["ai"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def cancel_ai_run(run_id: str) -> AIRun:
+        """A queued run stops at once; a running one before its next paragraph."""
+        try:
+            return services.ai_runs.cancel(run_id)
+        except AIRunNotFound as exc:
+            raise ApiError(404, "run_not_found", f"No AI run with id {run_id}.") from exc
+
+    @private.post(
+        "/results/file/ai/export",
+        response_model=ReportExportResponse,
+        tags=["results", "ai"],
+        responses={400: {"model": ErrorResponse}, **result_errors},
+    )
+    def export_result_ai(request: AIExportRequest) -> ReportExportResponse:
+        """Save an AI result to a ``.md`` file the user chose (never a converted file)."""
+        if request.task not in TASKS:
+            raise ApiError(404, "unknown_task", f"Unknown AI task: {request.task}")
+        try:
+            path = export_ai_result(
+                services.data_dir, request.output, request.file, TASKS[request.task], request.path
+            )
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+        return ReportExportResponse(path=str(path))
+
     binary = {"schema": {"type": "string", "format": "binary"}}
 
     @private.get(
@@ -779,6 +911,7 @@ _RESULT_STATUS = {
     "source_missing": 404,
     "result_invalid": 422,
     "not_checked": 404,
+    "no_ai_result": 404,
 }
 
 

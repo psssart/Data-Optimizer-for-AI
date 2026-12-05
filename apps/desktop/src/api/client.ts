@@ -42,6 +42,17 @@ export type TokenCounts = Schemas["TokenCounts"];
 export type TokenTotals = Schemas["TokenTotals"];
 export type FolderTokenReport = Schemas["FolderTokenReport"];
 export type FileTokens = Schemas["FileTokens"];
+export type AIRun = Schemas["AIRun"];
+export type AIRunState = Schemas["AIRunState"];
+export type AIResult = Schemas["AIResult"];
+export type AIRecord = Schemas["AIRecord"];
+export type ParagraphRecord = Schemas["ParagraphRecord"];
+export type ParagraphStatus = Schemas["ParagraphStatus"];
+export type ProviderConfig = Schemas["ProviderConfig"];
+export type ProviderStatus = Schemas["ProviderStatus"];
+export type AISettings = Schemas["AISettings"];
+export type TaskInfo = Schemas["TaskInfo"];
+export type Usage = Schemas["Usage"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

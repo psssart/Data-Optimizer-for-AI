@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from dataopt.core.ai import CompressTask, ScriptedProvider, run_ai_task
 from dataopt.core.results import result_dir
-from dataopt.core.testing import build_pdf
+from dataopt.core.testing import build_pdf, openai_stub
 from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
     API_PREFIX,
@@ -54,6 +54,13 @@ def pdf_tree(tmp_path: Path) -> Path:
     (root / "Lecture1.pdf").write_bytes(build_pdf([TEXT]))
     (root / "Math" / "Calculus.pdf").write_bytes(build_pdf([TEXT, None]))
     return root
+
+
+@pytest.fixture
+def llm() -> Iterator[str]:
+    """A local OpenAI-compatible server that drops a few words."""
+    with openai_stub(lambda text: text.replace("long enough to ", "")) as url:
+        yield url
 
 
 def test_health_is_public(client: TestClient) -> None:
@@ -610,3 +617,67 @@ def test_ai_tasks_providers_and_results(client: TestClient, pdf_tree: Path, tmp_
     assert result["record"]["counts"] == {"rewritten": 1} and not result["stale"]
     assert "long enough to" not in result["text"]
     assert (output / "Lecture1.md").read_text(encoding="utf-8") == exported  # not exported
+
+
+def test_ai_runs_and_export(client: TestClient, pdf_tree: Path, tmp_path: Path, llm: str) -> None:
+    _wait(client, _submit(client, pdf_tree, options={"engine": "fake"}).json()["id"])
+    output = pdf_tree.parent / "out"
+    exported = (output / "Lecture1.md").read_text(encoding="utf-8")
+    start = {"output": str(output), "file": "Lecture1.pdf", "task": "compress", "min_chars": 10}
+
+    none = client.post(f"{API_PREFIX}/ai/runs", json=start)
+    assert none.status_code == 404 and none.json()["error"]["code"] == "no_provider"
+    unknown = client.post(f"{API_PREFIX}/ai/runs", json={**start, "provider": "x"})
+    assert unknown.json()["error"]["code"] == "unknown_provider"
+
+    settings = client.get(f"{API_PREFIX}/settings").json()
+    settings["ai"] = {
+        "providers": [
+            {"id": "local", "base_url": llm, "model": "m"},
+            {"id": "remote", "base_url": "https://api.example.com/v1", "model": "m"},
+        ],
+        "default_provider": "local",
+    }
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 200
+    refused = client.post(f"{API_PREFIX}/ai/runs", json={**start, "provider": "remote"})
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "remote_not_allowed"
+    missing = client.post(f"{API_PREFIX}/ai/runs", json={**start, "file": "Nope.pdf"})
+    assert missing.status_code == 404
+
+    started = client.post(f"{API_PREFIX}/ai/runs", json=start)
+    assert started.status_code == 200, started.text
+    run_id = started.json()["id"]
+    deadline = time.monotonic() + 10
+    while (run := client.get(f"{API_PREFIX}/ai/runs/{run_id}").json())["state"] in (
+        "queued",
+        "running",
+    ):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert run["state"] == "completed", run
+    assert run["counts"] == {"rewritten": 1} and run["done"] == run["total"] == 1
+    listed = client.get(
+        f"{API_PREFIX}/ai/runs", params={"output": str(output), "file": "Lecture1.pdf"}
+    ).json()
+    assert [r["id"] for r in listed] == [run_id]
+    assert client.post(f"{API_PREFIX}/ai/runs/{run_id}/cancel").json()["state"] == "completed"
+    assert client.get(f"{API_PREFIX}/ai/runs/nope").status_code == 404
+
+    query = {"output": str(output), "file": "Lecture1.pdf", "task": "compress"}
+    result = client.get(f"{API_PREFIX}/results/file/ai", params=query).json()
+    assert result["record"]["usage"] == {"prompt_tokens": 40, "completion_tokens": 10}
+    assert (output / "Lecture1.md").read_text(encoding="utf-8") == exported  # not exported
+
+    export = f"{API_PREFIX}/results/file/ai/export"
+    over = client.post(export, json={**query, "path": str(output / "Lecture1.md")})
+    assert over.status_code == 400 and over.json()["error"]["code"] == "invalid_destination"
+    inside = tmp_path / "data" / "x.md"
+    assert client.post(export, json={**query, "path": str(inside)}).status_code == 400
+    wrong = client.post(export, json={**query, "path": str(tmp_path / "x.txt")})
+    assert wrong.status_code == 400
+    target = tmp_path / "Lecture1.compress.md"
+    saved = client.post(export, json={**query, "path": str(target)})
+    assert saved.status_code == 200, saved.text
+    assert target.read_text(encoding="utf-8") == result["text"]
+    assert (output / "Lecture1.md").read_text(encoding="utf-8") == exported

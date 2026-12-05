@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and the AI-assisted optimization architecture (providers, the `compress` task with mechanical checks, results stored apart; CLI and read API, no UI yet). Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -643,13 +643,33 @@ and the exported Markdown are never changed. Nothing exports an AI result automa
   by the provider) kept apart from the local estimated tokens before and after.
   `read_ai_result` returns it with `stale` when the input or the task version changed, and
   nothing when `ai/<task>.md` does not match its record.
-- Running a task from the desktop app (as a job) and reviewing or adopting a result are next.
+- **Background runs** (`runs`): `AIRunManager` runs one task at a time on its own worker
+  thread, apart from the conversion queue (a run needs no engine and mostly waits on the
+  provider). Runs are kept in memory only (`AIRun`: state `queued`/`running`/`completed`/
+  `cancelled`/`failed`, paragraphs `done` of `total`, message, counts); the desktop app polls
+  one while it is active and then reads the stored result. The same task cannot run twice at
+  once for a file (409 `ai_run_active`). Cancel stops a queued run at once and a running one
+  before its next paragraph; what was done is stored, marked `cancelled`. Closing the server
+  cancels every run.
+- **Export** (`export_ai_result`): only on request, to a path the user chose: an absolute `.md`
+  path in an existing folder, outside the app data and not any converted Markdown of the output
+  folder (`invalid_destination`). A stale result is saved as it is; the UI says it is outdated.
+- **Desktop app**: Settings → *AI providers* adds, edits and removes providers and chooses the
+  default (a remote server needs *Allow this remote server*, with a warning that documents are
+  sent to it; usability shown for the saved settings). Preview → *AI compression*: provider,
+  Run/Cancel with progress, the result's status and `outdated` badge, provider, counts, local
+  token estimates next to the provider-measured usage, the note, every sent paragraph with its
+  page, status, reasons and before/after, and Copy or Save as….
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /ai/tasks` | Task ids, names, descriptions, versions. |
 | `GET /ai/providers` | Configured providers, whether each is local, default and usable now (nothing is sent to check). |
 | `GET /results/file/ai?output=&file=&task=` | `AIResult` of one converted file (404 `no_ai_result`, `unknown_task`). |
+| `POST /ai/runs` | Start a run: `{output, file, task, provider?, min_chars}` → `AIRun` (404 `unknown_task`, `no_provider`, `unknown_provider`, result errors; 409 provider codes such as `remote_not_allowed`, `missing_api_key`, and `ai_run_active`). |
+| `GET /ai/runs?output=&file=` | Runs kept in memory, newest first. |
+| `GET /ai/runs/{id}`, `POST /ai/runs/{id}/cancel` | One run (404 `run_not_found`); cancel it. |
+| `POST /results/file/ai/export` | Save a stored result to `{path}` chosen by the user (404 `no_ai_result`, 400 `invalid_destination`). |
 
 ## Output layout
 
@@ -723,5 +743,5 @@ or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `ai run`: 
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization architecture (done; UI next).
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization (done).
 6. Release: benchmarks, packaging, CI, license audit.

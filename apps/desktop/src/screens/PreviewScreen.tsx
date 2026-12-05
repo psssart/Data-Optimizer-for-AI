@@ -20,6 +20,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AIPanel } from "@/preview/AIPanel";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
@@ -246,6 +247,13 @@ export function PreviewScreen({
           {detail.optimization_record && (
             <OptimizationPanel record={detail.optimization_record} onPage={showPage} />
           )}
+          <AIPanel
+            client={client}
+            output={output}
+            file={detail.relative_path}
+            version={detail.converted_at}
+            onPage={showPage}
+          />
           <QualityPanel
             report={detail.quality_report ?? null}
             checking={checking}
