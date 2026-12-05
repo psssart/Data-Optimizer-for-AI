@@ -89,9 +89,15 @@ class MathSpan:
         return _DELIMITERS.sub("", self.source.strip())
 
 
+def mask_code(markdown: str) -> str:
+    """``markdown`` with code spans and fenced code blanked out, keeping every offset and
+    line break."""
+    return _CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), markdown)
+
+
 def math_spans(markdown: str) -> list[MathSpan]:
     """Math in ``markdown``, outside code spans and fenced code."""
-    masked = _CODE.sub(lambda m: " " * len(m.group()), markdown)
+    masked = mask_code(markdown)
     spans: list[MathSpan] = []
     for match in MATH.finditer(masked):
         source = markdown[match.start() : match.end()]

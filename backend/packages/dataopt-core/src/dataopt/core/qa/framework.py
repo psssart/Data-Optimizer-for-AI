@@ -27,7 +27,7 @@ from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityRep
 from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 3
+QA_VERSION = 4
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"
@@ -113,8 +113,9 @@ def default_checks() -> list[QualityCheck]:
     from dataopt.core.qa.coverage import TextCoverageCheck
     from dataopt.core.qa.formulas import FormulaCheck
     from dataopt.core.qa.numbers import NumericCheck
+    from dataopt.core.qa.tables import TableCheck
 
-    return [TextCoverageCheck(), NumericCheck(), FormulaCheck()]
+    return [TextCoverageCheck(), NumericCheck(), FormulaCheck(), TableCheck()]
 
 
 # --- stored raw output ----------------------------------------------------------------

@@ -292,6 +292,7 @@ def test_quality_is_listed_and_can_be_checked_again(converted: tuple[Path, Path]
         "text_coverage": "unverifiable",
         "numbers": "unverifiable",
         "formulas": "pass",
+        "tables": "pass",
     }
     detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.quality_report is not None
