@@ -1,4 +1,4 @@
-"""Reading conversion results back from an output tree."""
+"""Reading conversion results back from an output folder's workspace."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from dataopt.core.results import (
 )
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import build_pdf
+from dataopt.core.workspace import workspace_for
 from dataopt.engine_sdk.models import Block, BlockType
 
 TEXT = "Some lecture text that is long enough to count as a text layer."
@@ -133,7 +134,7 @@ def test_empty_markdown() -> None:
     "path",
     [
         *("", "/abs.pdf", "../x.pdf", "a/../b.pdf", "a//b.pdf", "./a.pdf", "a/./b.pdf"),
-        *("a\\b.pdf", "C:/x.pdf", ".dataopt/raw/x.pdf", "x\0.pdf"),
+        *("a\\b.pdf", "C:/x.pdf", "x\0.pdf"),
     ],
 )
 def test_unsafe_relative_paths_are_rejected(path: str) -> None:
@@ -143,6 +144,15 @@ def test_unsafe_relative_paths_are_rejected(path: str) -> None:
 
 
 # --- with a real job ------------------------------------------------------------------
+
+
+def _data(output: Path) -> Path:
+    """The app data directory of the ``converted`` fixture."""
+    return output.parent / "data"
+
+
+def _raw(output: Path, relative_path: str) -> Path:
+    return workspace_for(_data(output), output).raw_dir(relative_path)
 
 
 @pytest.fixture
@@ -166,94 +176,94 @@ def converted(tmp_path: Path) -> tuple[Path, Path]:
 
 def test_list_results(converted: tuple[Path, Path]) -> None:
     _, output = converted
-    results = list_results(output)
+    results = list_results(_data(output), output)
     assert [r.relative_path for r in results] == ["Lecture1.pdf", "Math/Calculus.pdf"]
     first = results[0]
     assert first.output_relative_path == "Lecture1.md"
-    assert first.raw_dir == ".dataopt/raw/Lecture1.pdf"
+    assert first.raw_dir == str(_raw(output, "Lecture1.pdf").resolve())
     assert first.engine_id == "fake"
     assert first.page_count == 2
     assert first.profile == "balanced"
 
 
 def test_list_results_of_an_unconverted_folder(tmp_path: Path) -> None:
-    assert list_results(tmp_path) == []
+    assert list_results(tmp_path / "data", tmp_path) == []
     with pytest.raises(ResultError) as info:
-        list_results(tmp_path / "nope")
+        list_results(tmp_path / "data", tmp_path / "nope")
     assert info.value.code == "output_not_found"
 
 
 def test_load_result(converted: tuple[Path, Path]) -> None:
     source, output = converted
-    detail = load_result(output, "Lecture1.pdf")
-    raw = (output / ".dataopt/raw/Lecture1.pdf/raw.md").read_text(encoding="utf-8")
+    detail = load_result(_data(output), output, "Lecture1.pdf")
+    raw = (_raw(output, "Lecture1.pdf") / "raw.md").read_text(encoding="utf-8")
     assert _join(detail.segments) == raw
     assert detail.page_mapping.pages_with_content == [1, 2]
     assert detail.export_state is ExportState.SAME
     assert detail.source_state is SourceState.UNCHANGED
     assert detail.source_path == str((source / "Lecture1.pdf").resolve())
-    assert source_pdf(output, "Lecture1.pdf") == (source / "Lecture1.pdf").resolve()
+    assert source_pdf(_data(output), output, "Lecture1.pdf") == (source / "Lecture1.pdf").resolve()
 
 
 def test_changes_after_conversion_are_reported(converted: tuple[Path, Path]) -> None:
     source, output = converted
     (output / "Lecture1.md").write_text("edited", encoding="utf-8")
     (source / "Lecture1.pdf").write_bytes(build_pdf([["Different"]]))
-    detail = load_result(output, "Lecture1.pdf")
+    detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.export_state is ExportState.DIFFERS
     assert detail.source_state is SourceState.MODIFIED
 
     (output / "Lecture1.md").unlink()
     (source / "Lecture1.pdf").unlink()
-    detail = load_result(output, "Lecture1.pdf")
+    detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.export_state is ExportState.MISSING
     assert detail.source_state is SourceState.MISSING
     with pytest.raises(ResultError) as info:
-        source_pdf(output, "Lecture1.pdf")
+        source_pdf(_data(output), output, "Lecture1.pdf")
     assert info.value.code == "source_missing"
 
 
 def test_without_the_job_report_the_source_is_unknown(converted: tuple[Path, Path]) -> None:
     _, output = converted
-    for report in (output / ".dataopt" / "reports").iterdir():
+    for report in workspace_for(_data(output), output).reports_dir.iterdir():
         report.unlink()
-    detail = load_result(output, "Lecture1.pdf")
+    detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.source_state is SourceState.UNKNOWN
     assert detail.source_path is None
     with pytest.raises(ResultError) as info:
-        source_pdf(output, "Lecture1.pdf")
+        source_pdf(_data(output), output, "Lecture1.pdf")
     assert info.value.code == "source_unknown"
 
 
 def test_unknown_and_unsafe_results(converted: tuple[Path, Path], tmp_path: Path) -> None:
     _, output = converted
     with pytest.raises(ResultError) as info:
-        load_result(output, "Nope.pdf")
+        load_result(_data(output), output, "Nope.pdf")
     assert info.value.code == "result_not_found"
 
     outside = tmp_path / "elsewhere"
     outside.mkdir()
-    os.symlink(outside, output / ".dataopt" / "raw" / "Escape.pdf")
+    os.symlink(outside, _raw(output, "Escape.pdf"))
     with pytest.raises(ResultError) as info:
-        load_result(output, "Escape.pdf")
+        load_result(_data(output), output, "Escape.pdf")
     assert info.value.code == "invalid_path"
 
 
 def test_broken_run_record(converted: tuple[Path, Path]) -> None:
     _, output = converted
-    (output / ".dataopt/raw/Lecture1.pdf/run.json").write_text("{", encoding="utf-8")
-    assert [r.relative_path for r in list_results(output)] == ["Math/Calculus.pdf"]
+    (_raw(output, "Lecture1.pdf") / "run.json").write_text("{", encoding="utf-8")
+    assert [r.relative_path for r in list_results(_data(output), output)] == ["Math/Calculus.pdf"]
     with pytest.raises(ResultError) as info:
-        load_result(output, "Lecture1.pdf")
+        load_result(_data(output), output, "Lecture1.pdf")
     assert info.value.code == "result_invalid"
 
 
 def test_assets_are_images_inside_the_result(converted: tuple[Path, Path]) -> None:
     _, output = converted
-    raw_dir = output / ".dataopt/raw/Lecture1.pdf"
+    raw_dir = _raw(output, "Lecture1.pdf")
     (raw_dir / "images").mkdir()
     (raw_dir / "images" / "fig 1.PNG").write_bytes(b"png")
-    path, media_type = result_asset(output, "Lecture1.pdf", "images/fig 1.PNG")
+    path, media_type = result_asset(_data(output), output, "Lecture1.pdf", "images/fig 1.PNG")
     assert path == (raw_dir / "images" / "fig 1.PNG").resolve()
     assert media_type == "image/png"
 
@@ -264,10 +274,10 @@ def test_assets_are_images_inside_the_result(converted: tuple[Path, Path]) -> No
         ("images/drawing.svg", "invalid_path"),
     ]:
         with pytest.raises(ResultError) as info:
-            result_asset(output, "Lecture1.pdf", asset)
+            result_asset(_data(output), output, "Lecture1.pdf", asset)
         assert info.value.code == code, asset
 
     os.symlink(output / "Lecture1.md", raw_dir / "escape.png")
     with pytest.raises(ResultError) as info:
-        result_asset(output, "Lecture1.pdf", "escape.png")
+        result_asset(_data(output), output, "Lecture1.pdf", "escape.png")
     assert info.value.code == "invalid_path"

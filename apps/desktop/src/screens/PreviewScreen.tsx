@@ -261,7 +261,6 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
   const profile = detail.profile
     ? (PROFILES[detail.profile as keyof typeof PROFILES]?.label ?? detail.profile)
     : null;
-  const options = Object.entries(detail.effective_engine_options ?? {});
 
   return (
     <div className="grid gap-2 text-xs">
@@ -288,11 +287,6 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
           · {mapping.located_blocks} of {plural(blocks, "block")} placed by page
           {mapping.hidden_blocks > 0 && `, ${mapping.hidden_blocks} hidden by the engine`}
         </span>
-        {options.length > 0 && (
-          <span title={JSON.stringify(detail.effective_engine_options, null, 2)}>
-            · {options.map(([key, value]) => `${key}=${String(value)}`).join(", ")}
-          </span>
-        )}
       </div>
       {detail.source_state === "modified" && (
         <p className="text-amber-700">

@@ -18,7 +18,7 @@ from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, SkippedPa
 
 OUTPUT_EXTENSION = ".md"
 INTERNAL_DIR_NAME = ".dataopt"
-"""Directory where the app stores raw outputs and reports inside the output root."""
+"""Where versions before 0.1 kept raw outputs inside the output root; never scanned."""
 
 
 class ScanConfigError(ValueError):

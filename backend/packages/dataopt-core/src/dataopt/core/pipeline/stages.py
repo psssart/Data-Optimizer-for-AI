@@ -33,7 +33,7 @@ from dataopt.core.pipeline.models import (
     RunRecord,
     Stage,
 )
-from dataopt.core.scanner import INTERNAL_DIR_NAME
+from dataopt.core.workspace import Workspace
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
     ConvertedDocument,
@@ -52,32 +52,15 @@ class EngineSelectionError(RuntimeError):
 
 
 class UnsafeOutputPathError(RuntimeError):
-    """An output path would land outside the output tree or inside internal data."""
+    """An output path would land outside the output tree."""
 
 
 # --- layout ---------------------------------------------------------------------------
 
 
-def internal_dir(output_root: Path) -> Path:
-    return output_root / INTERNAL_DIR_NAME
-
-
-def raw_dir_relative(entry: ManifestEntry) -> str:
-    """``Math/Calculus.pdf`` -> ``.dataopt/raw/Math/Calculus.pdf``.
-
-    Named after the source file (with extension) so the raw directory of
-    ``Calculus.pdf`` never clashes with a source folder called ``Calculus``.
-    """
-    return str(PurePosixPath(INTERNAL_DIR_NAME, "raw", entry.relative_path))
-
-
-def reports_dir(output_root: Path) -> Path:
-    return internal_dir(output_root) / "reports"
-
-
-def new_staging_dir(output_root: Path) -> Path:
-    """A fresh directory on the same file system as the output, so commits are renames."""
-    path = internal_dir(output_root) / "tmp" / uuid.uuid4().hex
+def new_staging_dir(workspace: Workspace) -> Path:
+    """A fresh directory next to the raw results, so commits are renames."""
+    path = workspace.tmp_dir / uuid.uuid4().hex
     path.mkdir(parents=True)
     return path
 
@@ -314,7 +297,7 @@ def export_markdown(output_root: Path, output_path: Path, markdown: str) -> None
     """Write the final Markdown atomically, refusing paths outside the output tree."""
     root = output_root.resolve()
     target = output_path.parent.resolve() / output_path.name
-    if not target.is_relative_to(root) or target.is_relative_to(internal_dir(root)):
+    if not target.is_relative_to(root):
         raise UnsafeOutputPathError(f"Refusing to write {output_path} (outside {output_root}).")
     if target.is_dir():
         raise UnsafeOutputPathError(f"{output_path} is a directory.")

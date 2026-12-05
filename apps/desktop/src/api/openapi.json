@@ -2928,7 +2928,7 @@
     },
     "/api/v1/results": {
       "get": {
-        "description": "Every converted file in an output folder (read from its ``.dataopt`` data).",
+        "description": "Every converted file in an output folder (read from its workspace in the app data).",
         "operationId": "results_api_v1_results_get",
         "parameters": [
           {

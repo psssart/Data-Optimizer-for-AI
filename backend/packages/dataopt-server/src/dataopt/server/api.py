@@ -424,9 +424,9 @@ def create_app(config: ServerConfig) -> FastAPI:
         "/results", response_model=list[ResultSummary], tags=["results"], responses=result_errors
     )
     def results(output: OutputParam) -> list[ResultSummary]:
-        """Every converted file in an output folder (read from its ``.dataopt`` data)."""
+        """Every converted file in an output folder (read from its workspace in the app data)."""
         try:
-            return list_results(output)
+            return list_results(services.data_dir, output)
         except ResultError as exc:
             raise _result_error(exc) from exc
 
@@ -436,7 +436,7 @@ def create_app(config: ServerConfig) -> FastAPI:
     def result(output: OutputParam, file: FileParam) -> ResultDetail:
         """Raw Markdown split by source page, provenance, warnings, source state."""
         try:
-            return load_result(output, file)
+            return load_result(services.data_dir, output, file)
         except ResultError as exc:
             raise _result_error(exc) from exc
 
@@ -454,7 +454,7 @@ def create_app(config: ServerConfig) -> FastAPI:
     def result_source(output: OutputParam, file: FileParam) -> FileResponse:
         """The source PDF of a converted file. Only the path recorded by its job is served."""
         try:
-            path = source_pdf(output, file)
+            path = source_pdf(services.data_dir, output, file)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return FileResponse(
@@ -475,7 +475,7 @@ def create_app(config: ServerConfig) -> FastAPI:
     ) -> FileResponse:
         """An image linked from a result's raw Markdown, relative to its raw directory."""
         try:
-            asset, media_type = result_asset(output, file, path)
+            asset, media_type = result_asset(services.data_dir, output, file, path)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return FileResponse(asset, media_type=media_type, headers={"Cache-Control": "no-store"})

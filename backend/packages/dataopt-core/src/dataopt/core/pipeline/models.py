@@ -97,7 +97,7 @@ class FileResult(BaseModel):
     engine_warnings: list[EngineWarning] = []
     warnings: list[PipelineWarning] = []
     raw_dir: str | None = None
-    """POSIX path of the raw output directory, relative to the output root."""
+    """Absolute path of the raw output directory, in the app data directory."""
     duration_s: float = 0.0
 
 

@@ -276,7 +276,7 @@ runs (Marker takes no password).
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
 | 7–9 | optimize, QA, report | later phases; the export is the raw Markdown for now |
-| 10 | export | atomic write; never outside the output tree or into `.dataopt/` |
+| 10 | export | atomic write; never outside the output tree |
 
 - One file's failure never stops the job; errors carry stage, code, engine and details.
 - **Fallback is always reported:** `fallback_used`, every `attempts[]` entry with its error,
@@ -314,10 +314,10 @@ settings file (`conversion`); the File Explorer submits the ticked files with th
 
 ## Results and preview (`dataopt.core.results`)
 
-Results are read from the output folder itself (`.dataopt/raw/*/run.json` and the job reports),
-not from the job database, so a folder converted on another machine or by the CLI previews the
-same way. Every path from the client is relative, checked (no `..`, absolute paths, drive letters
-or backslashes) and resolved strictly inside the output folder.
+Results are read from the output folder's workspace in the app data directory
+(`raw/*/run.json` and the job reports, see Output layout), not from the job database, so folders
+converted by the CLI preview the same way. Every path from the client is relative, checked (no
+`..`, absolute paths, drive letters or backslashes) and resolved strictly inside the workspace.
 
 | Endpoint | Purpose |
 |---|---|
@@ -340,16 +340,28 @@ or backslashes) and resolved strictly inside the output folder.
 
 ## Output layout
 
+The output folder belongs to the user and holds only the exported Markdown. Everything else
+lives in a workspace per output folder in the app data directory (`dataopt.core.workspace`;
+`~/.local/share/data-optimizer-for-ai`, `%LOCALAPPDATA%\data-optimizer-for-ai`,
+`~/Library/Application Support/data-optimizer-for-ai`,
+or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
+
 ```
-<output>/                                mirrored tree of final .md files
-<output>/.dataopt/raw/<rel.pdf>/raw.md        engine Markdown, byte for byte
-                               document.json  blocks with page references, assets, warnings
-                               baseline.json  PDF text layer per page (for QA)
-                               run.json       provenance: source hash, engine + version, options, attempts
-                               images/ assets/ extracted images (engine-specific name)
-<output>/.dataopt/reports/<job_id>.json  job report (per-file results, summary)
-<output>/.dataopt/tmp/                   staging, removed after each file and job
+<output>/                                     mirrored tree of final .md files, nothing else
+<data>/outputs/<key>/output.json              which output folder this workspace belongs to
+<data>/outputs/<key>/raw/<rel.pdf>/raw.md        engine Markdown, byte for byte
+                                  document.json  blocks with page references, assets, warnings
+                                  baseline.json  PDF text layer per page (for QA)
+                                  run.json       provenance: source hash, engine + version, options, attempts
+                                  images/ assets/ extracted images (engine-specific name)
+<data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
+<data>/outputs/<key>/tmp/                     staging, removed after each file and job
 ```
+
+Moving or renaming an output folder detaches it from its workspace: the Markdown is unaffected,
+but previews of earlier conversions are no longer found (relinking and a storage cleanup view
+are future Settings features). Folders converted by earlier builds kept this data in
+`<output>/.dataopt/`; it is not migrated and can be deleted.
 
 The raw directory keeps the `.pdf` suffix so `Calculus.pdf` never clashes with a folder `Calculus/`.
 Known gap: exported Markdown does not link extracted assets yet (`assets_not_exported` warning).
@@ -373,7 +385,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 
 - Output must differ from input; input must not be inside output.
 - Output inside input is allowed and excluded from scanning.
-- Hidden directories and `.dataopt/` are skipped; symlinks are skipped unless enabled, with loop detection.
+- Hidden directories (including legacy `.dataopt/`) are skipped; symlinks are skipped unless enabled, with loop detection.
 - Output paths that collide case-insensitively (`a.pdf` / `a.PDF`) are flagged, never auto-renamed.
 - Scanning never opens, creates or modifies files.
 

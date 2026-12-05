@@ -1,9 +1,9 @@
-"""Read conversion results back from an output tree, for previews and the file explorer.
+"""Read conversion results back, for previews and the file explorer.
 
-Everything here only reads. The output tree is the record: ``run.json`` (provenance),
-``raw.md``, ``document.json`` and the job report written by the pipeline. Nothing is
-taken from the job database, so results converted by the CLI or another machine show
-up as well.
+Everything here only reads. The record of an output folder is its workspace in the app
+data directory (``dataopt.core.workspace``): ``run.json`` (provenance), ``raw.md``,
+``document.json`` and the job reports written by the pipeline. Nothing is taken from
+the job database, so results converted by the CLI show up as well.
 
 The source PDF of a result is found through the job report named in ``run.json`` (its
 ``input_root``), never through a path supplied by the caller.
@@ -28,14 +28,9 @@ from dataopt.core.pipeline.models import (
     PipelineWarning,
     RunRecord,
 )
-from dataopt.core.pipeline.stages import (
-    DOCUMENT_JSON,
-    RAW_MARKDOWN,
-    RUN_JSON,
-    internal_dir,
-    reports_dir,
-)
+from dataopt.core.pipeline.stages import DOCUMENT_JSON, RAW_MARKDOWN, RUN_JSON
 from dataopt.core.scanner import output_relative_path
+from dataopt.core.workspace import Workspace, workspace_for
 from dataopt.engine_sdk.models import Block, EngineWarning
 
 _JOB_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
@@ -74,7 +69,7 @@ class ResultSummary(BaseModel):
     """Source path relative to the input root (POSIX), e.g. ``Math/Calculus.pdf``."""
     output_relative_path: str
     raw_dir: str
-    """Relative to the output root, e.g. ``.dataopt/raw/Math/Calculus.pdf``."""
+    """Absolute path of the raw output directory, in the app data directory."""
     job_id: str
     converted_at: datetime
     requested_engine: str
@@ -125,10 +120,6 @@ class ResultDetail(ResultSummary):
 # --- paths ----------------------------------------------------------------------------
 
 
-def raw_root(output_root: Path) -> Path:
-    return internal_dir(output_root) / "raw"
-
-
 def checked_relative_path(relative_path: str) -> PurePosixPath:
     """A source path relative to the input root, or ``ResultError(invalid_path)``."""
     pure = PurePosixPath(relative_path)
@@ -139,30 +130,30 @@ def checked_relative_path(relative_path: str) -> PurePosixPath:
         or pure.is_absolute()
         or any(part in ("", ".", "..") for part in relative_path.split("/"))
         or ":" in pure.parts[0]
-        or pure.parts[0] == ".dataopt"
     ):
         raise ResultError("invalid_path", f"Not a relative source path: {relative_path!r}")
     return pure
 
 
-def _output_root(output_root: Path) -> Path:
+def _workspace(data_dir: Path, output_root: Path) -> Workspace:
     try:
         root = output_root.expanduser().resolve(strict=True)
     except OSError as exc:
         raise ResultError("output_not_found", f"No such folder: {output_root}") from exc
     if not root.is_dir():
         raise ResultError("output_not_found", f"Not a folder: {output_root}")
-    return root
+    return workspace_for(data_dir, root)
 
 
-def _raw_dir(root: Path, relative: PurePosixPath) -> Path:
-    base = raw_root(root).resolve()
+def _raw_dir(workspace: Workspace, relative: PurePosixPath) -> Path:
+    base = workspace.raw_root.resolve()
     path = base.joinpath(*relative.parts)
     try:
         resolved = path.resolve(strict=True)
     except OSError as exc:
         raise ResultError(
-            "result_not_found", f"{relative} has not been converted into {root}."
+            "result_not_found",
+            f"{relative} has not been converted into {workspace.output_root}.",
         ) from exc
     if not resolved.is_relative_to(base) or resolved == base:
         raise ResultError("invalid_path", f"{relative} points outside the results folder.")
@@ -172,14 +163,14 @@ def _raw_dir(root: Path, relative: PurePosixPath) -> Path:
 # --- listing --------------------------------------------------------------------------
 
 
-def list_results(output_root: Path) -> list[ResultSummary]:
+def list_results(data_dir: Path, output_root: Path) -> list[ResultSummary]:
     """Every converted file in an output folder, sorted by source path.
 
     Unreadable or invalid ``run.json`` files are left out (a half-written result is
     never there: raw directories are moved into place complete).
     """
-    root = _output_root(output_root)
-    base = raw_root(root)
+    workspace = _workspace(data_dir, output_root)
+    base = workspace.raw_root
     if not base.is_dir():
         return []
     results: list[ResultSummary] = []
@@ -194,7 +185,7 @@ def list_results(output_root: Path) -> list[ResultSummary]:
             record = _read_run(Path(directory))
         except ResultError:
             continue
-        results.append(_summary(relative, record))
+        results.append(_summary(relative, record, Path(directory)))
     results.sort(key=lambda r: r.relative_path)
     return results
 
@@ -206,12 +197,12 @@ def _read_run(raw_dir: Path) -> RunRecord:
         raise ResultError("result_invalid", f"Cannot read {raw_dir / RUN_JSON}: {exc}") from exc
 
 
-def _summary(relative: PurePosixPath, record: RunRecord) -> ResultSummary:
+def _summary(relative: PurePosixPath, record: RunRecord, raw_dir: Path) -> ResultSummary:
     profile = record.options.get("convert", {}).get("profile")
     return ResultSummary(
         relative_path=str(relative),
         output_relative_path=output_relative_path(str(relative)),
-        raw_dir=str(PurePosixPath(".dataopt", "raw", relative)),
+        raw_dir=str(raw_dir),
         job_id=record.job_id,
         converted_at=record.converted_at,
         requested_engine=record.requested_engine,
@@ -228,11 +219,11 @@ def _summary(relative: PurePosixPath, record: RunRecord) -> ResultSummary:
 # --- one result -----------------------------------------------------------------------
 
 
-def load_result(output_root: Path, relative_path: str) -> ResultDetail:
+def load_result(data_dir: Path, output_root: Path, relative_path: str) -> ResultDetail:
     """The raw Markdown of one converted file, split by source page, with its provenance."""
-    root = _output_root(output_root)
+    workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
-    raw_dir = _raw_dir(root, relative)
+    raw_dir = _raw_dir(workspace, relative)
     record = _read_run(raw_dir)
     try:
         markdown = (raw_dir / RAW_MARKDOWN).read_text(encoding="utf-8")
@@ -242,8 +233,8 @@ def load_result(output_root: Path, relative_path: str) -> ResultDetail:
     except (OSError, ValueError, ValidationError) as exc:
         raise ResultError("result_invalid", f"Cannot read the result in {raw_dir}: {exc}") from exc
 
-    summary = _summary(relative, record)
-    report = _read_report(root, record.job_id)
+    summary = _summary(relative, record, raw_dir)
+    report = _read_report(workspace, record.job_id)
     file_result = _file_result(report, summary.relative_path)
     source = _source_path(report, relative)
     segments, mapping = segment_markdown(markdown, blocks)
@@ -251,7 +242,7 @@ def load_result(output_root: Path, relative_path: str) -> ResultDetail:
         **summary.model_dump(),
         segments=segments,
         page_mapping=mapping,
-        export_state=_export_state(root, summary.output_relative_path, markdown),
+        export_state=_export_state(workspace.output_root, summary.output_relative_path, markdown),
         engine_warnings=engine_warnings,
         pipeline_warnings=file_result.warnings if file_result else [],
         source_path=str(source) if source else None,
@@ -260,12 +251,12 @@ def load_result(output_root: Path, relative_path: str) -> ResultDetail:
     )
 
 
-def source_pdf(output_root: Path, relative_path: str) -> Path:
+def source_pdf(data_dir: Path, output_root: Path, relative_path: str) -> Path:
     """The source PDF of a converted file, as recorded by its job report."""
-    root = _output_root(output_root)
+    workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
-    record = _read_run(_raw_dir(root, relative))
-    source = _source_path(_read_report(root, record.job_id), relative)
+    record = _read_run(_raw_dir(workspace, relative))
+    source = _source_path(_read_report(workspace, record.job_id), relative)
     if source is None:
         raise ResultError(
             "source_unknown",
@@ -286,10 +277,12 @@ IMAGE_TYPES: dict[str, str] = {
 """Assets the preview may load. SVG is left out: it can carry scripts."""
 
 
-def result_asset(output_root: Path, relative_path: str, asset: str) -> tuple[Path, str]:
+def result_asset(
+    data_dir: Path, output_root: Path, relative_path: str, asset: str
+) -> tuple[Path, str]:
     """An image the raw Markdown links to, relative to its raw directory, and its type."""
-    root = _output_root(output_root)
-    raw_dir = _raw_dir(root, checked_relative_path(relative_path))
+    workspace = _workspace(data_dir, output_root)
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
     asset_path = checked_relative_path(asset)
     media_type = IMAGE_TYPES.get(asset_path.suffix.lower())
     if media_type is None:
@@ -305,10 +298,10 @@ def result_asset(output_root: Path, relative_path: str, asset: str) -> tuple[Pat
     return resolved, media_type
 
 
-def _read_report(root: Path, job_id: str) -> JobReport | None:
+def _read_report(workspace: Workspace, job_id: str) -> JobReport | None:
     if not _JOB_ID.match(job_id):
         return None
-    path = reports_dir(root) / f"{job_id}.json"
+    path = workspace.reports_dir / f"{job_id}.json"
     try:
         return JobReport.model_validate_json(path.read_bytes())
     except (OSError, ValidationError):

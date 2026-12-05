@@ -45,11 +45,10 @@ from dataopt.core.pipeline.stages import (
     new_staging_dir,
     plan_engines,
     precheck_entry,
-    raw_dir_relative,
-    reports_dir,
     result_for,
     save_raw,
 )
+from dataopt.core.workspace import Workspace, workspace_for
 from dataopt.engine_sdk.models import ConvertedDocument, ConvertRequest, EngineInfo
 
 EventHandler = Callable[[JobEvent], None]
@@ -102,6 +101,7 @@ class _Job:
     options: JobOptions
     plan: EnginePlan
     pool: WorkerPool
+    workspace: Workspace
     cancel: threading.Event
     emit: EventHandler
     total: int
@@ -128,6 +128,7 @@ def run_job(
     emit = on_event or (lambda _event: None)
     started_at = datetime.now(UTC)
     pool = WorkerPool(manager)
+    workspace = workspace_for(manager.data_dir, manifest.output_root)
     results: list[FileResult] = []
     try:
         plan = plan_engines(options, pool.info)
@@ -137,10 +138,12 @@ def run_job(
             options=options,
             plan=plan,
             pool=pool,
+            workspace=workspace,
             cancel=cancel,
             emit=emit,
             total=len(selected),
         )
+        workspace.ensure()
         emit(JobStarted(job_id=job.job_id, total_files=job.total))
         for index, entry in enumerate(selected):
             if cancel.is_set():
@@ -152,7 +155,7 @@ def run_job(
             emit(FileFinished(index=index, result=result))
     finally:
         pool.close()
-        shutil.rmtree(manifest.output_root / ".dataopt" / "tmp", ignore_errors=True)
+        shutil.rmtree(workspace.tmp_dir, ignore_errors=True)
 
     summary = JobSummary.of(results)
     report = JobReport(
@@ -168,7 +171,7 @@ def run_job(
         summary=summary,
         dataopt_version=dataopt_version(),
     )
-    report_path = write_report(report)
+    report_path = write_report(workspace, report)
     emit(
         JobFinished(
             job_id=job.job_id,
@@ -180,9 +183,9 @@ def run_job(
     return report
 
 
-def write_report(report: JobReport) -> Path | None:
-    """Store the report in the output tree. Returns ``None`` if nothing could be written."""
-    path = reports_dir(report.output_root) / f"{report.job_id}.json"
+def write_report(workspace: Workspace, report: JobReport) -> Path | None:
+    """Store the report in the workspace. Returns ``None`` if nothing could be written."""
+    path = workspace.reports_dir / f"{report.job_id}.json"
     try:
         atomic_write_text(path, report.model_dump_json(indent=2))
     except OSError:
@@ -229,7 +232,7 @@ def _process(
     known = {"page_count": props.page_count, "text_layer": props.text_layer}
 
     stage[0] = Stage.CONVERT
-    staging = new_staging_dir(manifest.output_root)
+    staging = new_staging_dir(job.workspace)
     try:
         request = ConvertRequest(
             input_path=entry.source_path, workdir=staging, options=options.convert
@@ -279,13 +282,13 @@ def _process(
                     f"{job.plan.primary!r} failed ({reason}).",
                 )
             )
-        raw_rel = raw_dir_relative(entry)
+        raw_dir = job.workspace.raw_dir(entry.relative_path)
         if document.assets:
             warnings.append(
                 PipelineWarning(
                     code="assets_not_exported",
-                    message=f"{len(document.assets)} extracted file(s) are kept in {raw_rel}; "
-                    "the exported Markdown does not link to them yet.",
+                    message=f"{len(document.assets)} extracted file(s) are kept with the raw "
+                    "conversion output; the exported Markdown does not link to them yet.",
                 )
             )
 
@@ -321,7 +324,7 @@ def _process(
 
         stage[0] = Stage.SAVE_RAW
         try:
-            save_raw(staging, manifest.output_root / raw_rel, document, inspection, record)
+            save_raw(staging, raw_dir, document, inspection, record)
         except OSError as exc:
             error = FileError(stage=Stage.SAVE_RAW, code="write_failed", message=str(exc))
             return result_for(entry, FileStatus.FAILED, started, error=error, **converted)
@@ -332,8 +335,8 @@ def _process(
         except (OSError, UnsafeOutputPathError) as exc:
             error = FileError(stage=Stage.EXPORT, code="write_failed", message=str(exc))
             return result_for(
-                entry, FileStatus.FAILED, started, error=error, raw_dir=raw_rel, **converted
+                entry, FileStatus.FAILED, started, error=error, raw_dir=str(raw_dir), **converted
             )
-        return result_for(entry, FileStatus.CONVERTED, started, raw_dir=raw_rel, **converted)
+        return result_for(entry, FileStatus.CONVERTED, started, raw_dir=str(raw_dir), **converted)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

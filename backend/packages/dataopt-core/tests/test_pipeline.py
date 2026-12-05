@@ -26,6 +26,7 @@ from dataopt.core.pipeline import (
 )
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import PageSpec, build_pdf
+from dataopt.core.workspace import output_key, workspace_for
 from dataopt.engine_sdk import ConvertOptions
 
 SPECS = {
@@ -70,11 +71,9 @@ def _options(engine: str = "fake", **engine_options: Any) -> JobOptions:
 
 
 def _exported(output_root: Path) -> list[str]:
-    """Exported Markdown files, without the internal ``.dataopt`` data."""
+    """Every file in the output folder: only exported Markdown belongs there."""
     return sorted(
-        p.relative_to(output_root).as_posix()
-        for p in output_root.rglob("*.md")
-        if ".dataopt" not in p.relative_to(output_root).parts
+        p.relative_to(output_root).as_posix() for p in output_root.rglob("*") if p.is_file()
     )
 
 
@@ -103,9 +102,21 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     linear = next(f for f in report.files if f.relative_path == "Math/Algebra/Linear.pdf")
     assert linear.engine_id == "fake" and not linear.fallback_used
     assert [(w.code, w.page) for w in linear.engine_warnings] == [("no_text_layer", 1)]
-    assert linear.raw_dir == ".dataopt/raw/Math/Algebra/Linear.pdf"
+    workspace = workspace_for(manager.data_dir, out)
+    assert linear.raw_dir == str(workspace.raw_dir("Math/Algebra/Linear.pdf"))
+    assert linear.raw_dir.startswith(str(manager.data_dir))
+    # The output folder belongs to the user: nothing but the exported Markdown.
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*")) == [
+        "Lecture1.md",
+        "Math",
+        "Math/Algebra",
+        "Math/Algebra/Linear.md",
+        "Math/Calculus.md",
+    ]
+    marker = json.loads((workspace.root / "output.json").read_text())
+    assert marker["output_root"] == str(out.resolve())
 
-    raw = out / linear.raw_dir
+    raw = Path(linear.raw_dir)
     assert sorted(p.name for p in raw.iterdir()) == [
         "baseline.json",
         "document.json",
@@ -121,11 +132,12 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     baseline = json.loads((raw / "baseline.json").read_text())
     assert [p["number"] for p in baseline["pages"]] == [1, 2]
 
-    assert not (out / ".dataopt" / "tmp").exists()
+    assert not workspace.tmp_dir.exists()
     assert isinstance(events[0], JobStarted)
     assert any(isinstance(e, FileProgress) for e in events)
     finished = events[-1]
     assert isinstance(finished, JobFinished) and finished.report_path is not None
+    assert finished.report_path.parent == workspace.reports_dir
     stored = JobReport.model_validate_json(finished.report_path.read_text())
     assert stored.summary == report.summary
 
@@ -195,7 +207,7 @@ def test_fallback_is_used_and_reported(university: Path, manager: EngineManager)
     assert result.attempts[0].error is not None and result.attempts[1].error is None
     assert [w.code for w in result.warnings] == ["fallback_used"]
     assert result.raw_dir is not None
-    run = json.loads((report.output_root / result.raw_dir / "run.json").read_text())
+    run = json.loads((Path(result.raw_dir) / "run.json").read_text())
     assert run["requested_engine"] == "fake" and run["engine_id"] == "fake-alt"
 
 
@@ -233,7 +245,7 @@ def test_assets_are_kept_in_raw_dir(university: Path, manager: EngineManager) ->
     result = report.files[0]
     assert [w.code for w in result.warnings] == ["assets_not_exported"]
     assert result.raw_dir is not None
-    assert (report.output_root / result.raw_dir / "assets" / "fake.png").is_file()
+    assert (Path(result.raw_dir) / "assets" / "fake.png").is_file()
 
 
 def test_output_collision_fails_only_those_files(tmp_path: Path, manager: EngineManager) -> None:
@@ -249,3 +261,11 @@ def test_output_collision_fails_only_those_files(tmp_path: Path, manager: Engine
     assert by_status["a.pdf"] is FileStatus.FAILED and by_status["A.PDF"] is FileStatus.FAILED
     collided = [f for f in report.files if f.status is FileStatus.FAILED]
     assert all(f.error is not None and f.error.stage is Stage.PREPARE for f in collided)
+
+
+def test_workspace_key_is_stable_per_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "University_MD"
+    folder.mkdir()
+    assert output_key(folder) == output_key(tmp_path / "x" / ".." / "University_MD")
+    assert output_key(folder) != output_key(tmp_path / "Other_MD")
+    assert workspace_for(tmp_path / "data", folder).root.parent == tmp_path / "data" / "outputs"

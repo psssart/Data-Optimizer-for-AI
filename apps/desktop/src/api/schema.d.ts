@@ -163,7 +163,7 @@ export interface paths {
         };
         /**
          * Results
-         * @description Every converted file in an output folder (read from its ``.dataopt`` data).
+         * @description Every converted file in an output folder (read from its workspace in the app data).
          */
         get: operations["results_api_v1_results_get"];
         put?: never;

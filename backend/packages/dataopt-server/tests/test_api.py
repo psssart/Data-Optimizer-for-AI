@@ -323,13 +323,16 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
 
     listed = client.get(f"{API_PREFIX}/results", params=query).json()
     assert [r["relative_path"] for r in listed] == ["Lecture1.pdf", "Math/Calculus.pdf"]
+    raw_dir = Path(listed[1]["raw_dir"])
+    assert not raw_dir.is_relative_to(output)
+    assert sorted(p.name for p in output.rglob("*")) == ["Calculus.md", "Lecture1.md", "Math"]
 
     query["file"] = "Math/Calculus.pdf"
     detail = client.get(f"{API_PREFIX}/results/file", params=query).json()
     assert detail["source_state"] == "unchanged" and detail["export_state"] == "same"
-    assert "".join(s["markdown"] for s in detail["segments"]) == (
-        output / ".dataopt/raw/Math/Calculus.pdf/raw.md"
-    ).read_text(encoding="utf-8")
+    assert "".join(s["markdown"] for s in detail["segments"]) == (raw_dir / "raw.md").read_text(
+        encoding="utf-8"
+    )
 
     source = client.get(f"{API_PREFIX}/results/source", params=query)
     assert source.status_code == 200
@@ -337,7 +340,7 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
     assert source.headers["cache-control"] == "no-store"
     assert source.content == (pdf_tree / "Math" / "Calculus.pdf").read_bytes()
 
-    (output / ".dataopt/raw/Math/Calculus.pdf/fig.jpg").write_bytes(b"jpeg")
+    (raw_dir / "fig.jpg").write_bytes(b"jpeg")
     asset = client.get(f"{API_PREFIX}/results/asset", params={**query, "path": "fig.jpg"})
     assert asset.headers["content-type"] == "image/jpeg" and asset.content == b"jpeg"
     query["path"] = "raw.md"
@@ -351,7 +354,7 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
         ("results/file", "../secret.pdf", 400, "invalid_path"),
         ("results/file", "Nope.pdf", 404, "result_not_found"),
         ("results/source", "Nope.pdf", 404, "result_not_found"),
-        ("results/source", ".dataopt/raw/x.pdf", 400, "invalid_path"),
+        ("results/source", "C:/x.pdf", 400, "invalid_path"),
     ],
 )
 def test_result_errors(
