@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4: the check framework, text coverage and numbers are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -332,7 +332,7 @@ converted by the CLI preview the same way. Every path from the client is relativ
 Result summaries carry the quality summary (`null` when never checked); the detail carries
 the full report.
 
-- Segments split `raw.md` at line starts where a block of a new page begins (blocks from
+- Segments (`dataopt.core.segments`, also used by quality checks) split `raw.md` at line starts where a block of a new page begins (blocks from
   `document.json` matched by their text). Joined in order they are `raw.md` exactly; text before
   the first located block has `page: null`. Hidden blocks (left out by the engine) are counted.
 - Preview screen (`src/screens/PreviewScreen.tsx`, lazily loaded so pdf.js stays out of the main
@@ -368,8 +368,34 @@ with findings for people to review. A report's status is the worst of its checks
 - Findings: `no_text_layer`, `low_page_coverage`, `missing_passage` (6+ consecutive missing
   words with an excerpt, at most 5 per page), capped at 100 per check (`findings_truncated`).
 - Limits: it can only see what the text layer has (no OCR'd or image text), it does not check
-  that numbers, formulas or tables are right (next checks), and it cannot see text the engine
+  that numbers, formulas or tables are right (other checks), and it cannot see text the engine
   added.
+
+**Numbers** (`numbers`): are the numbers of the PDF text layer still in the Markdown? A changed
+digit leaves every word in place, so text coverage cannot see it.
+
+- Numbers: digit runs with `.` between them (`3.14`, `24.09.2026`), `,` only as a thousands
+  separator (`12,345` → `12345`), after NFKC (superscript and full-width digits). Signs and single
+  digits are not compared (a text layer cannot tell minus from dash; single digits are list
+  markers and indices).
+- Markdown is read as printed: link targets, image paths, tags, entities and escapes are dropped;
+  inside math, spacing between digits does not separate them (`1 3` → `13`), `{,}` is a comma,
+  and an unbraced script takes one character (`\log_5 125` is 5 and 125). Text layers run
+  scripts into their base, so a missing number is also looked for with scripts joined
+  (`10^{5}`, `5<sup>3</sup>` → `105`, `53`).
+- Occurrences are counted over the whole Markdown (a value printed 5 times must be there 5
+  times). Numbers in hidden blocks (`in_markdown: false`: footers, slide numbers) are excluded.
+  Missing occurrences go to the pages whose Markdown segment has fewest of them.
+- Charts: an evenly spaced run of 4+ numbers separated only by spaces (`-30 -20 -10 0 10`) reads
+  as axis labels. On a page where the engine kept a picture, missing ones count as
+  `numbers_in_charts` (a `pass` note, not missing); where it kept none, they stay missing and are
+  reported as one `chart_labels_missing` finding (the chart may be lost).
+- Per page: `fail` with 5+ missing numbers that are over 20% of the page's numbers, `warn` with
+  any. Findings: `missing_number` with an excerpt (`[140]` marks it), `number_changed` when the
+  page's Markdown has an unexpected number one digit, swap or insertion away (a likely misread),
+  at most 5 per page plus `more_missing_numbers`, and `no_text_layer`.
+- Limits: numbers in scans and pictures are not seen; a changed copy of a value that also occurs
+  correctly elsewhere can go unnoticed; lost signs and decimal comma/point swaps are not detected.
 
 The Preview shows the report under the result info (findings jump both panes to their page,
 Re-check calls the endpoint); the queue and explorer show each checked file's status.
@@ -431,6 +457,6 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 1. Foundation: workspace and tooling, scanner/manifest, baseline text extraction, config, SQLite, CLI, FastAPI skeleton, Tauri shell.
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
-4. Quality assurance: check framework, text coverage (done); numbers, formulas, tables, code; quality reports.
+4. Quality assurance: check framework, text coverage, numbers (done); formulas, tables, code; quality reports.
 5. Optimization and token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

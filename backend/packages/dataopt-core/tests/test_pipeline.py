@@ -127,7 +127,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     # Page 1 is scanned: its text cannot be compared, so the file is not fully verified.
     assert linear.quality is not None
     assert linear.quality.status == "unverifiable"
-    assert linear.quality.checks == {"text_coverage": "unverifiable"}
+    assert linear.quality.checks == {"text_coverage": "unverifiable", "numbers": "unverifiable"}
     lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
     assert lecture.quality is not None and lecture.quality.status == "pass"
     quality = json.loads((raw / "quality.json").read_text())

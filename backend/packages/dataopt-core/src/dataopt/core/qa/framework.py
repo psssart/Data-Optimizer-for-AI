@@ -16,6 +16,7 @@ import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Protocol
 
@@ -23,9 +24,10 @@ from pydantic import ValidationError
 
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityReport, worst
+from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 1
+QA_VERSION = 2
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"
@@ -58,6 +60,11 @@ class QaInput:
         """Pages the conversion was asked to cover, in order."""
         pages = range(1, self.page_count + 1)
         return [p for p in pages if self.converted_pages is None or p in self.converted_pages]
+
+    @cached_property
+    def segments(self) -> list[MarkdownSegment]:
+        """The Markdown split by source page (``dataopt.core.segments``)."""
+        return segment_markdown(self.markdown, self.blocks)[0]
 
 
 class QualityCheck(Protocol):
@@ -104,8 +111,9 @@ def run_checks(data: QaInput, checks: Sequence[QualityCheck]) -> QualityReport:
 
 def default_checks() -> list[QualityCheck]:
     from dataopt.core.qa.coverage import TextCoverageCheck
+    from dataopt.core.qa.numbers import NumericCheck
 
-    return [TextCoverageCheck()]
+    return [TextCoverageCheck(), NumericCheck()]
 
 
 # --- stored raw output ----------------------------------------------------------------
@@ -163,3 +171,19 @@ def read_report(raw_dir: Path) -> QualityReport | None:
         return QualityReport.model_validate_json((raw_dir / QUALITY_JSON).read_bytes())
     except (OSError, ValueError):
         return None
+
+
+def page_list_text(pages: list[int]) -> str:
+    """``Page 3`` or ``Pages 2-4, 7`` (``pages`` ascending)."""
+    if len(pages) == 1:
+        return f"Page {pages[0]}"
+    ranges: list[str] = []
+    start = prev = pages[0]
+    for page in [*pages[1:], None]:
+        if page is not None and page == prev + 1:
+            prev = page
+            continue
+        ranges.append(str(start) if start == prev else f"{start}-{prev}")
+        if page is not None:
+            start = prev = page
+    return "Pages " + ", ".join(ranges)

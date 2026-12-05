@@ -287,7 +287,8 @@ def test_assets_are_images_inside_the_result(converted: tuple[Path, Path]) -> No
 def test_quality_is_listed_and_can_be_checked_again(converted: tuple[Path, Path]) -> None:
     _, output = converted
     first = list_results(_data(output), output)[0]
-    assert first.quality is not None and first.quality.checks == {"text_coverage": "unverifiable"}
+    assert first.quality is not None
+    assert first.quality.checks == {"text_coverage": "unverifiable", "numbers": "unverifiable"}
     detail = load_result(_data(output), output, "Lecture1.pdf")
     assert detail.quality_report is not None
     assert detail.quality_report.summary() == first.quality

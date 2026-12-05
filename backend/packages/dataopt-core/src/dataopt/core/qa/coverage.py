@@ -28,7 +28,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from dataopt.core.qa.framework import QaInput
+from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 
 PASS_MAX_MISSING = 0.03
@@ -366,25 +366,10 @@ def _no_text_layer(pages: list[int], *, has_baseline: bool) -> Finding:
         message = "The PDF text layer was not stored, so the text cannot be compared."
     else:
         message = (
-            f"{_page_list(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
+            f"{page_list_text(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
             "(scanned or image-only), so the text there cannot be compared."
         )
     return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
-
-
-def _page_list(pages: list[int]) -> str:
-    if len(pages) == 1:
-        return f"Page {pages[0]}"
-    ranges: list[str] = []
-    start = prev = pages[0]
-    for page in [*pages[1:], None]:
-        if page is not None and page == prev + 1:
-            prev = page
-            continue
-        ranges.append(str(start) if start == prev else f"{start}-{prev}")
-        if page is not None:
-            start = prev = page
-    return "Pages " + ", ".join(ranges)
 
 
 def _summary(coverage: float, missing: int, checked: int, unverifiable: list[int]) -> str:
