@@ -2,15 +2,18 @@
 
 The raw Markdown (``raw.md``) is never changed. A mode writes ``optimized.md`` and
 ``optimization.json`` (every change, with line and source page) into the same raw
-directory. Each result is verified independently of the rules that made it: when the
-non-whitespace characters or a protected part (code, mathematics, HTML, inline spans)
-differ, the result is discarded, the failure recorded, and the raw Markdown exported.
+directory. Each result is verified independently of the rules that made it: the
+recorded content changes (line removals, heading levels) are checked against the raw
+Markdown and applied to it, and when the non-whitespace characters or a protected part
+(code, mathematics, HTML, inline spans) then differ from the result, the result is
+discarded, the failure recorded, and the raw Markdown exported.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -21,13 +24,17 @@ from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.optimize.lossless import LosslessFormatter
 from dataopt.core.optimize.models import (
     Change,
+    ChangeEffect,
     OptimizationMode,
     OptimizationRecord,
+    OptimizeInput,
+    OptimizeResult,
     Verification,
     VerificationStatus,
+    normalize_line_endings,
 )
-from dataopt.core.optimize.structure import analyse
-from dataopt.core.segments import segment_markdown
+from dataopt.core.optimize.rules import RuleBasedOptimizer
+from dataopt.core.optimize.structure import analyse, is_heading
 from dataopt.engine_sdk.models import Block
 
 OPTIMIZED_MARKDOWN = "optimized.md"
@@ -35,6 +42,7 @@ OPTIMIZATION_JSON = "optimization.json"
 
 _RAW_MARKDOWN = "raw.md"
 _DOCUMENT_JSON = "document.json"
+_BASELINE_JSON = "baseline.json"
 
 
 class Optimizer(Protocol):
@@ -43,13 +51,14 @@ class Optimizer(Protocol):
     mode: OptimizationMode
     version: int
 
-    def optimize(self, markdown: str) -> tuple[str, list[Change]]:
-        """The optimized Markdown and every change made, by line of the input."""
+    def optimize(self, data: OptimizeInput) -> OptimizeResult:
+        """The optimized Markdown, every change made and every flag, by line of the input."""
         ...
 
 
 OPTIMIZERS: dict[OptimizationMode, Optimizer] = {
     OptimizationMode.LOSSLESS: LosslessFormatter(),
+    OptimizationMode.RULES: RuleBasedOptimizer(),
 }
 
 
@@ -61,18 +70,62 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _comparable(markdown: str) -> str:
-    """The Markdown as the rules see it: no byte order mark, LF line endings."""
-    return markdown.removeprefix("﻿").replace("\r\n", "\n").replace("\r", "\n")
+def _apply_content_changes(source: str, changes: Sequence[Change]) -> str | None:
+    """``source`` with the recorded line removals and heading levels applied.
+
+    ``None`` when a change does not match the line it names, touches a protected line,
+    or changes more than a heading's ``#`` markers.
+    """
+    edits = [c for c in changes if c.effect is not ChangeEffect.FORMAT]
+    if not edits:
+        return source
+    structure = analyse(source)
+    lines: list[str | None] = list(structure.lines)
+    for change in edits:
+        index = change.line - 1
+        if not 0 <= index < len(lines) or lines[index] != change.before:
+            return None
+        if structure.is_protected(index):
+            return None
+        if change.effect is ChangeEffect.REMOVE_LINE:
+            lines[index] = None
+            continue
+        old, new = is_heading(change.before), is_heading(change.after or "")
+        if old is None or new is None or (old[1], old[3], old[4]) != (new[1], new[3], new[4]):
+            return None
+        lines[index] = change.after
+    return "".join(f"{line}\n" for line in lines if line is not None)
 
 
-def verify(before: str, after: str) -> Verification:
-    """Compare a result with its input, without trusting the rules that made it."""
-    source = _comparable(before)
-    content = "".join(source.split()) == "".join(after.split())
-    protected = analyse(source).protected == analyse(after).protected
+def verify(before: str, after: str, changes: Sequence[Change] = ()) -> Verification:
+    """Compare a result with its input, without trusting the rules that made it.
+
+    Content changes count only when recorded (``changes``) and of an accepted kind
+    (:class:`ChangeEffect`); everything else must differ in whitespace alone.
+    """
+    source = normalize_line_endings(before)
+    edits = sum(1 for c in changes if c.effect is not ChangeEffect.FORMAT)
+    expected = _apply_content_changes(source, changes)
+    if expected is None:
+        return Verification(
+            status=VerificationStatus.FAILED,
+            content_preserved=False,
+            protected_preserved=False,
+            message="A recorded change does not match the raw Markdown: the result was discarded.",
+            content_changes=edits,
+        )
+    content = "".join(expected.split()) == "".join(after.split())
+    kept = analyse(source).protected
+    protected = kept == analyse(expected).protected == analyse(after).protected
     if content and protected:
-        message = "Every non-whitespace character and every protected part is unchanged."
+        message = "Every non-whitespace character and every protected part is unchanged"
+        if edits:
+            message += (
+                f", apart from {edits} recorded content change{'s' if edits != 1 else ''} "
+                "(removed lines, heading levels)."
+            )
+        else:
+            message += "."
     elif not content:
         message = "Non-whitespace characters differ: the result was discarded."
     else:
@@ -82,43 +135,36 @@ def verify(before: str, after: str) -> Verification:
         content_preserved=content,
         protected_preserved=protected,
         message=message,
+        content_changes=edits,
     )
 
 
-def _line_pages(markdown: str, blocks: list[Block]) -> list[int | None]:
-    """Source page of every line (index 0 = line 1)."""
-    pages: list[int | None] = []
-    for segment in segment_markdown(markdown, blocks)[0]:
-        lines = segment.markdown.count("\n") + (0 if segment.markdown.endswith("\n") else 1)
-        pages += [segment.page] * lines
-    return pages
-
-
 def optimize_markdown(
-    markdown: str, blocks: list[Block], mode: OptimizationMode
+    data: OptimizeInput, mode: OptimizationMode
 ) -> tuple[str | None, OptimizationRecord]:
-    """Optimize Markdown; the text is ``None`` when it failed verification."""
+    """Optimize a conversion; the text is ``None`` when it failed verification."""
     optimizer = OPTIMIZERS.get(mode)
     if optimizer is None:
         raise ValueError(f"No optimizer for mode {mode.value!r}.")
-    text, changes = optimizer.optimize(markdown)
-    verification = verify(markdown, text)
-    pages = _line_pages(_comparable(markdown), blocks)
+    result = optimizer.optimize(data)
+    text, changes = result.text, result.changes
+    verification = verify(data.markdown, text, changes)
     rules: dict[str, int] = {}
+    for item in [*changes, *result.flags]:
+        item.page = data.page_of(item.line)
     for change in changes:
-        if 0 < change.line <= len(pages):
-            change.page = pages[change.line - 1]
         rules[change.rule] = rules.get(change.rule, 0) + change.count
     kept = verification.status is VerificationStatus.VERIFIED
     record = OptimizationRecord(
         mode=mode,
         optimizer_version=optimizer.version,
         optimized_at=datetime.now(UTC),
-        raw_sha256=_sha256(markdown),
+        raw_sha256=_sha256(data.markdown),
         optimized_sha256=_sha256(text) if kept else None,
         verification=verification,
         rules=rules,
         changes=changes,
+        flags=result.flags,
     )
     return (text if kept else None), record
 
@@ -145,12 +191,21 @@ def optimize_raw_dir(
         blocks = [Block.model_validate(b) for b in document.get("blocks", [])]
     except (OSError, ValueError, ValidationError) as exc:
         raise OptimizeInputError(f"Cannot read the conversion in {raw_dir}: {exc}") from exc
-    text, record = optimize_markdown(markdown, blocks, mode)
+    text, record = optimize_markdown(OptimizeInput(markdown, blocks, _read_baseline(raw_dir)), mode)
     if text is not None:
         atomic_write_text(raw_dir / OPTIMIZED_MARKDOWN, text)
     # The record last: a result counts only when its record names it.
     atomic_write_text(raw_dir / OPTIMIZATION_JSON, record.model_dump_json(indent=2))
     return text, record
+
+
+def _read_baseline(raw_dir: Path) -> dict[int, str]:
+    """The PDF text layer per page; empty when it was not stored or cannot be read."""
+    try:
+        data = json.loads((raw_dir / _BASELINE_JSON).read_text(encoding="utf-8"))
+        return {int(p["number"]): str(p["text"]) for p in data.get("pages", [])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def read_optimization(raw_dir: Path) -> OptimizationRecord | None:

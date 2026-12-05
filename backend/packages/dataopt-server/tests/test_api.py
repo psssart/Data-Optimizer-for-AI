@@ -339,6 +339,27 @@ def test_optimized_result(client: TestClient, pdf_tree: Path) -> None:
     assert "".join(s["markdown"] for s in detail["segments"]) != optimized
 
 
+def test_rule_based_result(client: TestClient, pdf_tree: Path) -> None:
+    long = "A paragraph that the handout prints twice, long enough to be flagged."
+    pages = [["Handout", long, "1"], ["Handout", long, "2"], ["Handout", "End.", "3"]]
+    source = pdf_tree.parent / "Handouts"
+    source.mkdir()
+    (source / "Sheet.pdf").write_bytes(build_pdf(pages))
+    response = _submit(client, source, options={"engine": "fake", "optimization": "rules"})
+    assert response.status_code in (200, 201, 202), response.text
+    job = _wait(client, response.json()["id"])
+    summary = job["files"][0]["result"]["optimization"]
+    assert summary["status"] == "verified" and summary["flags"] == 1
+    assert summary["rules"]["repeated_header_footer"] == 6
+
+    query = {"output": str(pdf_tree.parent / "out"), "file": "Sheet.pdf"}
+    record = client.get(f"{API_PREFIX}/results/file", params=query).json()["optimization_record"]
+    assert record["mode"] == "rules" and record["verification"]["content_changes"] == 6
+    assert [(f["rule"], f["page"]) for f in record["flags"]] == [("duplicate_paragraph", 2)]
+    removed = [c for c in record["changes"] if c["effect"] == "remove_line"]
+    assert [(c["page"], c["before"]) for c in removed][:2] == [(1, "Handout"), (1, "1")]
+
+
 def test_results(client: TestClient, pdf_tree: Path) -> None:
     output = pdf_tree.parent / "out"
     assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"

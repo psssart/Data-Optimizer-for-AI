@@ -72,6 +72,10 @@
             "title": "Count",
             "type": "integer"
           },
+          "effect": {
+            "$ref": "#/components/schemas/ChangeEffect",
+            "default": "format"
+          },
           "line": {
             "title": "Line",
             "type": "integer"
@@ -104,6 +108,16 @@
         ],
         "title": "Change",
         "type": "object"
+      },
+      "ChangeEffect": {
+        "description": "What a change does to the content; verification accepts nothing else.",
+        "enum": [
+          "format",
+          "remove_line",
+          "heading_level"
+        ],
+        "title": "ChangeEffect",
+        "type": "string"
       },
       "CheckResult": {
         "properties": {
@@ -1139,6 +1153,53 @@
         "title": "Finding",
         "type": "object"
       },
+      "Flag": {
+        "description": "Something a mode found but did not change: for people to review.",
+        "properties": {
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "rule",
+          "line",
+          "page",
+          "message"
+        ],
+        "title": "Flag",
+        "type": "object"
+      },
       "FolderQualityReport": {
         "properties": {
           "checks": {
@@ -2012,7 +2073,8 @@
       "OptimizationMode": {
         "enum": [
           "none",
-          "lossless"
+          "lossless",
+          "rules"
         ],
         "title": "OptimizationMode",
         "type": "string"
@@ -2025,6 +2087,14 @@
               "$ref": "#/components/schemas/Change"
             },
             "title": "Changes",
+            "type": "array"
+          },
+          "flags": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "title": "Flags",
             "type": "array"
           },
           "mode": {
@@ -2082,6 +2152,11 @@
         "properties": {
           "changes": {
             "title": "Changes",
+            "type": "integer"
+          },
+          "flags": {
+            "default": 0,
+            "title": "Flags",
             "type": "integer"
           },
           "mode": {
@@ -2924,6 +2999,11 @@
       },
       "Verification": {
         "properties": {
+          "content_changes": {
+            "default": 0,
+            "title": "Content Changes",
+            "type": "integer"
+          },
           "content_preserved": {
             "title": "Content Preserved",
             "type": "boolean"

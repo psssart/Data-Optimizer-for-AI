@@ -411,6 +411,8 @@ export interface components {
              * @default 1
              */
             count: number;
+            /** @default format */
+            effect: components["schemas"]["ChangeEffect"];
             /** Line */
             line: number;
             /** Message */
@@ -420,6 +422,12 @@ export interface components {
             /** Rule */
             rule: string;
         };
+        /**
+         * ChangeEffect
+         * @description What a change does to the content; verification accepts nothing else.
+         * @enum {string}
+         */
+        ChangeEffect: "format" | "remove_line" | "heading_level";
         /** CheckResult */
         CheckResult: {
             /**
@@ -855,6 +863,22 @@ export interface components {
             page?: number | null;
             status: components["schemas"]["CheckStatus"];
         };
+        /**
+         * Flag
+         * @description Something a mode found but did not change: for people to review.
+         */
+        Flag: {
+            /** Line */
+            line: number;
+            /** Message */
+            message: string;
+            /** Page */
+            page: number | null;
+            /** Rule */
+            rule: string;
+            /** Text */
+            text?: string | null;
+        };
         /** FolderQualityReport */
         FolderQualityReport: {
             /** Checks */
@@ -1276,7 +1300,7 @@ export interface components {
          * OptimizationMode
          * @enum {string}
          */
-        OptimizationMode: "none" | "lossless";
+        OptimizationMode: "none" | "lossless" | "rules";
         /**
          * OptimizationRecord
          * @description Stored next to ``raw.md`` as ``optimization.json``; ``raw.md`` is never changed.
@@ -1284,6 +1308,11 @@ export interface components {
         OptimizationRecord: {
             /** Changes */
             changes: components["schemas"]["Change"][];
+            /**
+             * Flags
+             * @default []
+             */
+            flags: components["schemas"]["Flag"][];
             mode: components["schemas"]["OptimizationMode"];
             /**
              * Optimized At
@@ -1306,6 +1335,11 @@ export interface components {
         OptimizationSummary: {
             /** Changes */
             changes: number;
+            /**
+             * Flags
+             * @default 0
+             */
+            flags: number;
             mode: components["schemas"]["OptimizationMode"];
             /** Optimizer Version */
             optimizer_version: number;
@@ -1657,6 +1691,11 @@ export interface components {
         };
         /** Verification */
         Verification: {
+            /**
+             * Content Changes
+             * @default 0
+             */
+            content_changes: number;
             /** Content Preserved */
             content_preserved: boolean;
             /** Message */

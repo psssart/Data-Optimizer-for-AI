@@ -209,6 +209,28 @@ def test_convert_optimize(university: Path, tmp_path: Path, data_dir: Path) -> N
     assert (out_dir / "Lecture1.md").read_text(encoding="utf-8") == TEXT[0] + "\n"
 
 
+def test_convert_optimize_rules(tmp_path: Path, data_dir: Path) -> None:
+    source = tmp_path / "Handouts"
+    source.mkdir()
+    body = ["Matrix text on the first page.", "Vector text on the second page.", "Rank text."]
+    pages = [["Linear Algebra Handout", text, f"Page {p}"] for p, text in enumerate(body, 1)]
+    (source / "Matrices.pdf").write_bytes(build_pdf(pages))
+    out_dir = tmp_path / "Handouts_MD"
+    code, output = run(
+        "convert",
+        str(source),
+        str(out_dir),
+        "--engine",
+        "fake",
+        "--optimize",
+        "rules",
+        settings=tmp_path / "s.json",
+    )
+    assert code == EXIT_OK, output
+    assert "optimized (rules): 12 changes, verified" in output
+    assert (out_dir / "Matrices.md").read_text(encoding="utf-8") == "\n\n".join(body) + "\n"
+
+
 @pytest.mark.parametrize(
     "extra",
     [

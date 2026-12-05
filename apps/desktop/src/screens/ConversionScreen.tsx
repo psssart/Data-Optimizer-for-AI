@@ -56,6 +56,13 @@ export const OPTIMIZATION_MODES: Record<OptimizationMode, { label: string; hint:
       "Whitespace, line endings and heading markers only; code and mathematics untouched. " +
       "Every result is verified and every change recorded; the raw output is always kept.",
   },
+  rules: {
+    label: "Rule-based",
+    hint:
+      "Lossless formatting, plus page headers and footers removed where the PDF confirms " +
+      "them and skipped heading levels closed. Duplicates and unconfirmed headers are " +
+      "flagged, not removed. Verified and recorded; the raw output is always kept.",
+  },
 };
 
 const STATES: Record<EngineStatus["state"], { label: string; className: string }> = {

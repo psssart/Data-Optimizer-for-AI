@@ -35,6 +35,7 @@ export type OptimizationMode = Schemas["OptimizationMode"];
 export type OptimizationSummary = Schemas["OptimizationSummary"];
 export type OptimizationRecord = Schemas["OptimizationRecord"];
 export type OptimizationChange = Schemas["Change"];
+export type OptimizationFlag = Schemas["Flag"];
 
 export type ApiClient = ReturnType<typeof createClient<paths>>;
 

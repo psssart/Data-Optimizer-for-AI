@@ -22,7 +22,7 @@ markers (changing a bullet character can join or split lists), tables and text.
 
 from __future__ import annotations
 
-from dataopt.core.optimize.models import Change, OptimizationMode
+from dataopt.core.optimize.models import Change, OptimizationMode, OptimizeInput, OptimizeResult
 from dataopt.core.optimize.structure import LineKind, analyse, is_heading
 
 RULES: dict[str, str] = {
@@ -54,28 +54,39 @@ class LosslessFormatter:
     mode = OptimizationMode.LOSSLESS
     version = 1
 
-    def optimize(self, markdown: str) -> tuple[str, list[Change]]:
+    def optimize(self, data: OptimizeInput) -> OptimizeResult:
+        return OptimizeResult(*self.format(data.markdown))
+
+    def format(self, markdown: str) -> tuple[str, list[Change]]:
+        """The formatted Markdown and every change, by line of ``markdown``."""
         changes: list[Change] = []
-        text = markdown
-        if text.startswith("﻿"):
-            text = text[1:]
-            changes.append(_change("byte_order_mark", 1, "Removed the byte order mark."))
-        first_cr = text.find("\r")
-        if first_cr >= 0:
-            count = text.count("\r\n") + text.replace("\r\n", "").count("\r")
-            changes.append(
-                _change(
-                    "line_endings",
-                    text.count("\n", 0, first_cr) + 1,
-                    f"Converted {_plural(count, 'line ending')} (CRLF or CR) to LF.",
-                    count=count,
-                )
+        text = normalize_endings(markdown, changes)
+        return format_normalized(text, changes)
+
+
+def normalize_endings(markdown: str, changes: list[Change]) -> str:
+    """Remove a byte order mark and convert line endings to LF, recording both."""
+    text = markdown
+    if text.startswith("﻿"):
+        text = text[1:]
+        changes.append(_change("byte_order_mark", 1, "Removed the byte order mark."))
+    first_cr = text.find("\r")
+    if first_cr >= 0:
+        count = text.count("\r\n") + text.replace("\r\n", "").count("\r")
+        changes.append(
+            _change(
+                "line_endings",
+                text.count("\n", 0, first_cr) + 1,
+                f"Converted {_plural(count, 'line ending')} (CRLF or CR) to LF.",
+                count=count,
             )
-            text = text.replace("\r\n", "\n").replace("\r", "\n")
-        return _format(text, changes)
+        )
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text
 
 
-def _format(text: str, changes: list[Change]) -> tuple[str, list[Change]]:
+def format_normalized(text: str, changes: list[Change]) -> tuple[str, list[Change]]:
+    """Apply the formatting rules to Markdown with LF line endings and no byte order mark."""
     structure = analyse(text)
     lines, kinds = structure.lines, structure.kinds
     fence_starts = {f.start for f in structure.fences if f.flush}

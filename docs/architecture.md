@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) is done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 in progress: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -277,7 +277,7 @@ runs (Marker takes no password).
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
-| 7 | optimize | selected mode (`none`, `lossless`) on the saved raw Markdown → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
+| 7 | optimize | selected mode (`none`, `lossless`, `rules`) on the saved raw Markdown (and, for `rules`, its blocks and `baseline.json`) → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
 | 9 | report | job report with each file's quality summary |
 | 10 | export | the verified optimized Markdown, else the raw Markdown; atomic write; never outside the output tree |
@@ -514,7 +514,8 @@ explicit step (the screen's "Check stale files", `dataopt quality --recheck`).
 
 Optimization runs on the stored raw Markdown and never changes it: a mode writes `optimized.md`
 and `optimization.json` next to `raw.md`. Modes are deterministic `Optimizer`s
-(`optimize(markdown) → (text, changes)`); the mode is a job option (`optimization`, default
+(`optimize(OptimizeInput) → OptimizeResult`: the input is the Markdown, its blocks and the PDF
+text layer per page; the result the text, the changes and the flags); the mode is a job option (`optimization`, default
 `none`, stored in the settings' `conversion` defaults). Quality checks keep checking the raw
 Markdown, the engine's own output.
 
@@ -525,17 +526,37 @@ Markdown, the engine's own output.
   and column-0 code fences, which end a paragraph anyway), `edge_blank_lines`,
   `final_newline`. Never touched: code, mathematics, HTML blocks, inline code and math spans
   (`structure.py`), list markers, tables, any non-whitespace character.
+- **Rule-based** (`rules.py`): `heading_levels` (a heading more than one level below its parent
+  is raised to close the gap; top-level headings keep their level; only the `#` count changes),
+  `repeated_header_footer`, then every lossless rule. Header/footer candidates are the first and
+  last two text lines of each page's Markdown (pages from the block mapping), at most 120
+  characters, no table rows, inline code, math or HTML. Lines are grouped with digits ignored;
+  a group counts when its lines are the same text or each has a number equal to the page
+  number plus one common offset (printed page numbers), and when it repeats on at least
+  max(3, 10 % of the pages) pages (documents of 3+ pages). An occurrence is removed only where
+  the PDF text layer (`baseline.json`) has it within the first or last three lines of the same
+  page (a text under four characters must be a whole line there). Headings, and occurrences the
+  PDF cannot confirm (no text layer, or elsewhere on the page), are kept and flagged
+  `header_footer_kept`. Paragraphs of 50+ characters seen earlier are flagged
+  `duplicate_paragraph`; which copy matters is for a person to decide, so nothing is removed.
+  Change line numbers always refer to `raw.md`.
 - **Verification** (`verify`), independent of the rules: the non-whitespace characters and the
-  text of every protected part (`analyse().protected`) must be equal before and after. A result
-  that fails is discarded (no `optimized.md`), recorded as `failed` and the raw Markdown exported.
+  text of every protected part (`analyse().protected`) must be equal before and after. Content
+  changes carry an `effect` (`remove_line`, `heading_level`; formatting is `format`): each is
+  checked against `raw.md` (its `before` must be that line, the line must not be protected, a
+  heading change may only change the `#` count), applied to `raw.md`, and the comparison is made
+  against that. A result that fails is discarded (no `optimized.md`), recorded as `failed` and
+  the raw Markdown exported.
 - **Record** (`OptimizationRecord`): mode, optimizer version, time, SHA-256 of `raw.md` and of
-  `optimized.md`, verification, per-rule line counts and every change (rule, line, source page
-  from the block mapping, message, before/after). `read_optimized` trusts `optimized.md` only
+  `optimized.md`, verification (with the number of content changes), per-rule line counts, every change (rule,
+  effect, line, source page from the block mapping, message, before/after) and every flag (rule,
+  line, page, message, text). `read_optimized` trusts `optimized.md` only
   when both hashes still match; converting again with `none` removes both files.
-- Job results carry an `OptimizationSummary` (mode, status, change and rule counts); the CLI
-  prints `optimized (lossless): N changes, verified`.
+- Job results carry an `OptimizationSummary` (mode, status, change, rule and flag counts); the
+  CLI prints `optimized (rules): N changes, M flagged for review, verified`.
 - Preview: an Optimized/Raw toggle (optimized by default) and a panel with the verification and
-  the changes by rule, whitespace made visible, page links into the PDF.
+  the changes by rule (whitespace made visible, removed lines struck through) and the flags
+  ("For review"), with page links into the PDF.
 
 ## Output layout
 
@@ -578,7 +599,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
 | `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
-| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless`, `--json` (print the report). |
+| `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless\|rules`, `--json` (print the report). |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
 2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
@@ -599,5 +620,5 @@ warned, 2 usage error. `engines install/prepare/uninstall`: 0 done, 1 failed
 2. Engines: SDK and worker protocol, fake engine, Docling → MinerU → Marker adapters, engine manager.
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
-5. Optimization and token analytics: lossless formatting (done), rule-based optimization, token analytics.
+5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics.
 6. Release: benchmarks, packaging, CI, license audit.

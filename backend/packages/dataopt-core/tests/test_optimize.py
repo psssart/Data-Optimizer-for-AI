@@ -15,7 +15,9 @@ from dataopt.core.optimize import (
     Change,
     LosslessFormatter,
     OptimizationMode,
+    OptimizeInput,
     OptimizeInputError,
+    OptimizeResult,
     VerificationStatus,
     optimize_markdown,
     optimize_raw_dir,
@@ -34,10 +36,10 @@ from dataopt.engine_sdk.models import Block, BlockType
 
 
 def _format(markdown: str) -> tuple[str, list[Change]]:
-    text, changes = LosslessFormatter().optimize(markdown)
+    text, changes = LosslessFormatter().format(markdown)
     # Every result keeps the content, and formatting it again changes nothing.
     assert verify(markdown, text).status is VerificationStatus.VERIFIED, text
-    assert LosslessFormatter().optimize(text) == (text, []), text
+    assert LosslessFormatter().format(text) == (text, []), text
     return text, changes
 
 
@@ -226,13 +228,13 @@ class _Breaking:
     mode = OptimizationMode.LOSSLESS
     version = 99
 
-    def optimize(self, markdown: str) -> tuple[str, list[Change]]:
-        return markdown.replace("text", "test"), []
+    def optimize(self, data: OptimizeInput) -> OptimizeResult:
+        return OptimizeResult(data.markdown.replace("text", "test"), [])
 
 
 def test_unverified_result_is_discarded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(optimizer.OPTIMIZERS, OptimizationMode.LOSSLESS, _Breaking())
-    text, record = optimize_markdown("some text\n", [], OptimizationMode.LOSSLESS)
+    text, record = optimize_markdown(OptimizeInput("some text\n"), OptimizationMode.LOSSLESS)
     assert text is None
     assert record.optimized_sha256 is None and record.optimizer_version == 99
     assert record.verification.status is VerificationStatus.FAILED
@@ -245,7 +247,7 @@ def test_changes_get_source_pages() -> None:
         Block(id="b0", type=BlockType.PARAGRAPH, page=1, text="First page text"),
         Block(id="b1", type=BlockType.PARAGRAPH, page=2, text="Second page text"),
     ]
-    text, record = optimize_markdown(markdown, blocks, OptimizationMode.LOSSLESS)
+    text, record = optimize_markdown(OptimizeInput(markdown, blocks), OptimizationMode.LOSSLESS)
     assert text == "First page text\n\nSecond page text\n"
     assert [(c.rule, c.line, c.page) for c in record.changes] == [
         ("trailing_whitespace", 1, 1),

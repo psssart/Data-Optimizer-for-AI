@@ -748,9 +748,10 @@ class _ProgressPrinter:
         print(line, file=self.out)
         o = r.optimization
         if o is not None and o.status is VerificationStatus.VERIFIED:
+            flagged = f", {o.flags} flagged for review" if o.flags else ""
             print(
-                f"  optimized ({o.mode.value}): {o.changes} change{'s' if o.changes != 1 else ''}, "
-                "verified",
+                f"  optimized ({o.mode.value}): {o.changes} change{'s' if o.changes != 1 else ''}"
+                f"{flagged}, verified",
                 file=self.out,
             )
         for warning in r.warnings:
