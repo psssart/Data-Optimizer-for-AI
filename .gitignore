@@ -28,3 +28,6 @@ benchmarks/data/
 benchmarks/results/
 
 CLAUDE.md
+
+# Bundled backend (packaging/build_backend.py)
+apps/desktop/src-tauri/resources/backend/

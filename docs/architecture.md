@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) and continuous integration (GitHub Actions on Linux, Windows and macOS) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) continuous integration (GitHub Actions on Linux, Windows and macOS) and packaging (a bundled relocatable Python backend, installers for each OS, a release workflow) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -29,7 +29,8 @@ backend/                 uv workspace (Python ≥ 3.11)
     engines/dataopt-engine-{docling,mineru,marker}/
 benchmarks/              corpus, ground-truth sources, built dataset (see benchmarks/README.md)
 docs/                    architecture, ADRs, licenses
-.github/                 CI workflow, Dependabot (actions only)
+packaging/               build_backend.py: the Python backend bundled into release builds
+.github/                 CI and release workflows, Dependabot (actions only)
 ```
 
 All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engine_sdk`, …).
@@ -56,8 +57,15 @@ All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engi
   `backend_status` command and `backend-status` events. `restart_backend` restarts the server.
 - Which server is started:
   1. `DATAOPT_SERVER_CMD` (path to a `dataopt` executable), if set.
-  2. Otherwise, in debug builds, `uv run --frozen --project backend dataopt serve …`.
-  3. Release builds will bundle a frozen server (Phase 6). Until then they need the variable.
+  2. The bundled backend (the `backend/` resource, see Packaging):
+     `python -I -B -m dataopt.server.cli serve …`, with `DATAOPT_ENGINE_WHEELS` pointing at its
+     `wheels/` unless already set, and `PYTHONHOME`/`PYTHONPATH` cleared (an AppImage sets both).
+  3. Otherwise, in debug builds, `uv run --frozen --project backend dataopt serve …`. A release
+     build without a bundled backend reports an error.
+- On Windows the server starts without a console window. In release builds its stderr goes to
+  `backend.log` in the app's log directory (Linux `~/.local/share/ai.dataoptimizer.desktop/logs`,
+  macOS `~/Library/Logs/ai.dataoptimizer.desktop`, Windows `%LOCALAPPDATA%\ai.dataoptimizer.desktop\logs`),
+  overwritten at each start; startup errors name it.
 - The UI calls the API directly over HTTP with a typed client
   (`openapi-typescript` + `openapi-fetch`). The CSP allows `connect-src http://127.0.0.1:*`.
 - Live job updates come from `GET /api/v1/jobs/events` (server-sent events). `EventSource`
@@ -800,7 +808,7 @@ no network access beyond installing dependencies. Three jobs:
 
 | Job | Runners | Checks |
 |---|---|---|
-| Backend | Linux, Windows, macOS on Python 3.11; Linux on 3.13 | `uv sync --locked` (the lock file must be current), ruff lint and format (Linux), mypy strict, pytest, `dataopt bench verify` |
+| Backend | Linux, Windows, macOS on Python 3.11; Linux on 3.13 | `uv sync --locked` (the lock file must be current), ruff lint and format of `backend/` and `packaging/` (Linux), mypy strict, pytest, `dataopt bench verify` |
 | Frontend | Linux | `npm ci`, the generated API client (`npm run gen:api`) must match the committed `openapi.json`/`schema.d.ts`, `npm run check` (tsc, Prettier, vitest), `npm run build` |
 | Desktop shell | Linux, Windows, macOS | frontend build (embedded by `generate_context!`), `cargo fmt --check` (Linux), clippy with `-D warnings`, `cargo test`, all `--locked` |
 
@@ -811,10 +819,46 @@ line endings in Windows checkouts, because the benchmark manifest hashes text fi
 Run the same checks locally before pushing:
 
 ```sh
-cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+cd backend && uv run ruff check . ../packaging && uv run ruff format --check . ../packaging && uv run mypy && uv run pytest
 cd apps/desktop && npm run check
 cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
+
+## Packaging (`packaging/build_backend.py`, `.github/workflows/release.yml`)
+
+Release builds bundle the backend as a relocatable CPython, not a frozen executable: engine
+installation runs `uv` and the app's own wheels, and a real interpreter keeps that working.
+`python3 packaging/build_backend.py [--expect-version v0.1.0]` (stdlib only, needs `uv` on PATH)
+builds `apps/desktop/src-tauri/resources/backend/` for the current OS and architecture:
+
+| Path | Contents |
+|---|---|
+| `python/` | python-build-standalone CPython 3.12 (from `uv python install`) with the locked dependencies of `dataopt-server` (`uv export`, installed with `--require-hashes`), the app packages (`--no-deps`) and `uv` (the PyPI package, found with `uv.find_uv_bin()`) |
+| `wheels/` | `dataopt-engine-sdk` and the three adapter wheels, used by the engine installer (`DATAOPT_ENGINE_WHEELS`) |
+| `runtime.json` | version, Python, uv, platform, the wheels and the build time |
+
+- The versions in `tauri.conf.json`, `package.json`, `Cargo.toml` and every `pyproject.toml` must
+  agree (and match `--expect-version`, the release tag), or the build fails.
+- Slimming (about 130 MB on Linux): pip, console scripts, headers, Tcl/Tk, `idlelib`, `test` and
+  similar stdlib parts are removed, and on Linux `libpython` too when the interpreter works without
+  it. No symlinks are left, because installers copy their targets.
+- All bytecode is precompiled with `unchecked-hash` invalidation, and the server runs with `-B`:
+  installers change file times, and the install directory may be read-only or signed. `-I`
+  ignores the user's `PYTHON*` variables and site-packages.
+- The build ends with a smoke test in a clean environment: `engines --json` must list the three
+  engines, `serve` must answer `/api/v1/engines` and stop when stdin closes, and no `.pyc` may be
+  written.
+- `apps/desktop/src-tauri/tauri.release.conf.json` adds the directory as a resource. Plain
+  `cargo` builds, `tauri dev` and CI do not need it. Local installers, from `apps/desktop`:
+  `npm run tauri -- build --config src-tauri/tauri.release.conf.json --bundles deb,appimage`.
+  On WSL, remove the `/mnt/…` entries from `PATH` first, or the AppImage step fails while
+  scanning Windows directories.
+- `release.yml` runs on `v*` tags and on demand. On Ubuntu 22.04 (the oldest supported glibc) it
+  builds `.deb`, `.rpm` and AppImage, on Windows NSIS and MSI, on macOS (Apple silicon only) the
+  `.dmg`. A tag also creates a **draft** GitHub release with the installers and `SHA256SUMS`;
+  only that job can write to the repository. The installers are **not code-signed** and the macOS
+  build is not notarized: Windows SmartScreen warns, and macOS needs right-click → Open (or
+  `xattr -dr com.apple.quarantine`) the first time.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
 
@@ -831,4 +875,4 @@ cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- 
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
 5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization (done).
-6. Release: benchmarks (done), CI (done), packaging, license audit.
+6. Release: benchmarks (done), CI (done), packaging (done), license audit.

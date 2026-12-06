@@ -9,11 +9,13 @@
 //!
 //! Which `dataopt` is started:
 //! * `DATAOPT_SERVER_CMD` (path to a `dataopt` executable), if set;
-//! * otherwise, in debug builds, `uv run` against the repository's `backend/` workspace;
-//! * release builds will bundle a frozen server (Phase 6); until then they need the variable.
+//! * otherwise the bundled backend in the app's resources (`backend/`, made by
+//!   `packaging/build_backend.py`): a private CPython that runs `-m dataopt.server.cli`;
+//! * otherwise, in debug builds, `uv run` against the repository's `backend/` workspace.
 
+use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Mutex, mpsc};
 use std::thread;
@@ -24,6 +26,16 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const TOKEN_ENV_VAR: &str = "DATAOPT_TOKEN";
 pub const SERVER_CMD_ENV_VAR: &str = "DATAOPT_SERVER_CMD";
+pub const ENGINE_WHEELS_ENV_VAR: &str = "DATAOPT_ENGINE_WHEELS";
+/// The bundled backend's directory in the app's resources.
+pub const BUNDLED_BACKEND_DIR: &str = "backend";
+/// Isolated from the user's Python variables and site-packages; never writes bytecode (the
+/// runtime is compiled ahead of time and its directory may be read-only or signed).
+const BUNDLED_PYTHON_FLAGS: [&str; 4] = ["-I", "-B", "-m", "dataopt.server.cli"];
+/// Cleared for the bundled interpreter: `-I` ignores them, but the processes the server starts
+/// (uv, engine workers) would not, and an AppImage sets both to its own mount.
+const BUNDLED_ENV_REMOVE: [&str; 2] = ["PYTHONHOME", "PYTHONPATH"];
+const BACKEND_LOG: &str = "backend.log";
 pub const API_VERSION: &str = "v1";
 pub const STATUS_EVENT: &str = "backend-status";
 
@@ -88,6 +100,10 @@ pub fn generate_token() -> Result<String, String> {
 pub struct LaunchSpec {
     pub program: String,
     pub args: Vec<String>,
+    /// Extra environment variables for the server.
+    pub env: Vec<(String, String)>,
+    /// Inherited environment variables the server must not see.
+    pub env_remove: Vec<String>,
 }
 
 impl LaunchSpec {
@@ -103,8 +119,24 @@ fn repo_backend_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../backend")
 }
 
+/// The interpreter of a bundled backend directory, if it has one.
+pub fn bundled_python(backend_dir: &Path) -> Option<PathBuf> {
+    let python = if cfg!(windows) {
+        backend_dir.join("python").join("python.exe")
+    } else {
+        backend_dir.join("python").join("bin").join("python3")
+    };
+    python.is_file().then_some(python)
+}
+
+/// Where the server comes from; see the module documentation for the order.
+///
+/// `bundled_dir` is the app's `backend/` resource directory (if it exists), `wheels_env` the
+/// current `DATAOPT_ENGINE_WHEELS`, which wins over the bundled wheels.
 pub fn resolve_launch_spec(
     server_cmd: Option<String>,
+    bundled_dir: Option<&Path>,
+    wheels_env: Option<String>,
     debug_build: bool,
 ) -> Result<LaunchSpec, String> {
     let serve_args = SERVE_ARGS.iter().map(|s| s.to_string());
@@ -112,6 +144,28 @@ pub fn resolve_launch_spec(
         return Ok(LaunchSpec {
             program,
             args: serve_args.collect(),
+            env: vec![],
+            env_remove: vec![],
+        });
+    }
+    if let Some((dir, python)) = bundled_dir.and_then(|dir| Some((dir, bundled_python(dir)?))) {
+        let mut env = vec![];
+        if wheels_env.is_none_or(|value| value.trim().is_empty()) {
+            let wheels = dir.join("wheels");
+            env.push((
+                ENGINE_WHEELS_ENV_VAR.to_string(),
+                wheels.to_string_lossy().into_owned(),
+            ));
+        }
+        return Ok(LaunchSpec {
+            program: python.to_string_lossy().into_owned(),
+            args: BUNDLED_PYTHON_FLAGS
+                .iter()
+                .map(|s| s.to_string())
+                .chain(serve_args)
+                .collect(),
+            env,
+            env_remove: BUNDLED_ENV_REMOVE.map(String::from).to_vec(),
         });
     }
     if debug_build {
@@ -129,13 +183,27 @@ pub fn resolve_launch_spec(
         return Ok(LaunchSpec {
             program: "uv".to_string(),
             args,
+            env: vec![],
+            env_remove: vec![],
         });
     }
     Err(format!(
-        "No bundled backend in this build yet. Set {SERVER_CMD_ENV_VAR} to the path of a \
-         `dataopt` executable."
+        "This build has no bundled backend (resources/{BUNDLED_BACKEND_DIR} is missing). \
+         Reinstall the app, or set {SERVER_CMD_ENV_VAR} to the path of a `dataopt` executable."
     ))
 }
+
+/// Keeps console programs (the server and the engine processes it starts) from opening a
+/// console window next to the app on Windows.
+#[cfg(windows)]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_command: &mut Command) {}
 
 /// A started server: dropping `stdin` asks it to shut down.
 #[derive(Debug)]
@@ -162,13 +230,38 @@ impl Running {
     }
 }
 
-pub fn launch(spec: &LaunchSpec, token: &str, timeout: Duration) -> Result<Running, String> {
-    let mut child = Command::new(&spec.program)
+/// Start the server and wait for its ready line. Its log (stderr) goes to `log_file` when
+/// given (installed apps have no terminal), else to ours.
+pub fn launch(
+    spec: &LaunchSpec,
+    token: &str,
+    timeout: Duration,
+    log_file: Option<&Path>,
+) -> Result<Running, String> {
+    let stderr = match log_file {
+        Some(path) => Stdio::from(
+            File::create(path)
+                .map_err(|err| format!("Cannot write the backend log {}: {err}", path.display()))?,
+        ),
+        None => Stdio::inherit(),
+    };
+    let log_hint = match log_file {
+        Some(path) => format!("See the backend log: {}", path.display()),
+        None => "See its log output.".to_string(),
+    };
+    let mut command = Command::new(&spec.program);
+    for name in &spec.env_remove {
+        command.env_remove(name);
+    }
+    command
         .args(&spec.args)
+        .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .env(TOKEN_ENV_VAR, token)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(stderr);
+    hide_console(&mut command);
+    let mut child = command
         .spawn()
         .map_err(|err| format!("Cannot start `{}`: {err}", spec.describe()))?;
 
@@ -191,13 +284,13 @@ pub fn launch(spec: &LaunchSpec, token: &str, timeout: Duration) -> Result<Runni
     let outcome = match receiver.recv_timeout(timeout) {
         Ok(line) => parse_ready_line(&line),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
-            "The backend did not become ready within {} s.",
+            "The backend did not become ready within {} s. {log_hint}",
             timeout.as_secs()
         )),
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             let status = child.wait().map(|s| s.to_string()).unwrap_or_default();
             Err(format!(
-                "The backend exited before becoming ready ({status}). See its log output."
+                "The backend exited before becoming ready ({status}). {log_hint}"
             ))
         }
     };
@@ -265,12 +358,28 @@ impl Backend {
 /// Start the server on a background thread; progress is reported via `backend-status` events.
 pub fn start(app: AppHandle) {
     let backend = app.state::<Backend>();
+    let bundled_dir = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| dir.join(BUNDLED_BACKEND_DIR));
     let spec = match resolve_launch_spec(
         std::env::var(SERVER_CMD_ENV_VAR).ok(),
+        bundled_dir.as_deref(),
+        std::env::var(ENGINE_WHEELS_ENV_VAR).ok(),
         cfg!(debug_assertions),
     ) {
         Ok(spec) => spec,
         Err(message) => return backend.set_status(&app, BackendStatus::Failed { message }),
+    };
+    // Release builds have no terminal to log to; development keeps the server's log in ours.
+    let log_file = if cfg!(debug_assertions) {
+        None
+    } else {
+        app.path().app_log_dir().ok().and_then(|dir| {
+            std::fs::create_dir_all(&dir).ok()?;
+            Some(dir.join(BACKEND_LOG))
+        })
     };
     backend.set_status(
         &app,
@@ -282,9 +391,10 @@ pub fn start(app: AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         let backend = app.state::<Backend>();
-        let status = match generate_token()
-            .and_then(|token| launch(&spec, &token, READY_TIMEOUT).map(|running| (running, token)))
-        {
+        let status = match generate_token().and_then(|token| {
+            launch(&spec, &token, READY_TIMEOUT, log_file.as_deref())
+                .map(|running| (running, token))
+        }) {
             Ok((running, token)) => {
                 let status = BackendStatus::Ready {
                     base_url: running.ready.base_url(),
@@ -352,19 +462,61 @@ mod tests {
         assert_ne!(a, generate_token().unwrap());
     }
 
-    #[test]
-    fn explicit_server_command_wins() {
-        let spec = resolve_launch_spec(Some("/opt/dataopt".into()), true).unwrap();
-        assert_eq!(spec.program, "/opt/dataopt");
-        assert_eq!(spec.args, SERVE_ARGS);
+    /// A temporary `backend/` resource directory with an (empty) interpreter file.
+    fn bundled_backend() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dataopt-bundle-test-{}-{}",
+            std::process::id(),
+            generate_token().unwrap()
+        ));
+        let python = if cfg!(windows) {
+            dir.join("python").join("python.exe")
+        } else {
+            dir.join("python").join("bin").join("python3")
+        };
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, b"").unwrap();
+        dir
     }
 
     #[test]
-    fn debug_builds_use_uv_and_release_builds_need_a_command() {
-        let spec = resolve_launch_spec(None, true).unwrap();
+    fn explicit_server_command_wins() {
+        let bundled = bundled_backend();
+        let spec =
+            resolve_launch_spec(Some("/opt/dataopt".into()), Some(&bundled), None, true).unwrap();
+        assert_eq!(spec.program, "/opt/dataopt");
+        assert_eq!(spec.args, SERVE_ARGS);
+        assert!(spec.env.is_empty());
+        std::fs::remove_dir_all(bundled).unwrap();
+    }
+
+    #[test]
+    fn bundled_backend_runs_the_module_with_its_wheels() {
+        let bundled = bundled_backend();
+        for debug in [false, true] {
+            let spec = resolve_launch_spec(None, Some(&bundled), None, debug).unwrap();
+            assert_eq!(Some(PathBuf::from(&spec.program)), bundled_python(&bundled));
+            assert_eq!(spec.args[..4], BUNDLED_PYTHON_FLAGS);
+            assert!(spec.args.ends_with(&SERVE_ARGS.map(String::from)));
+            let wheels = bundled.join("wheels").to_string_lossy().into_owned();
+            assert_eq!(spec.env, vec![(ENGINE_WHEELS_ENV_VAR.to_string(), wheels)]);
+            assert_eq!(spec.env_remove, BUNDLED_ENV_REMOVE);
+        }
+        // DATAOPT_ENGINE_WHEELS set by the user is kept.
+        let spec = resolve_launch_spec(None, Some(&bundled), Some("/w".into()), false).unwrap();
+        assert!(spec.env.is_empty());
+        std::fs::remove_dir_all(bundled).unwrap();
+    }
+
+    #[test]
+    fn debug_builds_use_uv_and_release_builds_need_a_backend() {
+        let missing = std::env::temp_dir().join("dataopt-no-such-bundle");
+        let spec = resolve_launch_spec(None, Some(&missing), None, true).unwrap();
         assert_eq!(spec.program, "uv");
         assert!(spec.args.ends_with(&SERVE_ARGS.map(String::from)));
-        assert!(resolve_launch_spec(Some("  ".into()), false).is_err());
+        let err = resolve_launch_spec(Some("  ".into()), Some(&missing), None, false).unwrap_err();
+        assert!(err.contains("no bundled backend"), "{err}");
+        assert!(resolve_launch_spec(None, None, None, false).is_err());
     }
 
     #[cfg(unix)]
@@ -372,6 +524,8 @@ mod tests {
         LaunchSpec {
             program: "sh".into(),
             args: vec!["-c".into(), script.into()],
+            env: vec![("DATAOPT_EXTRA".into(), "extra".into())],
+            env_remove: vec!["HOME".into()],
         }
     }
 
@@ -380,9 +534,15 @@ mod tests {
     fn launch_waits_for_ready_and_stops_on_stdin_close() {
         // Prints the token it received, then waits for stdin EOF like `--exit-on-stdin-close`.
         let script = format!(
-            r#"echo; echo '{READY}'; test "${TOKEN_ENV_VAR}" = secret || exit 3; cat >/dev/null"#
+            r#"echo; echo '{READY}'; test "${TOKEN_ENV_VAR}" = secret || exit 3; test "$DATAOPT_EXTRA" = extra || exit 4; test -z "$HOME" || exit 5; cat >/dev/null"#
         );
-        let running = launch(&fake_server(&script), "secret", Duration::from_secs(10)).unwrap();
+        let running = launch(
+            &fake_server(&script),
+            "secret",
+            Duration::from_secs(10),
+            None,
+        )
+        .unwrap();
         assert_eq!(running.ready.pid, 42);
         let started = Instant::now();
         running.shutdown(Duration::from_secs(5));
@@ -395,12 +555,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn launch_reports_early_exit_and_garbage() {
-        let err = launch(&fake_server("exit 7"), "t", Duration::from_secs(10)).unwrap_err();
+        let err = launch(&fake_server("exit 7"), "t", Duration::from_secs(10), None).unwrap_err();
         assert!(err.contains("exited before becoming ready"), "{err}");
         let err = launch(
             &fake_server("echo hello; sleep 30"),
             "t",
             Duration::from_secs(10),
+            None,
         )
         .unwrap_err();
         assert!(err.contains("Unexpected output"), "{err}");
@@ -408,8 +569,34 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn launch_writes_the_server_log_to_the_file() {
+        let log = std::env::temp_dir().join(format!(
+            "dataopt-backend-log-test-{}.log",
+            std::process::id()
+        ));
+        let err = launch(
+            &fake_server("echo 'Traceback: boom' >&2; exit 1"),
+            "t",
+            Duration::from_secs(10),
+            Some(&log),
+        )
+        .unwrap_err();
+        assert!(err.contains(&log.display().to_string()), "{err}");
+        let written = std::fs::read_to_string(&log).unwrap();
+        assert!(written.contains("Traceback: boom"), "{written}");
+        std::fs::remove_file(log).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn launch_times_out() {
-        let err = launch(&fake_server("sleep 30"), "t", Duration::from_millis(300)).unwrap_err();
+        let err = launch(
+            &fake_server("sleep 30"),
+            "t",
+            Duration::from_millis(300),
+            None,
+        )
+        .unwrap_err();
         assert!(err.contains("did not become ready"), "{err}");
     }
 
@@ -418,8 +605,12 @@ mod tests {
         let spec = LaunchSpec {
             program: "definitely-not-a-real-binary-xyz".into(),
             args: vec![],
+            env: vec![],
+            env_remove: vec![],
         };
-        let err = launch(&spec, "t", Duration::from_secs(1)).err().unwrap();
+        let err = launch(&spec, "t", Duration::from_secs(1), None)
+            .err()
+            .unwrap();
         assert!(err.starts_with("Cannot start"), "{err}");
     }
 }

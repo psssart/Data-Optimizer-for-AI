@@ -43,8 +43,8 @@ jobs:
       - name: Lint
         if: runner.os == 'Linux'
         run: |
-          uv run --frozen ruff check .
-          uv run --frozen ruff format --check .
+          uv run --frozen ruff check . ../packaging
+          uv run --frozen ruff format --check . ../packaging
       - name: Type check
         run: uv run --frozen mypy
       - name: Tests

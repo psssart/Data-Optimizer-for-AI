@@ -141,6 +141,15 @@ def locate_engine(
     if managed.is_file():
         return EngineLocation(python=managed, source=LocationSource.MANAGED)
 
-    if importlib.util.find_spec(spec.module) is not None:
+    if module_importable(spec.module):
         return EngineLocation(python=Path(sys.executable), source=LocationSource.CURRENT)
     return None
+
+
+def module_importable(name: str) -> bool:
+    """Whether ``name`` can be imported here; ``False`` also when a parent package is missing
+    (``find_spec`` raises then: a packaged server has no ``dataopt.engines`` at all)."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:
+        return False

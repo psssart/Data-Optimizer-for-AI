@@ -27,3 +27,23 @@ Planned: DOCX, PPTX, XLSX, HTML, EPUB, and more.
 Less context. More knowledge. Minimal information loss.
 
 Built for ChatGPT, Claude, Gemini, local LLMs, and other AI-powered workflows.
+### Install
+
+Installers for Linux (`.deb`, `.rpm`, AppImage), Windows (NSIS `.exe`, `.msi`) and macOS (Apple silicon `.dmg`) are attached to each [GitHub release](../../releases). They include the app and its Python backend. Conversion engines (Docling, MinerU, Marker) are installed from the app, on demand, into your user data directory.
+
+The installers are not code-signed yet. On Windows, SmartScreen asks for confirmation. On macOS, open the app the first time with right-click → Open.
+
+### Build from source
+
+Requirements: [uv](https://docs.astral.sh/uv/), Node.js 22, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
+
+```sh
+# Development: hot reload, the backend runs from the source tree
+cd apps/desktop && npm ci && npm run tauri dev
+
+# Installers: bundle the Python backend, then build
+python3 packaging/build_backend.py
+cd apps/desktop && npm ci && npm run tauri -- build --config src-tauri/tauri.release.conf.json
+```
+
+See [docs/architecture.md](docs/architecture.md) for the design, the packaging details and the checks CI runs.

@@ -28,12 +28,23 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Pall",
+    "copyright": "Copyright (c) 2026 Pall",
+    "license": "MIT",
+    "category": "Productivity",
+    "shortDescription": "Convert PDFs to Markdown for LLMs, locally",
+    "longDescription": "Converts folders of PDFs to Markdown with MinerU, Docling or Marker, checks what the conversion may have lost, and estimates tokens. Everything runs on your computer.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils"
+      }
+    }
   }
 }

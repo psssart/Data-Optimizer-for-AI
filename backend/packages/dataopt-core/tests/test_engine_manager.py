@@ -20,6 +20,7 @@ from dataopt.core.engines.registry import (
     LocationSource,
     managed_venv_dir,
     models_dir,
+    module_importable,
     python_env_var,
     venv_python,
 )
@@ -52,6 +53,14 @@ def test_not_installed(tmp_path: Path) -> None:
         manager.open_worker("missing")
     with pytest.raises(UnknownEngineError):
         manager.status("nope")
+
+
+def test_engine_whose_parent_package_is_missing_is_not_installed(tmp_path: Path) -> None:
+    # A packaged server has no ``dataopt.engines`` package at all: find_spec raises then.
+    assert not module_importable("dataopt.no_such_package.engine")
+    specs = {"orphan": _spec("orphan", "dataopt.no_such_package.engine")}
+    status = EngineManager(tmp_path, specs=specs, environ={}).status("orphan")
+    assert status.state is EngineState.NOT_INSTALLED
 
 
 def test_env_override_and_broken_interpreter(tmp_path: Path) -> None:
