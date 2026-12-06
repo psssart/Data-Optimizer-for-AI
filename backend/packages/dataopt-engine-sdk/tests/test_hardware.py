@@ -48,3 +48,18 @@ def test_no_nvidia_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(hardware, "find_nvidia_smi", lambda: Path("nvidia-smi"))
     assert detect_nvidia_gpus() == []
+
+
+def test_stray_wsl_cuda_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wsl = tmp_path / "wsl"
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(hardware, "WSL_DRIVER_DIR", wsl)
+    monkeypatch.setattr(hardware, "LINUX_LIB_DIRS", (lib,))
+    (lib / "libcuda.so.1").write_text("")
+    assert hardware.stray_wsl_cuda_driver() is None  # not WSL
+    wsl.mkdir()
+    assert hardware.stray_wsl_cuda_driver() == lib / "libcuda.so.1"
+    (lib / "libcuda.so.1").unlink()
+    assert hardware.stray_wsl_cuda_driver() is None

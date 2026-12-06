@@ -97,3 +97,24 @@ def gpu_unused_message(
             f"GPU: dataopt engines install {engine}"
         )
     return f"{found}: the GPU runtime could not use it ({reason or 'no reason given'})."
+
+
+WSL_DRIVER_DIR = Path("/usr/lib/wsl/lib")
+LINUX_LIB_DIRS = (Path("/usr/lib/x86_64-linux-gnu"), Path("/usr/lib/aarch64-linux-gnu"))
+
+
+def stray_wsl_cuda_driver() -> Path | None:
+    """A Linux NVIDIA driver library installed inside WSL2, next to the Windows driver's.
+
+    WSL's ``libcuda`` then loads that driver's PTX JIT compiler, and CUDA runtimes newer
+    than it crash on their first call. Under WSL only the Windows driver's libraries, in
+    ``/usr/lib/wsl/lib``, should be present.
+    """
+    if sys.platform != "linux" or not WSL_DRIVER_DIR.is_dir():
+        return None
+    for directory in LINUX_LIB_DIRS:
+        for name in ("libnvidia-ptxjitcompiler.so.1", "libcuda.so.1"):
+            path = directory / name
+            if path.exists():
+                return path
+    return None

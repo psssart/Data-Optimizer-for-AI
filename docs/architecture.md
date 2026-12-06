@@ -141,6 +141,10 @@ PyPI package's binary, else `uv` on `PATH`):
    then loads the wrong `libnvidia-ptxjitcompiler`, and CUDA runtimes newer than the driver's
    JIT (13.5) segfault in `cudaGetDeviceCount`. Under WSL only the Windows driver's libraries
    (`/usr/lib/wsl/lib`) should be present.
+   For environments with PyTorch the installer then asks a CUDA build for the GPU in a process
+   of its own (the worker starts without touching CUDA); a crash fails the install, keeps the
+   previous environment and, under WSL, names the stray driver library. A CUDA build that
+   simply finds no GPU is kept, and the engine runs on the CPU.
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
 

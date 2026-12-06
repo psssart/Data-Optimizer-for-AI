@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import shutil
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -20,10 +21,12 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
+from dataopt.core.engines import installer as installer_module
 from dataopt.core.engines.installer import (
     LOCK_FILE,
     SourceKind,
     _process_alive,
+    cuda_crash_message,
     engine_lock,
     find_uv,
     find_workspace_root,
@@ -87,6 +90,39 @@ def test_plan_cuda() -> None:
     assert plan_cuda(spec, "auto", found(small, gpu)).gpu == gpu
     assert plan_cuda(spec, "cpu", found(gpu)).extras == []
     assert plan_cuda(spec, "cu128", found()).extras == ["cuda"]
+
+
+def test_cuda_crash_message() -> None:
+    packages = ["numpy==2.5.5", "torch==2.15.0+cu132"]
+    plain = cuda_crash_message(-11, packages, None)
+    assert "torch==2.15.0+cu132 crashed (signal 11)" in plain and "cu128" in plain
+    stray = Path("/usr/lib/x86_64-linux-gnu/libcuda.so.1")
+    wsl = cuda_crash_message(-11, packages, stray)
+    assert "WSL" in wsl and f"dpkg -S {stray}" in wsl and "--torch-backend cpu" in wsl
+    assert "failed (exit 1)" in cuda_crash_message(1, [], None)
+
+
+@pytest.mark.parametrize(
+    ("probe", "fails"),
+    [
+        ("print(True, True)", False),
+        ("print(False, False)", False),
+        ("import os; os._exit(3)", True),
+    ],
+)
+def test_check_cuda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe: str, fails: bool
+) -> None:
+    monkeypatch.setattr(installer_module, "CUDA_PROBE", probe)
+    lines: list[str] = []
+    installer = EngineInstaller(_manager(tmp_path), on_line=lines.append)
+    python = Path(sys.executable)
+    if fails:
+        with pytest.raises(InstallError, match="exit 3"):
+            installer._check_cuda(python, ["torch==2.15.0"])
+    else:
+        installer._check_cuda(python, ["torch==2.15.0"])
+    assert lines[0] == "Checking that PyTorch can use the GPU..."
 
 
 def test_find_uv_override(tmp_path: Path) -> None:

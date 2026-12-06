@@ -40,7 +40,7 @@ from dataopt.core.engines.registry import (
     venv_python,
 )
 from dataopt.core.fsutil import atomic_write_text
-from dataopt.engine_sdk.hardware import NvidiaGpu, detect_nvidia_gpus
+from dataopt.engine_sdk.hardware import NvidiaGpu, detect_nvidia_gpus, stray_wsl_cuda_driver
 
 UV_ENV_VAR = "DATAOPT_UV"
 """Path to the ``uv`` executable, if not the bundled or the one on ``PATH``."""
@@ -55,6 +55,8 @@ TORCH_BACKENDS = ("auto", "cpu", "cu118", "cu121", "cu124", "cu126", "cu128", "c
 """Values for ``--torch-backend``. ``auto`` lets uv pick CUDA or CPU from the GPU driver."""
 
 MIN_CUDA_MEMORY_MIB = 4000
+CUDA_PROBE = "import torch; print(torch.version.cuda is not None, torch.cuda.is_available())"
+CUDA_PROBE_TIMEOUT = 120.0
 """Smaller NVIDIA GPUs do not get an engine's CUDA extra: its models would not fit."""
 
 LineCallback = Callable[[str], None]
@@ -215,6 +217,28 @@ def plan_cuda(
     gpu = usable[0]
     return CudaPlan(
         [spec.cuda_extra], gpu, f"Found NVIDIA GPU {gpu.describe()}: installing CUDA support."
+    )
+
+
+def cuda_crash_message(returncode: int, packages: list[str], stray_driver: Path | None) -> str:
+    """Why the new environment's CUDA check failed, and what to do about it."""
+    how = f"crashed (signal {-returncode})" if returncode < 0 else f"failed (exit {returncode})"
+    torch = next((p for p in packages if p.lower().startswith("torch==")), "PyTorch")
+    message = (
+        f"GPU support was not installed: {torch} {how} when asking for the GPU. "
+        "The previous installation, if any, is kept."
+    )
+    if stray_driver is not None:
+        return (
+            f"{message} This is WSL with a Linux NVIDIA driver installed next to the Windows "
+            f"one ({stray_driver}); WSL loads parts of it and newer CUDA versions crash. "
+            f"Remove it (`dpkg -S {stray_driver}` names the package; under WSL only the "
+            "Windows driver is needed) and install again, or install without GPU support: "
+            "--torch-backend cpu."
+        )
+    return (
+        f"{message} Update the NVIDIA driver and install again, or pick an older CUDA "
+        "version (for example --torch-backend cu128), or cpu."
     )
 
 
@@ -383,6 +407,8 @@ class EngineInstaller:
                 packages = self._uv(uv, ["pip", "freeze", "--python", python], echo=False)
                 python_version = _venv_python_version(partial)
                 self._check_environment(engine_id, python, packages, with_torch=with_torch)
+                if with_torch:
+                    self._check_cuda(python, packages)
                 _replace_dir(partial, managed_venv_dir(self.data_dir, engine_id))
             finally:
                 shutil.rmtree(partial, ignore_errors=True)
@@ -515,6 +541,35 @@ class EngineInstaller:
                     "older CUDA version (for example cu128) or cpu."
                 )
             raise InstallError(message, details=exc.details) from exc
+
+    def _check_cuda(self, python: Path, packages: list[str]) -> None:
+        """Ask a CUDA build of PyTorch in the new environment for the GPU, in its own process.
+
+        The worker starts without touching CUDA, so a CUDA runtime that crashes with the
+        machine's driver would only show at the first conversion, crashing every one.
+        """
+        if self.cancel.is_set():
+            raise InstallCancelled()
+        self.on_line("Checking that PyTorch can use the GPU...")
+        try:
+            completed = subprocess.run(
+                [str(python), "-c", CUDA_PROBE],
+                capture_output=True,
+                text=True,
+                timeout=CUDA_PROBE_TIMEOUT,
+                check=False,
+                env={k: v for k, v in self.manager.environ.items() if k != "VIRTUAL_ENV"},
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise InstallError(f"Checking the GPU failed: {exc}") from exc
+        if completed.returncode == 0:
+            if completed.stdout.split() == ["True", "False"]:
+                self.on_line("  PyTorch does not see the GPU; the engine will run on the CPU.")
+            return
+        raise InstallError(
+            cuda_crash_message(completed.returncode, packages, stray_wsl_cuda_driver()),
+            details=completed.stderr[-4000:] or None,
+        )
 
     def _uv(self, uv: Path, args: Sequence[str | Path], *, echo: bool = True) -> list[str]:
         """Run uv and return its output lines.
