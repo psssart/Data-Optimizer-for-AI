@@ -1,0 +1,65 @@
+# The benchmark corpus. Every document is written once as Markdown in sources/<id>.md:
+# that is the ground truth, what a perfect conversion gives. `dataopt bench build` typesets
+# it with pdflatex into dataset/pdf/<id>.pdf; scans are image-only copies of a built PDF.
+#
+# Categories group the scores in reports. Keep the sources original writing.
+
+[[document]]
+id = "plain-text"
+description = "Ordinary prose: headings, paragraphs, a list, some figures."
+categories = ["text"]
+
+[[document]]
+id = "scientific-paper"
+description = "A short paper in two columns: abstract, formulas, a results table, references."
+categories = ["scientific", "multi-column", "math", "tables"]
+columns = 2
+font_size = 10
+
+[[document]]
+id = "math-lecture"
+description = "Lecture notes: definitions, theorems and proofs with inline and display formulas."
+categories = ["math"]
+
+[[document]]
+id = "equations"
+description = "Complex equations: integrals, sums, matrices, cases, aligned derivations."
+categories = ["math", "equations"]
+
+[[document]]
+id = "multi-column"
+description = "A three-column newsletter."
+categories = ["multi-column", "text"]
+columns = 3
+font_size = 10
+
+[[document]]
+id = "tables"
+description = "Tables with numbers, text and different alignments."
+categories = ["tables"]
+
+[[document]]
+id = "code"
+description = "A technical note with inline code and code blocks in several languages."
+categories = ["code"]
+
+[[document]]
+id = "mixed-languages"
+description = "English, German, French and Russian paragraphs."
+categories = ["languages"]
+russian = true
+
+[[scan]]
+id = "scanned-text"
+from = "plain-text"
+description = "The plain-text document as a 200 dpi greyscale scan, slightly turned."
+categories = ["scanned", "text"]
+dpi = 200
+skew = 0.4
+
+[[scan]]
+id = "scanned-math"
+from = "math-lecture"
+description = "The math lecture as a 300 dpi greyscale scan."
+categories = ["scanned", "math"]
+dpi = 300

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) is done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -12,7 +12,8 @@ Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake eng
 | Headless CLI | `dataopt` CLI over the same core. | Tests, benchmarks and CI do not depend on the UI. |
 | Engine output | Raw Markdown **plus** a normalized block document with page references. | Provenance, header/footer detection, and QA all need page-level blocks. |
 | Quality checks | Every check returns `pass | warn | fail | unverifiable`. | Scanned PDFs, PDF-level formula correctness, etc. cannot always be verified; uncertainty must be explicit. |
-| Default engine | None until reproducible benchmarks exist. | Requirement §9. |
+| Default engine | None until reproducible benchmarks exist; chosen from `dataopt bench` reports, never from claims. | Requirement §9. |
+| Benchmark ground truth | Hand-written Markdown typeset by pdflatex (pinned TeX Live in Docker); PDFs and manifest committed. | The truth is exact, the PDFs reproducible byte for byte, and running needs no TeX. |
 | AI-assisted optimization | Optional; OpenAI-compatible HTTP via the standard library; loopback servers only unless a provider sets `allow_remote`; keys only from environment variables; only prose paragraphs sent, with code, math and links masked; every answer checked mechanically; results stored apart in `ai/` and never exported automatically. | Local first, no mandatory external API, no new dependency; the original conversion is never overwritten and the meaning of a rewrite cannot be verified, so it is never applied silently. |
 | First adapter | Docling (MIT code; Apache-2.0 / CDLA-Permissive-2.0 models, CPU-friendly). | Lowest license and install risk. |
 
@@ -26,7 +27,7 @@ backend/                 uv workspace (Python ≥ 3.11)
     dataopt-engine-sdk/  engine interface, models, worker protocol (pydantic only)
     dataopt-server/      FastAPI app + CLI
     engines/dataopt-engine-{docling,mineru,marker}/
-benchmarks/              dataset manifest, LaTeX-generated ground truth, runner
+benchmarks/              corpus, ground-truth sources, built dataset (see benchmarks/README.md)
 docs/                    architecture, ADRs, licenses
 ```
 
@@ -721,13 +722,40 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt ai [--json] tasks\|providers` | List AI tasks; list configured providers and whether each is usable. |
 | `dataopt ai [--json] run OUT FILE [--task compress] [--provider ID \| --base-url URL --model M [--api-key-env VAR] [--allow-remote]] [--min-chars N]` | Run a task on one converted file (sends its prose to the provider; Ctrl-C cancels) and print the result summary. |
 | `dataopt ai [--json] show OUT FILE [--task compress]` | Show the stored result (with `stale`). |
+| `dataopt bench build ROOT [--latex CMD \| --docker IMAGE]` | Generate LaTeX from the sources, build PDFs and scans, write the manifest. |
+| `dataopt bench verify ROOT` | Check the dataset against its manifest. |
+| `dataopt bench run ROOT --engine ID [convert options] [--document ID] [-o FILE] [--keep-output DIR]` | Convert and score the dataset; writes `results/<date>-<run>.json`. |
+| `dataopt bench report RESULTS… [-o FILE]` | Compare runs as Markdown. |
 | `dataopt convert IN OUT --engine ID` | Convert. Options: `--fallback ID` (repeatable), `--profile`, `--ocr`, `--device`, `--pages 1-5`, `--option KEY=VALUE` (JSON or text, engine-specific), `--file REL` (repeatable), `--overwrite`, `--optimize none\|lossless\|rules`, `--tokenizer ID`, `--json` (print the report). Each file prints its token estimates. |
 
 `convert` exit codes: 0 all converted or skipped, 1 some file failed or was cancelled,
 2 usage error or unusable engine. `quality`: 0 nothing failed or warned, 1 some file failed or
 warned, 2 usage error. `tokens`: 0 every file counted, 1 some file not counted, 2 usage error
-or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `ai run`: 0 completed, 1 cancelled or failed, 2 usage error (no provider, remote not allowed, missing key, nothing converted). `engines install/prepare/uninstall`: 0 done, 1 failed
+or tokenizer not downloaded. `bench run`: 0 every document scored, 1 some failed or cancelled, 2 usage error (changed dataset, unknown document, unusable engine); `bench verify`: 0 matches, 1 differences, 2 no dataset. `tokenizers`: 0 done, 1 download failed. `ai run`: 0 completed, 1 cancelled or failed, 2 usage error (no provider, remote not allowed, missing key, nothing converted). `engines install/prepare/uninstall`: 0 done, 1 failed
 (details printed), 2 usage error, uv missing or engine locked, 130 cancelled. The first Ctrl-C cancels cleanly, the second aborts.
+
+## Benchmarks (`dataopt.core.bench`)
+
+`benchmarks/README.md` describes the corpus, metrics and caveats; this is the code.
+
+- `corpus`: `corpus.toml` (documents with layout, scans derived from a document) and
+  `dataset/manifest.json` (SHA-256 of every PDF and source, page counts, TeX version);
+  `verify_dataset` lists every difference. The dataset hash covers the manifest.
+- `tex`: the generator, Markdown (headings, paragraphs, lists, tables, code, inline and
+  display math) to LaTeX; anything it cannot typeset faithfully is refused (`SourceError`),
+  never approximated.
+- `build`: runs `pdflatex` locally or in a Docker image (`--network none`), fails on text in
+  the margin, makes scans with pdfium (greyscale, optional skew, no text layer) with the
+  date and file id fixed so builds are byte-identical; writes `dataset/` only after every
+  document built.
+- `runner`: `run_benchmark` refuses a changed dataset, runs an ordinary `run_job` on a
+  temporary output folder (removed with its workspace unless `--keep-output`), and scores
+  each exported Markdown; `BenchmarkRun` records dataset hash, engine version, effective
+  options, machine and per-document times and scores.
+- `metrics`: text recall, precision and order; formulas (normalized token sequences, exact
+  and similarity); numbers; tables (cells, rows); code; headings; token ratio.
+- `report`: Markdown comparison of runs; no overall score; means only over documents every
+  run converted; warns about different datasets, machines, tokenizers, cancelled runs.
 
 ## File-safety rules (implemented in `dataopt.core.scanner`)
 
@@ -744,4 +772,4 @@ or tokenizer not downloaded. `tokenizers`: 0 done, 1 download failed. `ai run`: 
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
 5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization (done).
-6. Release: benchmarks, packaging, CI, license audit.
+6. Release: benchmarks (done), packaging, CI, license audit.

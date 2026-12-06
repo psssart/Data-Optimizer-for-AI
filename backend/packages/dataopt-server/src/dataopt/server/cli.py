@@ -34,6 +34,7 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
+from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.optimize import OptimizationMode, VerificationStatus
@@ -264,6 +265,76 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--follow-symlinks", action="store_true")
     convert.add_argument("--include-hidden", action="store_true")
 
+    bench = commands.add_parser(
+        "bench", help="reproducible benchmark: build the dataset, run engines, compare results"
+    )
+    bench_commands = bench.add_subparsers(dest="bench_command", metavar="ACTION", required=True)
+    bench_build = bench_commands.add_parser(
+        "build", help="generate the LaTeX and build the PDFs, scans and manifest (needs TeX)"
+    )
+    bench_build.add_argument("root", type=Path, help="benchmark root (contains corpus.toml)")
+    latex = bench_build.add_mutually_exclusive_group()
+    latex.add_argument("--latex", default="pdflatex", help="pdflatex command (default: pdflatex)")
+    latex.add_argument(
+        "--docker", metavar="IMAGE", help="run pdflatex in this Docker image (see Dockerfile)"
+    )
+    bench_verify = bench_commands.add_parser(
+        "verify", help="check that the PDFs and ground truth match the dataset manifest"
+    )
+    bench_verify.add_argument("root", type=Path, help="benchmark root")
+    bench_run = bench_commands.add_parser(
+        "run", help="convert the dataset with one engine and score it against the ground truth"
+    )
+    bench_run.add_argument("root", type=Path, help="benchmark root")
+    bench_run.add_argument("--engine", required=True, help="engine id (see `dataopt engines`)")
+    bench_run.add_argument(
+        "--profile",
+        choices=[p.value for p in ConversionProfile],
+        default=ConversionProfile.BALANCED.value,
+    )
+    bench_run.add_argument("--ocr", choices=[m.value for m in OcrMode], default=OcrMode.AUTO.value)
+    bench_run.add_argument("--device", default="auto", help="auto, cpu, cuda or mps")
+    bench_run.add_argument(
+        "--option",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="engine-specific option; VALUE is parsed as JSON, else taken as text; repeatable",
+    )
+    bench_run.add_argument(
+        "--optimize",
+        choices=[m.value for m in OptimizationMode],
+        default=OptimizationMode.NONE.value,
+        help="score the Markdown after this optimization mode",
+    )
+    bench_run.add_argument(
+        "--tokenizer",
+        choices=list(TOKENIZERS),
+        help="tokenizer for the token ratios (default: the one in the settings)",
+    )
+    bench_run.add_argument(
+        "--document",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="run only this document of the dataset; repeatable",
+    )
+    bench_run.add_argument(
+        "-o",
+        "--results",
+        type=Path,
+        help="results file (default: <root>/results/<date>-<engine>-<profile>.json)",
+    )
+    bench_run.add_argument(
+        "--keep-output", type=Path, metavar="DIR", help="keep the converted Markdown in DIR"
+    )
+    bench_run.set_defaults(fallback=[], pages=None, overwrite=True)
+    bench_report = bench_commands.add_parser(
+        "report", help="compare benchmark results as Markdown tables (no overall score)"
+    )
+    bench_report.add_argument("results", type=Path, nargs="+", help="results files (JSON)")
+    bench_report.add_argument("-o", "--output", type=Path, help="write to a file instead")
+
     serve = commands.add_parser(
         "serve",
         help="run the local API server (token is read from the DATAOPT_TOKEN env variable)",
@@ -310,7 +381,78 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         return _cmd_tokenizers(args, out)
     if args.command == "ai":
         return _cmd_ai(args, settings, out)
+    if args.command == "bench":
+        return _cmd_bench(args, settings, out)
     return _cmd_scan(args, settings, out)
+
+
+def _cmd_bench(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+    from dataopt.core.bench.build import BuildError, Latex, build_dataset
+    from dataopt.core.bench.corpus import CorpusError, load_manifest, verify_dataset
+    from dataopt.core.bench.report import render_report
+    from dataopt.core.bench.runner import load_run
+
+    try:
+        if args.bench_command == "build":
+            latex = Latex(args.latex, docker_image=args.docker)
+            manifest = build_dataset(args.root, latex, log=lambda m: print(m, file=out))
+            print(
+                f"Built {len(manifest.documents)} documents, dataset {manifest.sha256()[:12]}.",
+                file=out,
+            )
+            return EXIT_OK
+        if args.bench_command == "verify":
+            manifest = load_manifest(args.root)
+            problems = verify_dataset(args.root, manifest)
+            for problem in problems:
+                print(problem, file=out)
+            if problems:
+                return EXIT_PROBLEMS
+            print(
+                f"{len(manifest.documents)} documents match the manifest, "
+                f"dataset {manifest.sha256()[:12]}.",
+                file=out,
+            )
+            return EXIT_OK
+        if args.bench_command == "report":
+            text = render_report([load_run(path) for path in args.results])
+            if args.output:
+                atomic_write_text(args.output, text)
+                print(f"Wrote {args.output}", file=out)
+            else:
+                out.write(text)
+            return EXIT_OK
+        return _cmd_bench_run(args, settings, out)
+    except (CorpusError, BuildError, _UsageError, ScanConfigError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+def _cmd_bench_run(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
+    from dataopt.core.bench.runner import default_results_path, run_benchmark
+
+    options = _job_options(args, settings)
+    cancel = threading.Event()
+    try:
+        with _cancel_on_interrupt(cancel):
+            run = run_benchmark(
+                args.root,
+                options,
+                EngineManager(default_data_dir()),
+                documents=args.document or None,
+                keep_output=args.keep_output,
+                cancel=cancel,
+                on_event=_ProgressPrinter(out),
+            )
+    except (EngineSelectionError, UnknownEngineError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    path = args.results or default_results_path(args.root, run)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, run.model_dump_json(indent=2) + "\n")
+    converted = sum(d.scores is not None for d in run.documents)
+    print(f"Scored {converted}/{len(run.documents)} documents: {path}", file=out)
+    return EXIT_OK if converted == len(run.documents) and not run.cancelled else EXIT_PROBLEMS
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:

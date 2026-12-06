@@ -1,0 +1,104 @@
+\documentclass[11pt]{article}
+% Deterministic output: no dates, no file names, no random trailer id.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=-1
+% A text layer with real characters for ligatures and accented letters.
+\input{glyphtounicode}
+\pdfgentounicode=1
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+% Straight quotes in code, as typed (what the upquote package does).
+\makeatletter
+\begingroup\catcode`\'=\active\catcode`\`=\active
+\gdef\dataopt@upquote{\let`\textasciigrave\let'\textquotesingle}
+\endgroup
+\g@addto@macro\@noligs{\dataopt@upquote}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em plus 0.2em}
+\setlength{\emergencystretch}{3em}
+\pagestyle{plain}
+\begin{document}
+\section*{Rotating Log Files Without Losing Lines}
+
+A long-running service that writes to a single log file will eventually fill the disk. Rotation moves the current file aside and starts a new one. Done naively, it loses the lines written while the file is being moved. This note shows a safe pattern in Python and the matching shell configuration.
+
+\subsection*{The Problem}
+
+Most programs open the log file once with \texttt{open(path, \textquotedbl{}a\textquotedbl{})} and keep the handle. If another process renames the file, the program keeps writing to the renamed file, because the handle refers to the file and not to its name. If the other process deletes the file instead, the lines go nowhere visible until the program closes the handle.
+
+\subsection*{Reopening on a Signal}
+
+The usual fix is to let the program reopen its log when asked. In Python the handler only sets a flag; the write path checks it:
+
+\begin{verbatim}
+import signal
+
+class ReopeningLog:
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.handle = open(path, "a", encoding="utf-8")
+        self.reopen = False
+        signal.signal(signal.SIGHUP, self._on_hup)
+
+    def _on_hup(self, signum, frame) -> None:
+        self.reopen = True
+
+    def write(self, line: str) -> None:
+        if self.reopen:
+            self.handle.close()
+            self.handle = open(self.path, "a", encoding="utf-8")
+            self.reopen = False
+        self.handle.write(line + "\n")
+        self.handle.flush()
+\end{verbatim}
+
+Setting a flag rather than reopening inside the handler avoids closing the file in the middle of a write.
+
+\subsection*{Rotating From Outside}
+
+The rotation itself is then three steps: rename, signal, compress. A shell version for a service whose process id is stored in a file:
+
+\begin{verbatim}
+#!/bin/sh
+set -eu
+LOG=/var/log/inventory/service.log
+PID=$(cat /run/inventory.pid)
+
+mv "$LOG" "$LOG.1"
+kill -HUP "$PID"
+sleep 1
+gzip -f "$LOG.1"
+\end{verbatim}
+
+The pause before \texttt{gzip} gives the service time to finish lines it had already started on the old file.
+
+\subsection*{Configuration}
+
+The same policy expressed as a configuration file, with sizes and counts kept in one place:
+
+\begin{verbatim}
+{
+  "path": "/var/log/inventory/service.log",
+  "max_bytes": 10485760,
+  "keep": 7,
+  "compress": true,
+  "signal": "HUP"
+}
+\end{verbatim}
+
+With \texttt{max\_bytes} set to 10 MiB and \texttt{keep} set to 7, the logs never use more than about 80 MiB before compression.
+
+\subsection*{Checklist}
+
+\begin{itemize}
+\item The program must reopen its log on \texttt{SIGHUP}, not only at start.
+\item Rotate by renaming, never by copying and truncating.
+\item Compress only after the program has let go of the old file.
+\item Test rotation under load: write 1000 lines per second and count them afterwards.
+\end{itemize}
+
+\end{document}

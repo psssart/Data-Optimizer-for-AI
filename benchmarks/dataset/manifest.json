@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "generator_version": 1,
+  "tex": "pdfTeX 3.141592653-2.6-1.40.26 (TeX Live 2025/dev/Debian)",
+  "documents": [
+    {
+      "id": "plain-text",
+      "description": "Ordinary prose: headings, paragraphs, a list, some figures.",
+      "categories": [
+        "text"
+      ],
+      "pdf": "dataset/pdf/plain-text.pdf",
+      "truth": "sources/plain-text.md",
+      "pages": 1,
+      "pdf_sha256": "f2c03b58e04e962ac1c0a629fc497af5844a357c03b8a1767558ad88764a013e",
+      "truth_sha256": "5073147bc2d8c9f9d1d1ab9aade99d4a9e3904bd91dc0bd5a3c0c2381bf073cc",
+      "scan": null
+    },
+    {
+      "id": "scientific-paper",
+      "description": "A short paper in two columns: abstract, formulas, a results table, references.",
+      "categories": [
+        "scientific",
+        "multi-column",
+        "math",
+        "tables"
+      ],
+      "pdf": "dataset/pdf/scientific-paper.pdf",
+      "truth": "sources/scientific-paper.md",
+      "pages": 1,
+      "pdf_sha256": "6cc2a0df4544a0749a022a79862e560939a68124f2d18007f4bce04ee0224e18",
+      "truth_sha256": "56f81f3fd6d091b1733c35b2950858cea4436ac6ebc7c449dc0872915341f894",
+      "scan": null
+    },
+    {
+      "id": "math-lecture",
+      "description": "Lecture notes: definitions, theorems and proofs with inline and display formulas.",
+      "categories": [
+        "math"
+      ],
+      "pdf": "dataset/pdf/math-lecture.pdf",
+      "truth": "sources/math-lecture.md",
+      "pages": 2,
+      "pdf_sha256": "f58a3851a82600c4a21f89a030936fede1391e2e6dd92d03059da6771e6de185",
+      "truth_sha256": "f07ae82b515beb93ba4a5f5bdcf190ce3f2afce851abeba0241d8ba8ea39219f",
+      "scan": null
+    },
+    {
+      "id": "equations",
+      "description": "Complex equations: integrals, sums, matrices, cases, aligned derivations.",
+      "categories": [
+        "math",
+        "equations"
+      ],
+      "pdf": "dataset/pdf/equations.pdf",
+      "truth": "sources/equations.md",
+      "pages": 2,
+      "pdf_sha256": "c32d2e540df3b95ef1f9f939fdd5ddb0545f1f27e8fc751f8c54cac63df8050a",
+      "truth_sha256": "996947c0384072eb7f928234bc6917e49f51d7aa7513f2283ac074e261d2335f",
+      "scan": null
+    },
+    {
+      "id": "multi-column",
+      "description": "A three-column newsletter.",
+      "categories": [
+        "multi-column",
+        "text"
+      ],
+      "pdf": "dataset/pdf/multi-column.pdf",
+      "truth": "sources/multi-column.md",
+      "pages": 1,
+      "pdf_sha256": "2cf665c9db98df9eadaa02d934c5b35bb6f4f389ab915988f0bf57f98d273be0",
+      "truth_sha256": "7a1f88ed57090ec8dbcf37f2ec217a156db02637c7611c73e620947becb54df6",
+      "scan": null
+    },
+    {
+      "id": "tables",
+      "description": "Tables with numbers, text and different alignments.",
+      "categories": [
+        "tables"
+      ],
+      "pdf": "dataset/pdf/tables.pdf",
+      "truth": "sources/tables.md",
+      "pages": 1,
+      "pdf_sha256": "efd76e37118631cd3a80a249fd380d2b88ba32c96101aa3582c1a420a9ffdf49",
+      "truth_sha256": "06cb3dc85b50d9fb78207ccd18883b57bfd746bdca9cfd25a6954992d9cdf511",
+      "scan": null
+    },
+    {
+      "id": "code",
+      "description": "A technical note with inline code and code blocks in several languages.",
+      "categories": [
+        "code"
+      ],
+      "pdf": "dataset/pdf/code.pdf",
+      "truth": "sources/code.md",
+      "pages": 2,
+      "pdf_sha256": "43c804a4d20131ae69f825bcd4b6a024f7634802c6edcf22f5dad6478cff01f1",
+      "truth_sha256": "a2fabd6018e931fa04ba94184873208c71a7fca1ed77e1f8e4a5d3838cfd47c0",
+      "scan": null
+    },
+    {
+      "id": "mixed-languages",
+      "description": "English, German, French and Russian paragraphs.",
+      "categories": [
+        "languages"
+      ],
+      "pdf": "dataset/pdf/mixed-languages.pdf",
+      "truth": "sources/mixed-languages.md",
+      "pages": 1,
+      "pdf_sha256": "f1de1d65bd9a180757a98c0160096e8bc936b400f5574179d9cd30d0d46188fa",
+      "truth_sha256": "c78a555fc8bdbdd34f286b88949f745aa6f5e8e6b77e376e7633a0933b81a9ab",
+      "scan": null
+    },
+    {
+      "id": "scanned-text",
+      "description": "The plain-text document as a 200 dpi greyscale scan, slightly turned.",
+      "categories": [
+        "scanned",
+        "text"
+      ],
+      "pdf": "dataset/pdf/scanned-text.pdf",
+      "truth": "sources/plain-text.md",
+      "pages": 1,
+      "pdf_sha256": "e6593e49e66b885064b2b732f69d0fc8ac42fc02951da10af4252c23e65e7484",
+      "truth_sha256": "5073147bc2d8c9f9d1d1ab9aade99d4a9e3904bd91dc0bd5a3c0c2381bf073cc",
+      "scan": {
+        "source_document": "plain-text",
+        "dpi": 200,
+        "skew": 0.4
+      }
+    },
+    {
+      "id": "scanned-math",
+      "description": "The math lecture as a 300 dpi greyscale scan.",
+      "categories": [
+        "scanned",
+        "math"
+      ],
+      "pdf": "dataset/pdf/scanned-math.pdf",
+      "truth": "sources/math-lecture.md",
+      "pages": 2,
+      "pdf_sha256": "d4d0adae67aa2facbeb1e93591b9ef50a42ed677075b705497e28ad4ee28f9ef",
+      "truth_sha256": "f07ae82b515beb93ba4a5f5bdcf190ce3f2afce851abeba0241d8ba8ea39219f",
+      "scan": {
+        "source_document": "math-lecture",
+        "dpi": 300,
+        "skew": 0.0
+      }
+    }
+  ]
+}

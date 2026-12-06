@@ -510,3 +510,68 @@ def test_ai_commands(university: Path, tmp_path: Path, data_dir: Path, llm: str)
     assert "here (default)" in output and "[local]" in output and "usable" in output
     code, output = run("ai", "run", *target, "--min-chars", "10", settings=settings)
     assert code == EXIT_OK, output
+
+
+# --- bench -------------------------------------------------------------------------------
+
+
+def _bench_root(tmp_path: Path) -> Path:
+    """A benchmark root with a built dataset of one text PDF (no TeX needed)."""
+    from dataopt.core.bench.corpus import MANIFEST_FILE, DatasetEntry, DatasetManifest, sha256_file
+
+    root = tmp_path / "bench"
+    (root / "sources").mkdir(parents=True)
+    (root / "dataset" / "pdf").mkdir(parents=True)
+    truth = root / "sources" / "lights.md"
+    truth.write_text("# Lights\n\nHarbour lights are kept since 1921.\n", encoding="utf-8")
+    pdf = root / "dataset" / "pdf" / "lights.pdf"
+    pdf.write_bytes(build_pdf([["# Lights", "Harbour lights are kept since 1921."]]))
+    entry = DatasetEntry(
+        id="lights",
+        description="",
+        categories=["text"],
+        pdf="dataset/pdf/lights.pdf",
+        truth="sources/lights.md",
+        pages=1,
+        pdf_sha256=sha256_file(pdf),
+        truth_sha256=sha256_file(truth),
+    )
+    manifest = DatasetManifest(tex="fake TeX", documents=[entry])
+    (root / MANIFEST_FILE).write_text(manifest.model_dump_json(), encoding="utf-8")
+    return root
+
+
+def test_bench_verify_run_and_report(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _bench_root(tmp_path)
+    settings = tmp_path / "s.json"
+    code, output = run("bench", "verify", str(root), settings=settings)
+    assert code == EXIT_OK and "1 documents match the manifest" in output
+
+    results = tmp_path / "r.json"
+    code, output = run(
+        "bench", "run", str(root), "--engine", "fake", "--tokenizer", "approx",
+        "-o", str(results), settings=settings,
+    )  # fmt: skip
+    assert code == EXIT_OK, output
+    assert "Scored 1/1 documents" in output
+    assert json.loads(results.read_text())["documents"][0]["scores"]["text"]["recall"] == 1.0
+    assert not (root / "results").exists()
+
+    code, output = run("bench", "report", str(results), str(results), settings=settings)
+    assert code == EXIT_OK and output.startswith("# Benchmark report")
+    report = tmp_path / "report.md"
+    code, output = run("bench", "report", str(results), "-o", str(report), settings=settings)
+    assert code == EXIT_OK and "## Per document" in report.read_text(encoding="utf-8")
+
+    code, output = run(
+        "bench", "run", str(root), "--engine", "fake", "--document", "nope", settings=settings
+    )
+    assert code == EXIT_USAGE and "unknown document" in capsys.readouterr().err
+
+    (root / "sources" / "lights.md").write_text("changed", encoding="utf-8")
+    code, output = run("bench", "verify", str(root), settings=settings)
+    assert code == EXIT_PROBLEMS and "lights.md" in output
+    code, output = run("bench", "verify", str(tmp_path / "missing"), settings=settings)
+    assert code == EXIT_USAGE
