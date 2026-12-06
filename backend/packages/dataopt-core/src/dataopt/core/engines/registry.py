@@ -27,6 +27,10 @@ class EngineSpec:
     """Python version for the managed environment."""
     uses_torch: bool = False
     """Installs PyTorch, so the installer picks a CPU or CUDA build (``--torch-backend``)."""
+    cuda_extra: str | None = None
+    """Adapter extra that adds PyTorch with CUDA, so the engine can run on an NVIDIA GPU.
+    The installer adds it when it finds one; without it the engine runs as it would
+    otherwise (for example on ONNX Runtime)."""
     homepage: str | None = None
 
 
@@ -54,7 +58,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.mineru",
             distribution="dataopt-engine-mineru",
             # ONNX Runtime and llama.cpp; MinerU adds torch itself only on Apple Silicon.
+            # Its ONNX models reach a GPU only through DirectML (Windows) or WebGPU
+            # (Linux, not in WSL), so with an NVIDIA GPU it gets PyTorch with CUDA.
             uses_torch=False,
+            cuda_extra="cuda",
             homepage="https://github.com/opendatalab/MinerU",
         ),
         EngineSpec(

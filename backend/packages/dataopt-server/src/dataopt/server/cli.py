@@ -695,6 +695,8 @@ def _print_engine(status: EngineStatus, record: InstallRecord | None, out: TextI
         print(f"  python: {status.location.python} ({status.location.source.value})", file=out)
     if record:
         backend = f", torch {record.torch_backend}" if record.torch_backend else ""
+        if record.gpu:
+            backend += f", for GPU {record.gpu}"
         print(
             f"  installed: {record.installed_at:%Y-%m-%d %H:%M} UTC from {record.source.value}"
             f"{backend}",

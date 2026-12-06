@@ -18,12 +18,15 @@ from dataopt.engine_sdk import (
     EngineError,
     ErrorCode,
 )
+from dataopt.engine_sdk.hardware import NvidiaGpu
+from dataopt.engines.mineru import engine as engine_module
 from dataopt.engines.mineru.engine import (
     MODEL_LICENSES,
     PREPARED_MARKER,
     MinerUEngine,
     _bbox,
     _blocks,
+    _device_warnings,
     _environment,
     _models_problem,
     _option_warnings,
@@ -57,6 +60,19 @@ def test_models_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert _models_problem("4.2.0") is None
 
 
+def test_models_problem_after_gpu_support(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATAOPT_ENGINE_MODELS_DIR", str(tmp_path))
+    (tmp_path / PREPARED_MARKER).write_text(json.dumps({"mineru": "4.3.0"}))
+    monkeypatch.setattr(engine_module, "_torch_installed", lambda: False)
+    assert _models_problem("4.3.0") is None
+    monkeypatch.setattr(engine_module, "_torch_installed", lambda: True)
+    problem = _models_problem("4.3.0")
+    assert problem and "GPU support" in problem
+    marker = {"mineru": "4.3.0", "small_backend": "onnx"}
+    (tmp_path / PREPARED_MARKER).write_text(json.dumps(marker))
+    assert _models_problem("4.3.0") is None
+
+
 def test_invalid_options_fail_before_mineru_is_needed(tmp_path: Path) -> None:
     request = ConvertRequest(
         input_path=tmp_path / "in.pdf",
@@ -71,13 +87,35 @@ def test_invalid_options_fail_before_mineru_is_needed(tmp_path: Path) -> None:
 def test_environment(tmp_path: Path) -> None:
     outside = _environment(None, "auto")
     assert "MINERU_HOME" not in outside and "MINERU_MODEL_SOURCE" not in outside
-    assert outside["MINERU_MODEL_SMALL_BACKEND"] == "onnx"
+    assert outside["MINERU_MODEL_SMALL_BACKEND"] == "auto"
 
     inside = _environment(tmp_path, "cpu")
     assert inside["MINERU_MODEL_SOURCE"] == "local"
     assert inside["MINERU_MODEL_BASE_DIR"] == str(tmp_path)
     assert Path(inside["MINERU_HOME"]).parent == tmp_path
     assert inside["MINERU_MODEL_ONNX_DEVICE"] == inside["MINERU_LLAMA_CPP_BACKEND"] == "cpu"
+    assert inside["MINERU_MODEL_SMALL_BACKEND"] == "onnx"
+
+
+def test_device_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
+    gpu = NvidiaGpu("NVIDIA GeForce RTX 3070 Ti", 8192)
+    monkeypatch.setattr(engine_module, "detect_nvidia_gpus", lambda: [gpu])
+    on_cpu = {"small_backend": "onnx", "device_used": "cpu", "device_reason": "cpu"}
+    assert _device_warnings({"device_used": "gpu"}, "auto") == []
+    assert _device_warnings(on_cpu, "cpu") == []  # asked for
+
+    monkeypatch.setattr(engine_module, "_torch_installed", lambda: False)
+    [warning] = _device_warnings(on_cpu, "auto")
+    assert warning.code == "gpu_unused"
+    assert "RTX 3070 Ti, 8 GB" in warning.message
+    assert "dataopt engines install mineru" in warning.message
+
+    monkeypatch.setattr(engine_module, "_torch_installed", lambda: True)
+    [warning] = _device_warnings(on_cpu, "auto")
+    assert "PyTorch cannot use the GPU" in warning.message
+
+    monkeypatch.setattr(engine_module, "detect_nvidia_gpus", lambda: [])
+    assert _device_warnings(on_cpu, "auto") == []
 
 
 def test_device_is_fixed_per_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

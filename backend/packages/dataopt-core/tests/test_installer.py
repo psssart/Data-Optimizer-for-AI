@@ -6,6 +6,7 @@ import dataclasses
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from dataopt.core.engines.installer import (
     find_uv,
     find_workspace_root,
     package_source,
+    plan_cuda,
 )
 from dataopt.core.engines.registry import (
     ENGINE_SPECS,
@@ -35,6 +37,7 @@ from dataopt.core.engines.registry import (
     managed_venv_dir,
     models_dir,
 )
+from dataopt.engine_sdk.hardware import NvidiaGpu
 
 FAKE = ENGINE_SPECS["fake"]
 
@@ -58,6 +61,32 @@ def test_package_sources(tmp_path: Path) -> None:
     wheels = package_source(FAKE, {"DATAOPT_ENGINE_WHEELS": str(tmp_path)})
     assert wheels.kind is SourceKind.WHEELS
     assert wheels.args == ["--find-links", str(tmp_path), "dataopt-engine-fake"]
+
+    cuda = package_source(FAKE, {"DATAOPT_ENGINE_WHEELS": str(tmp_path)}, ["cuda"])
+    assert cuda.args[-1] == "dataopt-engine-fake[cuda]"
+    assert package_source(FAKE, {}, ["cuda"]).args[-1].endswith("dataopt-engine-fake[cuda]")
+
+
+def test_plan_cuda() -> None:
+    gpu = NvidiaGpu("NVIDIA GeForce RTX 3070 Ti", 8192)
+    small = NvidiaGpu("NVIDIA GeForce MX150", 2048)
+    spec = dataclasses.replace(FAKE, cuda_extra="cuda")
+
+    def found(*gpus: NvidiaGpu) -> Callable[[], list[NvidiaGpu]]:
+        return lambda: list(gpus)
+
+    plain = plan_cuda(FAKE, "auto", found(gpu))
+    assert plain.extras == [] and plain.message is None
+
+    plan = plan_cuda(spec, "auto", found(gpu))
+    assert plan.extras == ["cuda"] and plan.gpu == gpu
+    assert plan.message and "RTX 3070 Ti, 8 GB" in plan.message
+
+    assert plan_cuda(spec, "auto", found()).extras == []
+    assert plan_cuda(spec, "auto", found(small)).extras == []
+    assert plan_cuda(spec, "auto", found(small, gpu)).gpu == gpu
+    assert plan_cuda(spec, "cpu", found(gpu)).extras == []
+    assert plan_cuda(spec, "cu128", found()).extras == ["cuda"]
 
 
 def test_find_uv_override(tmp_path: Path) -> None:

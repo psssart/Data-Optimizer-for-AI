@@ -10,8 +10,13 @@ so the user's own MinerU setup is neither used nor changed, and sets the variabl
 before the first MinerU import. The device is therefore fixed for the worker's
 lifetime; a later conversion asking for another device gets a warning.
 
-Small models run on ONNX Runtime (the package is installed without torch), the VLM
-on llama.cpp. LLM-aided features (which call a remote API) stay off.
+Devices: the small models (layout, OCR, formulas, tables) run on ONNX Runtime, which
+MinerU puts on a GPU through DirectML (Windows) or WebGPU (Linux), or on PyTorch when the
+engine was installed with the ``cuda`` extra (the installer adds it on machines with an
+NVIDIA GPU); MinerU then picks CUDA itself. The ``cpu`` device forces ONNX Runtime on the
+CPU. The device actually used is reported in the effective options, and a warning says
+when an NVIDIA GPU was left unused. The VLM runs on llama.cpp (Vulkan, Metal or CPU).
+LLM-aided features (which call a remote API) stay off.
 
 Progress and cancellation: MinerU processes a PDF in windows of pages and has no
 cancel hook. The adapter wraps the function that announces each window, reports
@@ -22,6 +27,7 @@ application kills the worker after its grace period.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import threading
@@ -54,6 +60,7 @@ from dataopt.engine_sdk import (
     TaskContext,
     models_dir,
 )
+from dataopt.engine_sdk.hardware import detect_nvidia_gpus
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
@@ -69,12 +76,15 @@ if TYPE_CHECKING:
 ENGINE_ID = "mineru"
 PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
+ONNX_MODELS = "MinerU-4_models_onnx"
+TORCH_MODELS = "MinerU-4_models_torch"
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
 ENGINE_LICENSE = "Apache-2.0 with additional terms (MinerU Open Source License)"
 MODEL_LICENSES = [
     "MinerU-4_models_onnx (layout, OCR, formulas, tables; PaddleOCR-derived): Apache-2.0",
+    "MinerU-4_models_torch (the same models for PyTorch, on NVIDIA GPUs): Apache-2.0",
     "MinerU2.5-Pro-2605-1.2B (VLM, GGUF for llama.cpp): see the model card",
 ]
 
@@ -185,9 +195,15 @@ class MinerUEngine(ConversionEngine):
         # Hugging Face's Xet transfer stalled indefinitely in testing; plain HTTP works.
         os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
         from mineru.model.download import download_model_repo
-        from mineru.model.registry import model_repos_for_tier
+        from mineru.model.registry import model_repos_for_tier, small_model_repo
+        from mineru.model.runtime.device import resolve_small_model_backend
 
+        # The ONNX models are always there (the cpu device needs them); the PyTorch ones
+        # too when MinerU will pick PyTorch, that is with the cuda extra and a usable GPU.
+        small_backend = resolve_small_model_backend()
         repos = model_repos_for_tier("standard", small_backend="onnx", vlm_engine="llama-cpp")
+        if small_backend == "torch":
+            repos = (small_model_repo("torch"), *repos)
         for number, repo in enumerate(repos, start=1):
             context.raise_if_cancelled()
             label = repo.name
@@ -204,6 +220,7 @@ class MinerUEngine(ConversionEngine):
             "mineru": _mineru_version(),
             "prepared_at": datetime.now(UTC).isoformat(),
             "repos": [repo.name for repo in repos],
+            "small_backend": small_backend,
         }
         (target / PREPARED_MARKER).write_text(json.dumps(marker, indent=2), encoding="utf-8")
 
@@ -239,6 +256,9 @@ class MinerUEngine(ConversionEngine):
 
         warnings = _option_warnings(request, settings)
         warnings += self._configure(settings.device)
+        problem = _backend_models_problem()
+        if problem is not None:
+            raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
         os.environ["MINERU_PROCESSING_WINDOW_SIZE"] = str(settings.window_size)
         pages = request.options.pages
         page_range = f"{pages.first}-{pages.last or 'r1'}" if pages else ""
@@ -273,7 +293,9 @@ class MinerUEngine(ConversionEngine):
             finally:
                 parser.close()
         context.raise_if_cancelled()
-        return _to_document(result.middle_json, request, settings, warnings, context)
+        device = _device_used()
+        warnings += _device_warnings(device, settings.device)
+        return _to_document(result.middle_json, request, settings, warnings, context, device)
 
 
 # --- environment and models -----------------------------------------------------------------
@@ -282,7 +304,8 @@ class MinerUEngine(ConversionEngine):
 def _environment(target: Path | None, device: Device) -> dict[str, str]:
     """``MINERU_*`` settings for this worker."""
     env = {
-        "MINERU_MODEL_SMALL_BACKEND": "onnx",
+        # auto: PyTorch when it is installed (cuda extra) and finds a GPU, else ONNX.
+        "MINERU_MODEL_SMALL_BACKEND": "onnx" if device == "cpu" else "auto",
         "MINERU_MODEL_VLM_ENGINE": "llama-cpp",
         "MINERU_MODEL_ONNX_DEVICE": "cpu" if device == "cpu" else "auto",
         "MINERU_LLAMA_CPP_BACKEND": "cpu" if device == "cpu" else "auto",
@@ -315,7 +338,82 @@ def _models_problem(mineru_version: str) -> str | None:
             f"Models were downloaded for MinerU {marker.get('mineru')}, but "
             f"{mineru_version} is installed. Run: dataopt engines prepare mineru"
         )
+    if "small_backend" not in marker and _torch_installed():
+        return (
+            "GPU support was installed after the models were downloaded. "
+            "Run: dataopt engines prepare mineru"
+        )
     return None
+
+
+def _torch_installed() -> bool:
+    return importlib.util.find_spec("torch") is not None
+
+
+def _backend_models_problem() -> str | None:
+    """Whether the models for the backend MinerU will pick are downloaded.
+
+    Called after ``_configure``; asking for the backend imports PyTorch, if installed.
+    """
+    target = models_dir()
+    if target is None:
+        return None
+    from mineru.model.runtime.device import resolve_small_model_backend
+
+    if resolve_small_model_backend() != "torch":
+        return None
+    try:
+        marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None  # reported by _models_problem
+    if TORCH_MODELS in marker.get("repos", []):
+        return None
+    return (
+        "MinerU can use the GPU, but its GPU models are not downloaded yet. "
+        "Run: dataopt engines prepare mineru"
+    )
+
+
+def _device_used() -> dict[str, str]:
+    """The backend and device MinerU chose in this worker, as MinerU decided them."""
+    try:
+        from mineru.model.runtime.device_state import cached_runtime_device
+        from mineru.model.runtime.device_types import TorchDeviceSelection
+    except ImportError:
+        return {}
+    decision = cached_runtime_device()
+    if decision is None:
+        return {}
+    selection = decision.selection
+    used = {"small_backend": decision.backend, "device_used": decision.device}
+    if isinstance(selection, TorchDeviceSelection):
+        used["accelerator"] = selection.device
+    elif selection.backend is not None and decision.device == "gpu":
+        used["accelerator"] = selection.backend  # dml or webgpu
+    used["device_reason"] = selection.reason
+    return used
+
+
+def _device_warnings(device: dict[str, str], requested: Device) -> list[EngineWarning]:
+    """Say so when the models ran on the CPU although this machine has an NVIDIA GPU."""
+    if requested == "cpu" or device.get("device_used") != "cpu":
+        return []
+    gpus = detect_nvidia_gpus()
+    if not gpus:
+        return []
+    gpu = gpus[0].describe()
+    if not _torch_installed():
+        message = (
+            f"This computer has an NVIDIA GPU ({gpu}), but MinerU ran on the CPU: it was "
+            "installed without GPU support. Install it again to use the GPU: "
+            "dataopt engines install mineru"
+        )
+    else:
+        message = (
+            f"This computer has an NVIDIA GPU ({gpu}), but MinerU ran on the CPU: PyTorch "
+            f"cannot use the GPU ({device.get('device_reason', 'unknown reason')})."
+        )
+    return [EngineWarning(code="gpu_unused", message=message)]
 
 
 def _option_warnings(request: ConvertRequest, settings: MinerUSettings) -> list[EngineWarning]:
@@ -406,6 +504,7 @@ def _to_document(
     settings: MinerUSettings,
     warnings: list[EngineWarning],
     context: ConversionContext,
+    device: dict[str, str],
 ) -> ConvertedDocument:
     from docvortex.export import materialize_middle, validate_materialized_assets
 
@@ -451,6 +550,7 @@ def _to_document(
         effective_options={
             **settings.model_dump(mode="json"),
             "small_backend": "onnx",
+            **device,
             "vlm_engine": "llama-cpp",
             "markdown_excludes_furniture": True,
             "images": "files",

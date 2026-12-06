@@ -40,6 +40,7 @@ from dataopt.core.engines.registry import (
     venv_python,
 )
 from dataopt.core.fsutil import atomic_write_text
+from dataopt.engine_sdk.hardware import NvidiaGpu, detect_nvidia_gpus
 
 UV_ENV_VAR = "DATAOPT_UV"
 """Path to the ``uv`` executable, if not the bundled or the one on ``PATH``."""
@@ -52,6 +53,9 @@ STALE_LOCK_SECONDS = 6 * 3600
 
 TORCH_BACKENDS = ("auto", "cpu", "cu118", "cu121", "cu124", "cu126", "cu128", "cu130")
 """Values for ``--torch-backend``. ``auto`` lets uv pick CUDA or CPU from the GPU driver."""
+
+MIN_CUDA_MEMORY_MIB = 4000
+"""Smaller NVIDIA GPUs do not get an engine's CUDA extra: its models would not fit."""
 
 LineCallback = Callable[[str], None]
 
@@ -91,6 +95,10 @@ class InstallRecord(BaseModel):
     source: SourceKind
     python_version: str | None = None
     torch_backend: str | None = None
+    extras: list[str] = []
+    """Adapter extras installed, such as ``cuda``."""
+    gpu: str | None = None
+    """The NVIDIA GPU the CUDA extra was installed for."""
     packages: list[str] = []
     """``uv pip freeze`` of the environment."""
     models_prepared: bool = False
@@ -143,22 +151,70 @@ def find_workspace_root(start: Path | None = None) -> Path | None:
     return None
 
 
-def package_source(spec: EngineSpec, environ: Mapping[str, str] | None = None) -> PackageSource:
+def package_source(
+    spec: EngineSpec,
+    environ: Mapping[str, str] | None = None,
+    extras: Sequence[str] = (),
+) -> PackageSource:
     environ = os.environ if environ is None else environ
+    suffix = f"[{','.join(extras)}]" if extras else ""
     wheels = environ.get(WHEELS_ENV_VAR)
     if wheels:
         return PackageSource(
-            SourceKind.WHEELS, ["--find-links", str(Path(wheels)), spec.distribution]
+            SourceKind.WHEELS, ["--find-links", str(Path(wheels)), spec.distribution + suffix]
         )
     root = find_workspace_root()
     if root is not None:
         adapter = root / "packages" / "engines" / spec.distribution
         if adapter.is_dir():
             sdk = root / "packages" / "dataopt-engine-sdk"
-            return PackageSource(SourceKind.WORKSPACE, ["-e", str(sdk), "-e", str(adapter)])
+            return PackageSource(SourceKind.WORKSPACE, ["-e", str(sdk), "-e", f"{adapter}{suffix}"])
     raise InstallError(
         f"No package source for {spec.distribution}: not running from a source checkout "
         f"and {WHEELS_ENV_VAR} is not set."
+    )
+
+
+@dataclass(frozen=True)
+class CudaPlan:
+    extras: list[str]
+    gpu: NvidiaGpu | None
+    message: str | None
+    """What was decided and why, for the install log."""
+
+
+def plan_cuda(
+    spec: EngineSpec,
+    torch_backend: str,
+    detect: Callable[[], list[NvidiaGpu]] = detect_nvidia_gpus,
+) -> CudaPlan:
+    """Whether to add the engine's CUDA extra: automatic unless ``torch_backend`` says.
+
+    ``auto`` adds it when the driver reports an NVIDIA GPU with enough memory, a CUDA
+    backend (``cu128``...) always adds it, and ``cpu`` never does.
+    """
+    if spec.cuda_extra is None:
+        return CudaPlan([], None, None)
+    if torch_backend == "cpu":
+        return CudaPlan([], None, "Installing without GPU support (--torch-backend cpu).")
+    if torch_backend != "auto":
+        return CudaPlan(
+            [spec.cuda_extra], None, f"Installing GPU support for CUDA ({torch_backend})."
+        )
+    gpus = detect()
+    if not gpus:
+        return CudaPlan([], None, "No NVIDIA GPU found: the engine picks its device itself.")
+    usable = [g for g in gpus if g.memory_mib is None or g.memory_mib >= MIN_CUDA_MEMORY_MIB]
+    if not usable:
+        return CudaPlan(
+            [],
+            None,
+            f"NVIDIA GPU {gpus[0].describe()} has less than {MIN_CUDA_MEMORY_MIB // 1000} GB "
+            "of memory: installing without CUDA support.",
+        )
+    gpu = usable[0]
+    return CudaPlan(
+        [spec.cuda_extra], gpu, f"Found NVIDIA GPU {gpu.describe()}: installing CUDA support."
     )
 
 
@@ -305,7 +361,11 @@ class EngineInstaller:
             raise InstallError(
                 f"Unknown torch backend {torch_backend!r}; use one of {', '.join(TORCH_BACKENDS)}."
             )
-        source = package_source(spec, self.manager.environ)
+        cuda = plan_cuda(spec, torch_backend)
+        if cuda.message:
+            self.on_line(cuda.message)
+        with_torch = spec.uses_torch or bool(cuda.extras)
+        source = package_source(spec, self.manager.environ, cuda.extras)
         uv = find_uv(self.manager.environ)
         home = engine_home(self.data_dir, engine_id)
         with engine_lock(self.data_dir, engine_id):
@@ -317,12 +377,12 @@ class EngineInstaller:
                 )
                 python = venv_python(partial)
                 args: list[str | Path] = ["pip", "install", "--python", python]
-                if spec.uses_torch:
+                if with_torch:
                     args += ["--torch-backend", torch_backend]
                 self._uv(uv, [*args, *source.args])
                 packages = self._uv(uv, ["pip", "freeze", "--python", python], echo=False)
                 python_version = _venv_python_version(partial)
-                self._check_environment(engine_id, python, packages)
+                self._check_environment(engine_id, python, packages, with_torch=with_torch)
                 _replace_dir(partial, managed_venv_dir(self.data_dir, engine_id))
             finally:
                 shutil.rmtree(partial, ignore_errors=True)
@@ -334,7 +394,9 @@ class EngineInstaller:
                 dataopt_version=_dataopt_version(),
                 source=source.kind,
                 python_version=python_version,
-                torch_backend=torch_backend if spec.uses_torch else None,
+                torch_backend=torch_backend if with_torch else None,
+                extras=cuda.extras,
+                gpu=cuda.gpu.describe() if cuda.gpu else None,
                 packages=[line for line in packages if line and not line.startswith("#")],
             )
             _write_record(self.data_dir, record)
@@ -429,7 +491,9 @@ class EngineInstaller:
         except WorkerError as exc:
             raise InstallError(exc.message, details=exc.details) from exc
 
-    def _check_environment(self, engine_id: str, python: Path, packages: list[str]) -> None:
+    def _check_environment(
+        self, engine_id: str, python: Path, packages: list[str], *, with_torch: bool
+    ) -> None:
         """Start the worker from the new environment and ask for its info.
 
         Catches environments that install fine but cannot run, such as a PyTorch CUDA
@@ -443,7 +507,7 @@ class EngineInstaller:
                 worker.info()
         except WorkerError as exc:
             message = f"The new environment does not work: {exc.message}"
-            if self.manager.spec(engine_id).uses_torch:
+            if with_torch:
                 torch = next((p for p in packages if p.lower().startswith("torch==")), None)
                 message += (
                     f" It has {torch or 'no PyTorch'}. If the build does not suit this "

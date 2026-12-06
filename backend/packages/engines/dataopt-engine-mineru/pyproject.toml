@@ -5,9 +5,14 @@ description = "MinerU conversion engine for Data Optimizer for AI"
 license = "MIT"
 requires-python = ">=3.11"
 # MinerU is pinned: profiles map onto its tiers, and the adapter reads its middle JSON
-# (docvortex schema), both of which change between releases. Installed without the
-# [torch] extra: the small models run on ONNX Runtime, the VLM on llama.cpp.
+# (docvortex schema), both of which change between releases. By default the small models
+# run on ONNX Runtime and the VLM on llama.cpp.
 dependencies = ["dataopt-engine-sdk", "mineru==4.3.0"]
+
+[project.optional-dependencies]
+# PyTorch for the small models, which MinerU then runs on an NVIDIA GPU through CUDA.
+# The installer adds it when it finds one (with uv's --torch-backend picking the build).
+cuda = ["mineru[torch]==4.3.0"]
 
 [tool.uv.sources]
 dataopt-engine-sdk = { path = "../../dataopt-engine-sdk", editable = true }

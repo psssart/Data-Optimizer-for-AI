@@ -1,0 +1,75 @@
+"""Finding the machine's NVIDIA GPUs, for choosing what to install and to explain devices.
+
+Asks ``nvidia-smi``, which comes with the NVIDIA driver on Linux and Windows, and inside
+WSL2 is provided by the Windows driver under ``/usr/lib/wsl/lib``. No GPU library is
+loaded, so the check is cheap and safe in any process.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+WSL_NVIDIA_SMI = Path("/usr/lib/wsl/lib/nvidia-smi")
+
+
+@dataclass(frozen=True)
+class NvidiaGpu:
+    name: str
+    memory_mib: int | None
+    """Total memory, if the driver reports it."""
+
+    def describe(self) -> str:
+        memory = f", {self.memory_mib / 1024:.0f} GB" if self.memory_mib else ""
+        return f"{self.name}{memory}"
+
+
+def find_nvidia_smi() -> Path | None:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return Path(found)
+    if sys.platform == "linux" and WSL_NVIDIA_SMI.is_file():
+        return WSL_NVIDIA_SMI
+    return None
+
+
+def detect_nvidia_gpus(timeout: float = 10.0) -> list[NvidiaGpu]:
+    """The NVIDIA GPUs the driver reports; empty without a driver or on any failure."""
+    if sys.platform == "darwin":
+        return []
+    smi = find_nvidia_smi()
+    if smi is None:
+        return []
+    try:
+        completed = subprocess.run(
+            [str(smi), "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if completed.returncode != 0:
+        return []
+    return parse_nvidia_smi(completed.stdout)
+
+
+def parse_nvidia_smi(output: str) -> list[NvidiaGpu]:
+    """Parse ``--query-gpu=name,memory.total --format=csv,noheader,nounits`` output."""
+    gpus: list[NvidiaGpu] = []
+    for line in output.splitlines():
+        name, _, memory = line.strip().rpartition(",")
+        if not name:
+            continue
+        try:
+            memory_mib: int | None = int(float(memory.strip()))
+        except ValueError:
+            memory_mib = None  # "[N/A]" on some laptop and WSL drivers
+        gpus.append(NvidiaGpu(name=name.strip(), memory_mib=memory_mib))
+    return gpus

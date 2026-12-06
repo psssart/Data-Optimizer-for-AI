@@ -128,7 +128,10 @@ PyPI package's binary, else `uv` on `PATH`):
 1. Create `venv.partial-*`, `uv pip install` the adapter: from the source checkout
    (editable SDK + adapter) or, when `DATAOPT_ENGINE_WHEELS` is set, from that wheel directory
    (packaged app). Engines that use PyTorch get `--torch-backend` (`auto` lets uv pick the CUDA
-   build from the driver; `cpu`, `cu118` … `cu130` force one).
+   build from the driver; `cpu`, `cu118` … `cu130` force one). Engines with a `cuda_extra`
+   (MinerU) get it, and with it PyTorch, when `nvidia-smi` reports an NVIDIA GPU with at least
+   4 GB (`auto`, the default) or a CUDA backend is forced; `cpu` leaves it out. The installer
+   prints what it found, and the install record keeps the extras and the GPU.
 2. Start the worker from the new environment and ask for `get_info`. Only if that works does
    it replace `venv/`, so a failed, broken or cancelled install leaves the previous one working.
    This catches builds that install but crash: on a WSL machine (driver 621.47), uv 0.13's
@@ -180,8 +183,9 @@ profile, models loaded): an 11-page formula-heavy PDF in 28 s, a 38-page lecture
 
 ## MinerU adapter (`dataopt-engine-mineru`)
 
-MinerU 4.3.0, installed without its torch extra: small models (layout, OCR, formulas, tables)
-run on ONNX Runtime, the MinerU2.5-Pro VLM (1.2B, GGUF) on llama.cpp. Like Docling it is not a
+MinerU 4.3.0. Small models (layout, OCR, formulas, tables) run on ONNX Runtime, or on PyTorch
+when the adapter's `cuda` extra (`mineru[torch]`) is installed, which the installer does on
+machines with an NVIDIA GPU; the MinerU2.5-Pro VLM (1.2B, GGUF) runs on llama.cpp. Like Docling it is not a
 workspace member; `tests/test_mineru_conversion.py` needs MinerU and prepared models
 (`DATAOPT_MINERU_TEST_MODELS`) and runs with the engine's Python.
 
@@ -199,16 +203,27 @@ Passwords are not supported by MinerU: encrypted PDFs fail with `password_requir
 
 - **License:** code Apache-2.0 with additional terms (MinerU Open Source License: a commercial
   license above 100M MAU or $20M monthly revenue, attribution for online services; AGPL before
-  3.1.0). Models: MinerU-4_models_onnx (Apache-2.0, PaddleOCR-derived) and
+  3.1.0). Models: MinerU-4_models_onnx (Apache-2.0, PaddleOCR-derived), with the `cuda` extra
+  also MinerU-4_models_torch (Apache-2.0, 0.85 GB), and
   MinerU2.5-Pro-2605-1.2B-GGUF (see its model card before redistribution).
 - **Configuration:** MinerU reads `MINERU_*` variables once per process. The worker sets them
   before the first import: `MINERU_HOME` (config, device calibration) and the model base dir
-  inside the models directory, `MINERU_MODEL_SOURCE=local` (offline), ONNX small models,
-  llama.cpp VLM, LLM-aided features off. The device is fixed per worker (`cpu` or `auto`;
-  `cuda`/`mps` are treated as `auto` with a warning: MinerU picks WebGPU/DirectML for ONNX and
-  Vulkan/Metal for llama.cpp itself). Under WSL both fall back to CPU.
+  inside the models directory, `MINERU_MODEL_SOURCE=local` (offline), llama.cpp VLM,
+  LLM-aided features off. The device is fixed per worker (`cpu` or `auto`; `cuda`/`mps` are
+  treated as `auto` with a warning). `cpu` forces ONNX on the CPU; `auto` lets MinerU choose the
+  small-model backend: PyTorch when it is installed and finds a GPU (CUDA), otherwise ONNX on
+  WebGPU/DirectML or the CPU. llama.cpp picks Vulkan/Metal or the CPU; it has no CUDA build, and
+  under WSL neither WebGPU nor Vulkan reaches the GPU, so there the VLM runs on the CPU.
+  `effective_options` reports MinerU's actual choice (`small_backend`, `device_used`,
+  `accelerator`, `device_reason`), and a `gpu_unused` warning names the NVIDIA GPU when the
+  models ran on the CPU anyway (with the fix: reinstall, or PyTorch's reason). Measured on an
+  RTX 3070 Ti under WSL, balanced profile, 83-page lecture: 25 s with CUDA, 86 s on the CPU,
+  same output.
 - **Models** (`prepare`, ~2.0 GB; environment ~0.7 GB): both repositories are downloaded so
-  every tier works offline; a marker file records the MinerU version.
+  every tier works offline; a marker file records the MinerU version and the small-model
+  backend. With PyTorch on a GPU the PyTorch models are downloaded too; a conversion that would
+  need them but finds them missing (GPU support installed after `prepare`) fails with
+  `engine_unavailable` and asks for `dataopt engines prepare mineru`.
 - **Progress and cancellation:** MinerU has neither hook. The adapter wraps the function that
   announces each processing window: it reports `pages a-b` and raises `ConversionCancelled`
   there, which MinerU lets through after cleaning up. Cancelling therefore waits for the
