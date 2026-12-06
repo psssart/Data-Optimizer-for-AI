@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -284,6 +285,7 @@ def test_quality_check_problems_never_fail_a_file(
         assert "checks are broken" in result.warnings[0].message
 
 
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="needs case-sensitive FS")
 def test_output_collision_fails_only_those_files(tmp_path: Path, manager: EngineManager) -> None:
     root = tmp_path / "in"
     root.mkdir()

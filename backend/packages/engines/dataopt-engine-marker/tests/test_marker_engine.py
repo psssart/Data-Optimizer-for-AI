@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -204,10 +205,14 @@ def test_write_assets(tmp_path: Path) -> None:
 
 
 def test_no_new_session_shim(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("no POSIX sessions on Windows")
     shim = _NoNewSession()
     assert shim.PIPE is subprocess.PIPE
     process = shim.Popen(
-        ["sh", "-c", "ps -o sid= -p $$"], stdout=subprocess.PIPE, start_new_session=True
+        [sys.executable, "-c", "import os; print(os.getsid(0))"],
+        stdout=subprocess.PIPE,
+        start_new_session=True,
     )
     out, _ = process.communicate()
     assert int(out) == os.getsid(0)

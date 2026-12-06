@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -47,7 +48,7 @@ class Latex:
         if self.docker_image is None:
             return [self.command, *args]
         argv = ["docker", "run", "--rm", "--network", "none"]
-        if hasattr(os, "getuid"):
+        if sys.platform != "win32":
             argv += ["--user", f"{os.getuid()}:{os.getgid()}"]
         argv += ["-v", f"{workdir}:/work", "-w", "/work", self.docker_image, self.command]
         return [*argv, *args]
