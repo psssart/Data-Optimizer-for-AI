@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). The release workflow publishes the section of the
+tagged version as the release notes.
+
+## [0.1.0] - 2026-12-07
+
+The first public release: PDF → Markdown, local-first, on Linux, Windows and macOS.
+
+### Conversion
+
+- Converts a folder of PDFs recursively into Markdown and mirrors the folder hierarchy
+  (`Math/Calculus.pdf` → `Math/Calculus.md`). Original files are never modified, and output
+  paths that collide case-insensitively are flagged, never renamed.
+- Three interchangeable engines, each installed from the app on demand into its own managed
+  environment: **Docling**, **MinerU** and **Marker**. The app picks each engine's device (CUDA
+  GPU or CPU) automatically and checks the GPU during installation. Models are downloaded once,
+  and conversion then runs offline.
+- Profiles that map to each engine's real options: Fast, Balanced, High Accuracy and Mathematics.
+- A processing queue with live progress, cancellation and a job history (SQLite). Fallback to
+  another engine is optional and always reported.
+- A Convert screen with drag-and-drop, a file explorer and a Preview: the PDF (pdf.js) side by
+  side with the Markdown, synced by page.
+
+### Quality assurance
+
+- Checks run against the PDF's own text layer:
+  - text coverage
+  - numeric values
+  - formulas (formula pictures, LaTeX structure, symbols)
+  - tables (shifted values, lost rows, layouts read as tables)
+  - code listings, compared character by character
+- Findings link to their source page. Uncertain results are flagged, never silently corrected.
+- A Quality Report for an output folder (screen, `dataopt quality` CLI, Markdown and JSON export).
+- The raw engine output is always kept, apart from the output folder.
+
+### Optimization
+
+- **Lossless formatting:** whitespace, line endings and heading markers only. It is verified
+  independently, and every change is recorded with its line and source page.
+- **Rule-based:** removes page headers, footers and page numbers only where the PDF text layer
+  confirms them, and closes skipped heading levels. Unconfirmed headers and duplicate paragraphs
+  are flagged for review rather than removed.
+- **AI-assisted (optional):** compresses prose through an OpenAI-compatible provider. By default
+  only local servers are used; a remote provider needs an explicit opt-in. Every answer is checked
+  mechanically (numbers, structure, masked math and code), and rejected paragraphs keep their
+  original text. Results are stored apart and never overwrite the conversion.
+
+### Token analytics
+
+- Local token estimates for the PDF text layer, the raw Markdown and the exported Markdown, per
+  file and per folder, on the Dashboard, in the Preview and in the Quality Report.
+- Tokenizers: an approximation, or `o200k_base` / `cl100k_base` (tiktoken) from a vocabulary
+  downloaded on request and checked against a pinned SHA-256 hash. Estimates are always labelled
+  as such and kept apart from usage that providers report.
+
+### Benchmarks
+
+- A reproducible benchmark (`dataopt bench`): a committed dataset typeset from ground-truth
+  sources, scored for text, formulas, numbers, tables, code, headings, tokens and speed. The
+  comparison reports give no overall winner.
+
+### Packaging
+
+- Installers: `.deb` and `.rpm` (Linux x86-64, glibc 2.35 or newer), NSIS `.exe` and `.msi`
+  (Windows), and `.dmg` (macOS on Apple silicon). Each includes the app, a bundled Python 3.12
+  backend and `THIRD_PARTY_NOTICES.md`.
+- Every shipped dependency is permissively licensed (MPL-2.0 files unmodified), and CI checks
+  this. See [docs/licenses.md](docs/licenses.md).
+
+### Known limitations
+
+- The installers are not code-signed, and the macOS build is not notarized. On Windows,
+  SmartScreen asks for confirmation; on macOS, open the app the first time with right-click → Open.
+- No Intel macOS build, no AppImage and no Linux ARM build yet.
+- PDF is the only input format.
+- Engines need several gigabytes of disk space for their environments and models. A CUDA GPU
+  speeds them up a lot; MinerU and Marker are slow on CPU.
+- Engine licenses differ from the app's. MinerU adds terms for large commercial use, and
+  Marker's model weights restrict commercial use above revenue and funding limits. The app shows
+  each license before installing.
+
+[0.1.0]: https://github.com/psssart/Data-Optimizer-for-AI/releases/tag/v0.1.0

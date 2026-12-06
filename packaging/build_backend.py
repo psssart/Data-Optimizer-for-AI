@@ -59,6 +59,7 @@ COPYLEFT_MODULES = {"_dbm": "Berkeley DB 6 (AGPL-3.0)", "_gdbm": "GNU dbm (GPL-3
 """Extension modules that link copyleft libraries into the runtime. Nothing uses them (``dbm``
 falls back to ``dbm.dumb``), so they are removed; see docs/licenses.md."""
 COPYLEFT_FILE = re.compile(r"^_g?dbm\b.*\.(so|pyd)$")
+FULL_VERSION_DIR = re.compile(r"^cpython-\d+\.\d+\.\d+")
 
 
 def log(message: str) -> None:
@@ -130,11 +131,11 @@ def install_python(work: Path, out: Path) -> Path:
     """Fetch the standalone CPython and copy it to ``out/python``; return its executable."""
     downloads = work / "pythons"
     run(["uv", "python", "install", PYTHON_VERSION, "--install-dir", downloads, "--no-bin"])
+    # uv also adds a cpython-3.12-<platform> alias of the newest patch release: a symlink on
+    # Linux and macOS, a junction on Windows (not a symlink to is_symlink()). Take the full version.
     candidates = sorted(
-        p
-        for p in downloads.iterdir()
-        if p.is_dir() and not p.is_symlink() and p.name.startswith("cpython-")
-    )  # uv also adds a cpython-3.12-<platform> link to the newest patch release
+        p for p in downloads.iterdir() if p.is_dir() and FULL_VERSION_DIR.match(p.name)
+    )
     if len(candidates) != 1:
         raise SystemExit(f"Expected one CPython in {downloads}, found {candidates}")
     target = out / "python"

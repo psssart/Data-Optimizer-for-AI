@@ -30,7 +30,8 @@ backend/                 uv workspace (Python ≥ 3.11)
 benchmarks/              corpus, ground-truth sources, built dataset (see benchmarks/README.md)
 docs/                    architecture, licenses (policy and audit)
 packaging/               build_backend.py: the Python backend bundled into release builds;
-                         third_party.py: license check and notices; licenses/: hand-kept notices
+                         third_party.py: license check and notices; licenses/: hand-kept notices;
+                         release_notes.py: the version's CHANGELOG.md section
 .github/                 CI and release workflows, Dependabot (actions only)
 ```
 
@@ -860,7 +861,9 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
 - `release.yml` runs on `v*` tags and on demand. On Ubuntu 22.04 (the oldest supported glibc) it
   builds `.deb` and `.rpm` (no AppImage: it would redistribute GPL/LGPL system libraries), on
   Windows NSIS and MSI, on macOS (Apple silicon only) the
-  `.dmg`, each after writing the notices (a disallowed license fails the build). A tag also creates a **draft** GitHub release with the installers and `SHA256SUMS`;
+  `.dmg`, each after writing the notices (a disallowed license fails the build). A first job extracts the version's `CHANGELOG.md` section (`packaging/release_notes.py`; none
+  fails the run before anything is built). A tag also creates a **draft** GitHub release with the
+  installers, `SHA256SUMS` and that section as its notes;
   only that job can write to the repository. The installers are **not code-signed** and the macOS
   build is not notarized: Windows SmartScreen warns, and macOS needs right-click → Open (or
   `xattr -dr com.apple.quarantine`) the first time.

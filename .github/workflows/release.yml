@@ -3,7 +3,8 @@ name: Release
 # Builds the installers on each OS: the bundled Python backend (packaging/build_backend.py), the
 # third-party notices (packaging/third_party.py, which fails on a license outside the policy in
 # docs/licenses.md), then `tauri build` with tauri.release.conf.json, which adds both to the bundle. A `v*` tag also creates
-# a draft GitHub release with the installers. Running it by hand only uploads them as artifacts.
+# a draft GitHub release with the installers, and the version's CHANGELOG.md section as its notes
+# (a version without one fails first). Running it by hand only uploads them as artifacts.
 # The installers are not code-signed, and the macOS build is not notarized.
 
 on:
@@ -22,8 +23,21 @@ env:
   FORCE_COLOR: "1"
 
 jobs:
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Extract this version's CHANGELOG.md section
+        run: python3 packaging/release_notes.py --out release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
   build:
     name: Installers (${{ matrix.os }})
+    needs: notes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -97,6 +111,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
+          name: release-notes
+      - uses: actions/download-artifact@v5
+        with:
           pattern: installers-*
           path: dist
           merge-multiple: true
@@ -108,5 +125,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag --notes-file release-notes.md \
             --title "Data Optimizer for AI ${GITHUB_REF_NAME#v}"
