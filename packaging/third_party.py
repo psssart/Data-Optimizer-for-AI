@@ -101,7 +101,12 @@ def log(message: str) -> None:
 
 def run(args: list[str | Path], cwd: Path | None = None) -> str:
     result = subprocess.run(
-        [str(a) for a in args], cwd=cwd, text=True, capture_output=True, check=False
+        [str(a) for a in args],
+        cwd=cwd,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         sys.stderr.write(result.stdout + result.stderr)

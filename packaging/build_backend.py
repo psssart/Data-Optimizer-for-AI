@@ -70,7 +70,13 @@ def run(args: list[str | Path], cwd: Path | None = None, env: dict[str, str] | N
     printable = " ".join(str(a) for a in args)
     log(f"$ {printable}")
     result = subprocess.run(
-        [str(a) for a in args], cwd=cwd, env=env, text=True, capture_output=True, check=False
+        [str(a) for a in args],
+        cwd=cwd,
+        env=env,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         sys.stderr.write(result.stdout + result.stderr)
@@ -238,7 +244,7 @@ def compile_bytecode(python: Path, python_dir: Path) -> None:
     result = subprocess.run(
         [str(python), "-I", "-m", "compileall", "-q", "-j", "0",
          "--invalidation-mode", "unchecked-hash", str(python_dir)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, encoding="utf-8", errors="replace", check=False,
     )  # fmt: skip
     if result.returncode != 0:
         # A few packages ship files that are not meant to compile (templates, py2 samples).
@@ -320,7 +326,8 @@ def smoke_test(python: Path, out: Path) -> None:
 
         server = subprocess.Popen(
             [*cli, "serve", "--port", "0", "--exit-on-stdin-close"],
-            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            encoding="utf-8", errors="replace",
         )  # fmt: skip
         try:
             assert server.stdout is not None and server.stdin is not None
