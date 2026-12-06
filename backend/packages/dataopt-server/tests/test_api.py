@@ -250,6 +250,8 @@ def test_cancel_and_delete_running_job(client: TestClient, pdf_tree: Path) -> No
         ({"options": {"engine": "nope"}}, "unknown_engine"),
         ({"options": {"engine": "fake", "fallback_engines": ["nope"]}}, "unknown_engine"),
         ({"output": "/"}, "invalid_directories"),
+        ({"output": "out"}, "invalid_directories"),
+        ({"input": "in"}, "invalid_directories"),
     ],
 )
 def test_job_request_errors(

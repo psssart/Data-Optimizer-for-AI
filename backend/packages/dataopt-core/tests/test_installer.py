@@ -22,6 +22,7 @@ from dataopt.core.engines import (
 from dataopt.core.engines.installer import (
     LOCK_FILE,
     SourceKind,
+    _process_alive,
     engine_lock,
     find_uv,
     find_workspace_root,
@@ -79,6 +80,11 @@ def test_lock(tmp_path: Path) -> None:
     lock.write_text("999999999")
     with engine_lock(tmp_path, "fake"):
         assert lock.read_text() == str(os.getpid())
+
+
+def test_process_alive() -> None:
+    assert _process_alive(os.getpid()) is True
+    assert _process_alive(999999999) is False
 
 
 def test_rejects_unknown_torch_backend(tmp_path: Path) -> None:

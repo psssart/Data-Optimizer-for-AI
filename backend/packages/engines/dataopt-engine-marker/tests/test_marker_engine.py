@@ -113,7 +113,8 @@ def test_option_warnings(tmp_path: Path) -> None:
 
 
 def test_llama_server_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    binary = tmp_path / "llama-server"
+    # PATH lookup on Windows only finds names with a PATHEXT extension.
+    binary = tmp_path / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
     binary.write_text("#!/bin/sh\n")
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))

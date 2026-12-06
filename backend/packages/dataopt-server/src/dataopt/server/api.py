@@ -221,6 +221,16 @@ class AIExportRequest(BaseModel):
     """Absolute ``.md`` destination chosen by the user."""
 
 
+def _require_absolute(input_root: Path, output_root: Path) -> None:
+    """The server's working directory is arbitrary, so relative paths (and drive-relative
+    ones such as ``/`` on Windows) would point somewhere the user never chose."""
+    for name, path in (("Input", input_root), ("Output", output_root)):
+        if not path.expanduser().is_absolute():
+            raise ApiError(
+                400, "invalid_directories", f"{name} directory must be an absolute path: {path}"
+            )
+
+
 # --- services --------------------------------------------------------------------------
 
 
@@ -345,6 +355,7 @@ def create_app(config: ServerConfig) -> FastAPI:
     def scan(
         request: ScanRequest, settings: Annotated[Settings, Depends(current_settings)]
     ) -> Manifest:
+        _require_absolute(request.input, request.output)
         try:
             return scan_directory(request.input, request.output, request.options or settings.scan)
         except ScanConfigError as exc:
@@ -434,6 +445,7 @@ def create_app(config: ServerConfig) -> FastAPI:
             )
         if "tokenizer" not in options.model_fields_set:
             options = options.model_copy(update={"tokenizer": settings.tokens.tokenizer})
+        _require_absolute(request.input, request.output)
         try:
             manifest = scan_directory(request.input, request.output, settings.scan)
             entries = manifest.select(request.files)

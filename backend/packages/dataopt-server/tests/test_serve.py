@@ -61,7 +61,11 @@ def test_sidecar_handshake_and_shutdown_on_stdin_close(tmp_path: Path) -> None:
     try:
         assert ready["event"] == "ready"
         assert ready["host"] == "127.0.0.1"
-        assert ready["pid"] == proc.pid
+        if sys.platform == "win32":
+            # A venv's python.exe is a launcher that runs the interpreter as its child.
+            assert isinstance(ready["pid"], int) and ready["pid"] > 0
+        else:
+            assert ready["pid"] == proc.pid
         assert "token" not in ready, "a token supplied by the parent must not be echoed"
 
         base = f"http://127.0.0.1:{ready['port']}/api/v1"

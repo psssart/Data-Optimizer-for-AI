@@ -122,7 +122,7 @@ PyPI package's binary, else `uv` on `PATH`):
                  downloads go to <data dir>/python
   models/        filled by the worker's `prepare`
   install.json   source, torch backend, `uv pip freeze`, models_prepared / models_error
-  .lock          held during install / uninstall (stale locks of dead processes are taken over)
+  .lock          held during install / uninstall (stale locks of dead processes are taken over; checked with `OpenProcess` on Windows)
 ```
 
 1. Create `venv.partial-*`, `uv pip install` the adapter: from the source checkout

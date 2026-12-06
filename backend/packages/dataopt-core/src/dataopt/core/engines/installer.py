@@ -218,17 +218,51 @@ def _lock_is_stale(lock: Path) -> bool:
         age = time.time() - lock.stat().st_mtime
     except (OSError, ValueError):
         return True
-    if sys.platform == "win32":  # os.kill(pid, 0) would terminate the process there
-        return age > STALE_LOCK_SECONDS
     if pid <= 0:
         return True
+    alive = _process_alive(pid)
+    if alive is None:
+        return age > STALE_LOCK_SECONDS
+    return not alive
+
+
+def _process_alive(pid: int) -> bool | None:
+    """Whether process ``pid`` is running; ``None`` when that cannot be told."""
+    if sys.platform == "win32":
+        # os.kill(pid, 0) would terminate the process on Windows: ask the kernel instead.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        process_query_limited_information, still_active = 0x1000, 259
+        error_access_denied, error_invalid_parameter = 5, 87
+
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == error_invalid_parameter:  # no process with this id
+                return False
+            return True if error == error_access_denied else None
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return None
+            return code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return True
-    except PermissionError:
         return False
-    return False
+    except PermissionError:
+        return True
+    return True
 
 
 # --- installer -----------------------------------------------------------------------
