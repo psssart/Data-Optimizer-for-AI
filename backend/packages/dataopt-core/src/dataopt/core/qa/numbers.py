@@ -221,11 +221,11 @@ class NumericCheck:
         pages: list[_Page] = []
         unverifiable: list[int] = []
         for number in data.pages_to_check():
-            text = data.baseline.get(number)
-            if number in data.pages_without_text or text is None:
+            baseline = data.baseline.get(number)
+            if number in data.pages_without_text or baseline is None:
                 unverifiable.append(number)
                 continue
-            text = _normalize(text)
+            text = _normalize(baseline)
             found = numbers(text)
             counts = Counter(n.key for n in found)
             pages.append(

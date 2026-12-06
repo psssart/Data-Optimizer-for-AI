@@ -148,9 +148,9 @@ class TableCheck:
         for block in data.blocks:
             if block.type is not BlockType.TABLE or block.metadata.get("in_markdown") is False:
                 continue
-            table = _block_table(block.text, block.page)
-            if table is not None:
-                pages.setdefault(block.page, _Page(block.page)).tables.append(table)
+            block_table = _block_table(block.text, block.page)
+            if block_table is not None:
+                pages.setdefault(block.page, _Page(block.page)).tables.append(block_table)
 
         for page in pages.values():
             text = texts.get(page.number) if page.number is not None else None

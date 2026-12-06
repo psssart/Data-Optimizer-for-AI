@@ -25,6 +25,7 @@ from dataopt.core.optimize.lossless import LosslessFormatter
 from dataopt.core.optimize.models import (
     Change,
     ChangeEffect,
+    Flag,
     OptimizationMode,
     OptimizationRecord,
     OptimizeInput,
@@ -90,7 +91,7 @@ def _apply_content_changes(source: str, changes: Sequence[Change]) -> str | None
         if change.effect is ChangeEffect.REMOVE_LINE:
             lines[index] = None
             continue
-        old, new = is_heading(change.before), is_heading(change.after or "")
+        old, new = is_heading(change.before or ""), is_heading(change.after or "")
         if old is None or new is None or (old[1], old[3], old[4]) != (new[1], new[3], new[4]):
             return None
         lines[index] = change.after
@@ -150,7 +151,8 @@ def optimize_markdown(
     text, changes = result.text, result.changes
     verification = verify(data.markdown, text, changes)
     rules: dict[str, int] = {}
-    for item in [*changes, *result.flags]:
+    items: list[Change | Flag] = [*changes, *result.flags]
+    for item in items:
         item.page = data.page_of(item.line)
     for change in changes:
         rules[change.rule] = rules.get(change.rule, 0) + change.count

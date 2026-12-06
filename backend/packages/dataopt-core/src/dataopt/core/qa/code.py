@@ -180,7 +180,9 @@ def _no_digits(line: str) -> str:
     return re.sub(r"\d+", "", _key(line))
 
 
-def _running_lines(monospace: dict[int, dict[int, tuple[float, float]]], texts: dict[int, str]):
+def _running_lines(
+    monospace: dict[int, dict[int, tuple[float, float]]], texts: dict[int, str]
+) -> set[str]:
     """Monospace lines repeated on many pages apart from their digits: running headers and
     footers set in a typewriter font, not code."""
     if len(texts) < RUNNING_MIN_PAGES:

@@ -112,7 +112,8 @@ class RuleBasedOptimizer:
         changes += formatting
 
         flags += _duplicates(structure, removed)
-        for item in [*changes, *flags]:
+        items: list[Change | Flag] = [*changes, *flags]
+        for item in items:
             item.page = data.page_of(item.line)
         order = list(RULES)
         changes.sort(key=lambda c: (c.line, order.index(c.rule)))

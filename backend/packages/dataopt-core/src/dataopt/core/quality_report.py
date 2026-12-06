@@ -119,12 +119,12 @@ def _build(
         codes = Counter[str]()
         findings = 0
         for report in reports:
-            check = next((c for c in report.checks if c.id == check_id), None)
-            if check is None:
+            result = next((c for c in report.checks if c.id == check_id), None)
+            if result is None:
                 continue
-            statuses[check.status] += 1
-            codes.update(f.code for f in check.findings)
-            findings += len(check.findings) + check.findings_truncated
+            statuses[result.status] += 1
+            codes.update(f.code for f in result.findings)
+            findings += len(result.findings) + result.findings_truncated
         totals.append(
             CheckTotals(
                 id=check_id,
@@ -286,7 +286,7 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
 
     severity = {s: i for i, s in enumerate(STATUS_ORDER)}
     flagged = sorted(
-        (f for f in folder.files if f.relative_path in reports and sum(f.findings.values())),
+        (f for f in folder.files if f.relative_path in reports and any(f.findings.values())),
         key=lambda f: (severity[f.status] if f.status else 0, f.relative_path),
     )
     if flagged:
@@ -300,17 +300,17 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
             f"engine {file.engine_id}, checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
             "",
         ]
-        for check in report.checks:
-            if not check.findings and not check.findings_truncated:
+        for result in report.checks:
+            if not result.findings and not result.findings_truncated:
                 continue
-            lines += [f"**{check.title}** ({check.status.value}): {check.summary}", ""]
-            for finding in check.findings:
+            lines += [f"**{result.title}** ({result.status.value}): {result.summary}", ""]
+            for finding in result.findings:
                 where = f"p. {finding.page}" if finding.page is not None else "—"
                 lines.append(f"- {where}, {finding.status.value}: {finding.message}")
                 if finding.excerpt:
                     excerpt = " ".join(finding.excerpt.split())
                     lines.append(f"  > {excerpt}")
-            if check.findings_truncated:
-                lines.append(f"- …and {check.findings_truncated} more findings not stored.")
+            if result.findings_truncated:
+                lines.append(f"- …and {result.findings_truncated} more findings not stored.")
             lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"

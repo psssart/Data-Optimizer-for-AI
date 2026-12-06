@@ -20,7 +20,7 @@ PYTHON = [
     "    return result",
 ]
 OUTRO = "It returns the sorted list."
-PDF = [INTRO, *(Code(line) for line in PYTHON), OUTRO]
+PDF: list[str | Code] = [INTRO, *(Code(line) for line in PYTHON), OUTRO]
 
 
 def _fence(lines: list[str], language: str = "python") -> str:
@@ -37,7 +37,8 @@ def _input(
     """``pages`` as ``build_pdf`` takes them: Courier lines become monospace lines at
     72 pt plus 6 pt per leading space."""
     baseline = {
-        n: "\n".join(getattr(x, "text", x).strip() for x in lines) for n, lines in pages.items()
+        n: "\n".join((x.text if isinstance(x, Code) else x).strip() for x in lines)
+        for n, lines in pages.items()
     }
     mono = {
         n: {

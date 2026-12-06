@@ -18,10 +18,10 @@ from dataopt.core.results import (
     list_results,
     load_result,
     result_asset,
-    segment_markdown,
     source_pdf,
 )
 from dataopt.core.scanner import ScanOptions, scan_directory
+from dataopt.core.segments import segment_markdown
 from dataopt.core.testing import build_pdf
 from dataopt.core.workspace import workspace_for
 from dataopt.engine_sdk.models import Block, BlockType

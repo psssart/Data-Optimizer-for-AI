@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) is done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) and continuous integration (GitHub Actions on Linux, Windows and macOS) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -29,6 +29,7 @@ backend/                 uv workspace (Python ≥ 3.11)
     engines/dataopt-engine-{docling,mineru,marker}/
 benchmarks/              corpus, ground-truth sources, built dataset (see benchmarks/README.md)
 docs/                    architecture, ADRs, licenses
+.github/                 CI workflow, Dependabot (actions only)
 ```
 
 All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engine_sdk`, …).
@@ -757,6 +758,29 @@ or tokenizer not downloaded. `bench run`: 0 every document scored, 1 some failed
 - `report`: Markdown comparison of runs; no overall score; means only over documents every
   run converted; warns about different datasets, machines, tokenizers, cancelled runs.
 
+## Continuous integration (`.github/workflows/ci.yml`)
+
+Runs on every push to `main`, every pull request and on demand; read-only token, no secrets,
+no network access beyond installing dependencies. Three jobs:
+
+| Job | Runners | Checks |
+|---|---|---|
+| Backend | Linux, Windows, macOS on Python 3.11; Linux on 3.13 | `uv sync --locked` (the lock file must be current), ruff lint and format (Linux), mypy strict, pytest, `dataopt bench verify` |
+| Frontend | Linux | `npm ci`, the generated API client (`npm run gen:api`) must match the committed `openapi.json`/`schema.d.ts`, `npm run check` (tsc, Prettier, vitest), `npm run build` |
+| Desktop shell | Linux, Windows, macOS | frontend build (embedded by `generate_context!`), `cargo fmt --check` (Linux), clippy with `-D warnings`, `cargo test`, all `--locked` |
+
+Real engines are not installed in CI (multi-gigabyte environments and models): their adapter
+and option tests run from source, and conversion tests skip without the engine. Engine
+comparisons are `dataopt bench` runs on a real machine, not CI. `.gitattributes` keeps LF
+line endings in Windows checkouts, because the benchmark manifest hashes text files byte for byte.
+Run the same checks locally before pushing:
+
+```sh
+cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+cd apps/desktop && npm run check
+cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
 ## File-safety rules (implemented in `dataopt.core.scanner`)
 
 - Output must differ from input; input must not be inside output.
@@ -772,4 +796,4 @@ or tokenizer not downloaded. `bench run`: 0 every document scored, 1 some failed
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
 5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization (done).
-6. Release: benchmarks (done), packaging, CI, license audit.
+6. Release: benchmarks (done), CI (done), packaging, license audit.

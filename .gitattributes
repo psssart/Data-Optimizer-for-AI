@@ -1,0 +1,8 @@
+# LF everywhere, also in Windows checkouts: the benchmark manifest hashes committed text
+# files byte for byte, and rustfmt, Prettier and ruff expect LF.
+* text=auto eol=lf
+
+*.pdf binary
+*.png binary
+*.ico binary
+*.icns binary
