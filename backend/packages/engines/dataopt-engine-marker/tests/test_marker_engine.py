@@ -138,7 +138,9 @@ def test_llama_server_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert _llama_server(settings()) == str(binary)  # type: ignore[arg-type]
     monkeypatch.delenv("LLAMA_CPP_BINARY")
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert _llama_server(settings()) == str(binary)  # type: ignore[arg-type]
+    # On Windows the extension comes back as PATHEXT spells it (".EXE").
+    found = _llama_server(settings())  # type: ignore[arg-type]
+    assert os.path.normcase(found) == os.path.normcase(str(binary))
 
 
 def test_check_pdf(tmp_path: Path) -> None:
