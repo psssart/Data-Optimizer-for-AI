@@ -128,8 +128,8 @@ PyPI package's binary, else `uv` on `PATH`):
 
 ```
 <data dir>/engines/<id>/
-  venv/          uv venv --relocatable, Python from the spec (3.12); interpreters uv
-                 downloads go to <data dir>/python
+  venv/          uv venv --relocatable --managed-python, Python from the spec (3.12): always
+                 uv's own CPython in <data dir>/python, never one installed on the machine
   models/        filled by the worker's `prepare`
   install.json   source, torch backend, `uv pip freeze`, models_prepared / models_error
   .lock          held during install / uninstall (stale locks of dead processes are taken over; checked with `OpenProcess` on Windows)
@@ -154,7 +154,10 @@ PyPI package's binary, else `uv` on `PATH`):
    For environments with PyTorch the installer then asks a CUDA build for the GPU in a process
    of its own (the worker starts without touching CUDA); a crash fails the install, keeps the
    previous environment and, under WSL, names the stray driver library. A CUDA build that
-   simply finds no GPU is kept, and the engine runs on the CPU.
+   simply finds no GPU is kept, and the engine runs on the CPU. The probe can be cancelled and
+   gets 15 minutes: on Windows the first CUDA import loads gigabytes of new DLLs, each scanned
+   by the virus scanner. A probe that runs out of time keeps the install with a note that the
+   GPU is unchecked.
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
 

@@ -125,6 +125,24 @@ def test_check_cuda(
     assert lines[0] == "Checking that PyTorch can use the GPU..."
 
 
+def test_check_cuda_timeout_keeps_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A probe that hangs past the limit is reported, not treated as a failed install."""
+    monkeypatch.setattr(installer_module, "CUDA_PROBE", "import time; time.sleep(60)")
+    monkeypatch.setattr(installer_module, "CUDA_PROBE_TIMEOUT", 0.5)
+    lines: list[str] = []
+    installer = EngineInstaller(_manager(tmp_path), on_line=lines.append)
+    installer._check_cuda(Path(sys.executable), ["torch==2.15.0"])
+    assert "the GPU is unchecked" in lines[-1]
+
+
+def test_check_cuda_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(installer_module, "CUDA_PROBE", "import time; time.sleep(60)")
+    installer = EngineInstaller(_manager(tmp_path))
+    threading.Timer(0.5, installer.cancel.set).start()
+    with pytest.raises(InstallCancelled):
+        installer._check_cuda(Path(sys.executable), ["torch==2.15.0"])
+
+
 def test_find_uv_override(tmp_path: Path) -> None:
     with pytest.raises(UvNotFound):
         find_uv({"DATAOPT_UV": str(tmp_path / "missing-uv")})

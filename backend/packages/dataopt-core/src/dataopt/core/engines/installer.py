@@ -55,9 +55,12 @@ TORCH_BACKENDS = ("auto", "cpu", "cu118", "cu121", "cu124", "cu126", "cu128", "c
 """Values for ``--torch-backend``. ``auto`` lets uv pick CUDA or CPU from the GPU driver."""
 
 MIN_CUDA_MEMORY_MIB = 4000
-CUDA_PROBE = "import torch; print(torch.version.cuda is not None, torch.cuda.is_available())"
-CUDA_PROBE_TIMEOUT = 120.0
 """Smaller NVIDIA GPUs do not get an engine's CUDA extra: its models would not fit."""
+
+CUDA_PROBE = "import torch; print(torch.version.cuda is not None, torch.cuda.is_available())"
+CUDA_PROBE_TIMEOUT = 900.0
+"""The first CUDA import on Windows loads gigabytes of fresh DLLs, each scanned by the virus
+scanner: it can take many minutes. A probe that runs out of time does not fail the install."""
 
 LineCallback = Callable[[str], None]
 
@@ -397,7 +400,16 @@ class EngineInstaller:
             try:
                 self._uv(
                     uv,
-                    ["venv", "--relocatable", "--no-project", "--python", spec.python, partial],
+                    [
+                        "venv",
+                        "--relocatable",
+                        "--no-project",
+                        # Never a Python installed on the machine: uv's own, in data_dir/python.
+                        "--managed-python",
+                        "--python",
+                        spec.python,
+                        partial,
+                    ],
                 )
                 python = venv_python(partial)
                 args: list[str | Path] = ["pip", "install", "--python", python]
@@ -551,24 +563,45 @@ class EngineInstaller:
         if self.cancel.is_set():
             raise InstallCancelled()
         self.on_line("Checking that PyTorch can use the GPU...")
+        if sys.platform == "win32":
+            self.on_line("  The first start of PyTorch on Windows can take several minutes.")
         try:
-            completed = subprocess.run(
+            process = subprocess.Popen(
                 [str(python), "-c", CUDA_PROBE],
-                capture_output=True,
-                text=True,
-                timeout=CUDA_PROBE_TIMEOUT,
-                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
                 env={k: v for k, v in self.manager.environ.items() if k != "VIRTUAL_ENV"},
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except OSError as exc:
             raise InstallError(f"Checking the GPU failed: {exc}") from exc
-        if completed.returncode == 0:
-            if completed.stdout.split() == ["True", "False"]:
+        deadline = time.monotonic() + CUDA_PROBE_TIMEOUT
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=1.0)
+                break
+            except subprocess.TimeoutExpired:
+                if self.cancel.is_set():
+                    process.kill()
+                    process.communicate()
+                    raise InstallCancelled() from None
+                if time.monotonic() > deadline:
+                    process.kill()
+                    process.communicate()
+                    self.on_line(
+                        f"  PyTorch did not answer within {CUDA_PROBE_TIMEOUT / 60:.0f} minutes; "
+                        "the GPU is unchecked. If conversions crash, reinstall the engine "
+                        "for the CPU."
+                    )
+                    return
+        if process.returncode == 0:
+            if stdout.split() == ["True", "False"]:
                 self.on_line("  PyTorch does not see the GPU; the engine will run on the CPU.")
             return
         raise InstallError(
-            cuda_crash_message(completed.returncode, packages, stray_wsl_cuda_driver()),
-            details=completed.stderr[-4000:] or None,
+            cuda_crash_message(process.returncode, packages, stray_wsl_cuda_driver()),
+            details=stderr[-4000:] or None,
         )
 
     def _uv(self, uv: Path, args: Sequence[str | Path], *, echo: bool = True) -> list[str]:
