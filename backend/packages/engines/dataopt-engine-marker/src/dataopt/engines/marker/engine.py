@@ -180,8 +180,11 @@ class MarkerEngine(ConversionEngine):
                 bbox=True,
                 page_refs=True,
             ),
-            # Indra runs on the CPU; llama.cpp offloads the VLM to a GPU when its
-            # build supports one, so the choice is auto or cpu.
+            # Indra runs on the CPU on purpose: on ONNX Runtime's CUDA provider it was
+            # slower (95 math pages, RTX 3070 Ti: 30 s on CUDA, 11-14 s on the CPU), as
+            # its small models run as thousands of tiny calls of changing shape (see
+            # docs/architecture.md). llama.cpp offloads the VLM to a GPU when its build
+            # supports one, so the choice is auto or cpu.
             devices=["cpu"],
             available=available,
             problems=problems,

@@ -43,6 +43,7 @@ from dataopt.engine_sdk import (
     TaskContext,
     models_dir,
 )
+from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
 
 if TYPE_CHECKING:
@@ -87,6 +88,44 @@ def _cuda_available() -> bool:
     except ImportError:
         return False
     return bool(torch.cuda.is_available())
+
+
+def _device_used(requested: str) -> dict[str, str]:
+    """The torch device Docling's models run on, chosen as Docling chooses for ``auto``:
+    CUDA, then Apple's MPS, then the CPU. The installer gives Docling a CUDA build of
+    PyTorch on machines with an NVIDIA GPU (``--torch-backend auto``)."""
+    if requested != "auto":
+        return {"device_used": requested}
+    try:
+        import torch
+    except ImportError:
+        return {"device_used": "cpu", "device_reason": "torch is not installed"}
+    if torch.cuda.is_available():
+        return {"device_used": "cuda"}
+    if torch.backends.mps.is_available():
+        return {"device_used": "mps"}
+    reason = (
+        "this PyTorch build has no CUDA support"
+        if torch.version.cuda is None
+        else f"PyTorch (CUDA {torch.version.cuda}) found no usable GPU"
+    )
+    return {"device_used": "cpu", "device_reason": reason}
+
+
+def _torch_cuda_build() -> bool:
+    try:
+        import torch
+    except ImportError:
+        return False
+    return torch.version.cuda is not None
+
+
+def _device_warnings(device: dict[str, str], requested: str) -> list[EngineWarning]:
+    """Say so when Docling ran on the CPU although this machine has an NVIDIA GPU."""
+    if requested == "cpu" or device.get("device_used") != "cpu":
+        return []
+    message = gpu_unused_message("docling", _torch_cuda_build(), device.get("device_reason"))
+    return [] if message is None else [EngineWarning(code="gpu_unused", message=message)]
 
 
 class DoclingEngine(ConversionEngine):
@@ -183,6 +222,8 @@ class DoclingEngine(ConversionEngine):
                 )
             )
         converter, pipeline_options = self._converter(settings, request.options.password)
+        device = _device_used(settings.device)
+        warnings += _device_warnings(device, settings.device)
         pages = request.options.pages
         page_range = (pages.first, pages.last or sys.maxsize) if pages else (1, sys.maxsize)
 
@@ -216,7 +257,7 @@ class DoclingEngine(ConversionEngine):
             pipeline_options.document_timeout = configured_timeout
         if cancelled.is_set() or context.is_cancelled():
             raise ConversionCancelled()
-        return _to_document(result, settings, warnings, context)
+        return _to_document(result, settings, warnings, context, device)
 
     def _converter(
         self, settings: DoclingSettings, password: str | None
@@ -383,6 +424,7 @@ def _to_document(
     settings: DoclingSettings,
     warnings: list[EngineWarning],
     context: ConversionContext,
+    device: dict[str, str],
 ) -> ConvertedDocument:
     from docling.datamodel.base_models import ConversionStatus
 
@@ -435,6 +477,7 @@ def _to_document(
         warnings=warnings,
         effective_options={
             **settings.model_dump(mode="json"),
+            **device,
             "markdown_excludes_furniture": True,
             "images": "placeholder",
         },

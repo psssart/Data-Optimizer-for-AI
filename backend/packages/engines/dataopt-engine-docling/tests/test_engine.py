@@ -14,11 +14,16 @@ from dataopt.engine_sdk import (
     ConvertRequest,
     EngineError,
     ErrorCode,
+    hardware,
 )
+from dataopt.engine_sdk.hardware import NvidiaGpu
+from dataopt.engines.docling import engine as engine_module
 from dataopt.engines.docling.engine import (
     MODEL_LICENSES,
     PREPARED_MARKER,
     DoclingEngine,
+    _device_used,
+    _device_warnings,
     _error_text,
     _models_problem,
 )
@@ -63,3 +68,23 @@ def test_invalid_options_fail_before_docling_is_needed(tmp_path: Path) -> None:
 def test_error_text() -> None:
     assert _error_text("", "broken page") == "broken page"
     assert _error_text("layout", "broken page") == "layout: broken page"
+
+
+def test_device_used_is_reported_as_requested() -> None:
+    assert _device_used("cpu") == {"device_used": "cpu"}
+    assert _device_used("cuda") == {"device_used": "cuda"}
+
+
+@pytest.mark.skipif(importlib.util.find_spec("torch") is not None, reason="needs no torch")
+def test_device_used_without_torch() -> None:
+    assert _device_used("auto") == {"device_used": "cpu", "device_reason": "torch is not installed"}
+
+
+def test_device_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hardware, "detect_nvidia_gpus", lambda: [NvidiaGpu("RTX 3070 Ti", 8192)])
+    on_cpu = {"device_used": "cpu", "device_reason": "this PyTorch build has no CUDA support"}
+    assert _device_warnings({"device_used": "cuda"}, "auto") == []
+    assert _device_warnings(on_cpu, "cpu") == []
+    monkeypatch.setattr(engine_module, "_torch_cuda_build", lambda: False)
+    [warning] = _device_warnings(on_cpu, "auto")
+    assert warning.code == "gpu_unused" and "dataopt engines install docling" in warning.message

@@ -17,6 +17,7 @@ from dataopt.engine_sdk import (
     ConvertRequest,
     EngineError,
     ErrorCode,
+    hardware,
 )
 from dataopt.engine_sdk.hardware import NvidiaGpu
 from dataopt.engines.mineru import engine as engine_module
@@ -99,7 +100,7 @@ def test_environment(tmp_path: Path) -> None:
 
 def test_device_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
     gpu = NvidiaGpu("NVIDIA GeForce RTX 3070 Ti", 8192)
-    monkeypatch.setattr(engine_module, "detect_nvidia_gpus", lambda: [gpu])
+    monkeypatch.setattr(hardware, "detect_nvidia_gpus", lambda: [gpu])
     on_cpu = {"small_backend": "onnx", "device_used": "cpu", "device_reason": "cpu"}
     assert _device_warnings({"device_used": "gpu"}, "auto") == []
     assert _device_warnings(on_cpu, "cpu") == []  # asked for
@@ -112,9 +113,9 @@ def test_device_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(engine_module, "_torch_installed", lambda: True)
     [warning] = _device_warnings(on_cpu, "auto")
-    assert "PyTorch cannot use the GPU" in warning.message
+    assert "could not use it (cpu)" in warning.message
 
-    monkeypatch.setattr(engine_module, "detect_nvidia_gpus", lambda: [])
+    monkeypatch.setattr(hardware, "detect_nvidia_gpus", lambda: [])
     assert _device_warnings(on_cpu, "auto") == []
 
 

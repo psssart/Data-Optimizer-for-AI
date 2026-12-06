@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,3 +74,26 @@ def parse_nvidia_smi(output: str) -> list[NvidiaGpu]:
             memory_mib = None  # "[N/A]" on some laptop and WSL drivers
         gpus.append(NvidiaGpu(name=name.strip(), memory_mib=memory_mib))
     return gpus
+
+
+def gpu_unused_message(
+    engine: str,
+    gpu_support_installed: bool,
+    reason: str | None = None,
+    detect: Callable[[], list[NvidiaGpu]] | None = None,
+) -> str | None:
+    """Why an engine ran on the CPU on a machine with an NVIDIA GPU; ``None`` without one.
+
+    ``engine`` is the engine id, ``gpu_support_installed`` whether its GPU packages are
+    there (if not, reinstalling adds them), ``reason`` what the GPU runtime reported.
+    """
+    gpus = (detect or detect_nvidia_gpus)()
+    if not gpus:
+        return None
+    found = f"This computer has an NVIDIA GPU ({gpus[0].describe()}), but {engine} ran on the CPU"
+    if not gpu_support_installed:
+        return (
+            f"{found}: it was installed without GPU support. Install it again to use the "
+            f"GPU: dataopt engines install {engine}"
+        )
+    return f"{found}: the GPU runtime could not use it ({reason or 'no reason given'})."

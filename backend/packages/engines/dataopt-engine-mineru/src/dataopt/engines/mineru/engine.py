@@ -60,7 +60,7 @@ from dataopt.engine_sdk import (
     TaskContext,
     models_dir,
 )
-from dataopt.engine_sdk.hardware import detect_nvidia_gpus
+from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
@@ -398,22 +398,8 @@ def _device_warnings(device: dict[str, str], requested: Device) -> list[EngineWa
     """Say so when the models ran on the CPU although this machine has an NVIDIA GPU."""
     if requested == "cpu" or device.get("device_used") != "cpu":
         return []
-    gpus = detect_nvidia_gpus()
-    if not gpus:
-        return []
-    gpu = gpus[0].describe()
-    if not _torch_installed():
-        message = (
-            f"This computer has an NVIDIA GPU ({gpu}), but MinerU ran on the CPU: it was "
-            "installed without GPU support. Install it again to use the GPU: "
-            "dataopt engines install mineru"
-        )
-    else:
-        message = (
-            f"This computer has an NVIDIA GPU ({gpu}), but MinerU ran on the CPU: PyTorch "
-            f"cannot use the GPU ({device.get('device_reason', 'unknown reason')})."
-        )
-    return [EngineWarning(code="gpu_unused", message=message)]
+    message = gpu_unused_message("mineru", _torch_installed(), device.get("device_reason"))
+    return [] if message is None else [EngineWarning(code="gpu_unused", message=message)]
 
 
 def _option_warnings(request: ConvertRequest, settings: MinerUSettings) -> list[EngineWarning]:

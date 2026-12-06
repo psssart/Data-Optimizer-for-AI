@@ -136,7 +136,11 @@ PyPI package's binary, else `uv` on `PATH`):
    it replace `venv/`, so a failed, broken or cancelled install leaves the previous one working.
    This catches builds that install but crash: on a WSL machine (driver 621.47), uv 0.13's
    `auto` picked PyTorch `cu132` wheels that segfault in `torch.cuda.is_available()`; `cu130`
-   works.
+   works. The same machine had a stray Linux NVIDIA user-space driver (apt
+   `libnvidia-compute-580`, pulled in by `nvidia-cuda-toolkit`) next to WSL's: WSL's `libcuda`
+   then loads the wrong `libnvidia-ptxjitcompiler`, and CUDA runtimes newer than the driver's
+   JIT (13.5) segfault in `cudaGetDeviceCount`. Under WSL only the Windows driver's libraries
+   (`/usr/lib/wsl/lib`) should be present.
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
 
@@ -162,6 +166,11 @@ logic); `tests/test_conversion.py` needs Docling and a prepared models directory
 OCR); `languages` are ignored and reported. Formulas not decoded appear as
 `<!-- formula-not-decoded -->` and are reported per page. Measured on an RTX 3070 Ti (mathematics
 profile, models loaded): an 11-page formula-heavy PDF in 28 s, a 38-page lecture in 5 s.
+
+Device: `auto` lets Docling pick CUDA, then MPS, then the CPU. The installer installs Docling
+with `--torch-backend auto`, so NVIDIA machines get CUDA PyTorch. `effective_options` reports
+`device_used` (and `device_reason` when it fell back to the CPU), and a `gpu_unused` warning
+names the NVIDIA GPU when `auto` ended on the CPU (a CPU-only PyTorch build, or CUDA failing).
 
 - **Models** (`prepare`, ~1.2 GB, Docling 2.156.0) with the licenses from their model cards:
   docling-layout-heron (Apache-2.0), docling-models / TableFormer (CDLA-Permissive-2.0),
@@ -265,6 +274,13 @@ runs (Marker takes no password).
   sets `HF_HUB_OFFLINE=1`, always selects the llama.cpp backend (Surya would otherwise pick
   vLLM in Docker on NVIDIA machines), drops `SURYA_INFERENCE_URL` (no external servers) and
   sets `LLAMA_CPP_NGL=0` for `cpu`. The device is fixed per worker, like MinerU.
+- **Device:** Indra (layout, OCR, formulas, tables) runs on ONNX Runtime's CPU provider on
+  purpose. On the CUDA provider it was slower: Lecture 13 (95 math pages), RTX 3070 Ti, 30-35 s
+  on CUDA against 11-14 s on the CPU. Its models run as thousands of tiny calls of changing
+  shape (text recognition 9-13 s on CUDA vs 1.4 s; the formula decoder's 4,000+ steps 7-9 s vs
+  2.7 s); only detection was faster (1.3 s vs 2.2 s). cuDNN algorithm search and arena settings
+  did not change this, and the CUDA packages would add ~2.8 GB. llama.cpp offloads the VLM to
+  a GPU when its build supports one, so the device choice is `auto` or `cpu`.
 - **VLM server:** started before converting, so a server that cannot start is an
   `engine_unavailable` error with its log path, not a silent fallback. Surya would start it in
   a new session; the adapter keeps it in the worker's process group, so killing the worker
