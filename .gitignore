@@ -31,3 +31,4 @@ CLAUDE.md
 
 # Bundled backend (packaging/build_backend.py)
 apps/desktop/src-tauri/resources/backend/
+apps/desktop/src-tauri/resources/THIRD_PARTY_NOTICES.md

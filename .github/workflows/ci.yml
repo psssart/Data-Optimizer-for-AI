@@ -45,6 +45,9 @@ jobs:
         run: |
           uv run --frozen ruff check . ../packaging
           uv run --frozen ruff format --check . ../packaging
+      - name: Licenses of the shipped Python packages (docs/licenses.md)
+        if: runner.os == 'Linux'
+        run: uv run --frozen python ../packaging/third_party.py --check python
       - name: Type check
         run: uv run --frozen mypy
       - name: Tests
@@ -115,6 +118,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
+      - name: Licenses of the shipped crates and npm packages (docs/licenses.md)
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: python3 packaging/third_party.py --check rust npm
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --check

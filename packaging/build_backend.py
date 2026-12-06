@@ -55,6 +55,10 @@ KEEP_SCRIPTS = {"uv", "uv.exe"}
 """Console scripts carry the build machine's paths; the uv binary is the one the app needs."""
 TK_FILE = re.compile(r"^(_tkinter.*|(lib)?(tcl|tk)\d.*\.(so|dylib|dll|lib|a)|libtcl\d.*)$")
 TK_DIR = re.compile(r"^(tcl|tk|itcl|thread|tdbc\w*)\d[\d.]*$", re.IGNORECASE)
+COPYLEFT_MODULES = {"_dbm": "Berkeley DB 6 (AGPL-3.0)", "_gdbm": "GNU dbm (GPL-3.0)"}
+"""Extension modules that link copyleft libraries into the runtime. Nothing uses them (``dbm``
+falls back to ``dbm.dumb``), so they are removed; see docs/licenses.md."""
+COPYLEFT_FILE = re.compile(r"^_g?dbm\b.*\.(so|pyd)$")
 
 
 def log(message: str) -> None:
@@ -201,7 +205,7 @@ def slim(python: Path, python_dir: Path) -> None:
             path.unlink()  # aliases such as libpython3.12.so -> libpython3.12.so.1.0
         elif path.is_dir() and TK_DIR.match(path.name):
             remove(path)
-        elif path.is_file() and TK_FILE.match(path.name):
+        elif path.is_file() and (TK_FILE.match(path.name) or COPYLEFT_FILE.match(path.name)):
             path.unlink()
     # The interpreter is linked statically on Linux and macOS; libpython is only for
     # embedding. Drop it only if the interpreter still works without it.
@@ -214,6 +218,10 @@ def slim(python: Path, python_dir: Path) -> None:
             aside.rename(library)
     if not interpreter_works(python):
         raise SystemExit("The interpreter does not work after slimming it.")
+    for module, library in COPYLEFT_MODULES.items():
+        probe = subprocess.run([str(python), "-I", "-c", f"import {module}"], capture_output=True)
+        if probe.returncode == 0:
+            raise SystemExit(f"{module} is built into this interpreter and links {library}.")
     links = [p for p in python_dir.rglob("*") if p.is_symlink()]
     if links:
         raise SystemExit(f"Symlinks left in the runtime: {links[:5]}")

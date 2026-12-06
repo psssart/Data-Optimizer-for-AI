@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) continuous integration (GitHub Actions on Linux, Windows and macOS) and packaging (a bundled relocatable Python backend, installers for each OS, a release workflow) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) continuous integration (GitHub Actions on Linux, Windows and macOS) packaging (a bundled relocatable Python backend, installers for each OS, a release workflow) and the license audit (a policy check in CI and release, third-party notices in the installers, see `docs/licenses.md`) are done. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -28,8 +28,9 @@ backend/                 uv workspace (Python ≥ 3.11)
     dataopt-server/      FastAPI app + CLI
     engines/dataopt-engine-{docling,mineru,marker}/
 benchmarks/              corpus, ground-truth sources, built dataset (see benchmarks/README.md)
-docs/                    architecture, ADRs, licenses
-packaging/               build_backend.py: the Python backend bundled into release builds
+docs/                    architecture, licenses (policy and audit)
+packaging/               build_backend.py: the Python backend bundled into release builds;
+                         third_party.py: license check and notices; licenses/: hand-kept notices
 .github/                 CI and release workflows, Dependabot (actions only)
 ```
 
@@ -59,7 +60,7 @@ All Python packages share the `dataopt` namespace (`dataopt.core`, `dataopt.engi
   1. `DATAOPT_SERVER_CMD` (path to a `dataopt` executable), if set.
   2. The bundled backend (the `backend/` resource, see Packaging):
      `python -I -B -m dataopt.server.cli serve …`, with `DATAOPT_ENGINE_WHEELS` pointing at its
-     `wheels/` unless already set, and `PYTHONHOME`/`PYTHONPATH` cleared (an AppImage sets both).
+     `wheels/` unless already set, and `PYTHONHOME`/`PYTHONPATH` cleared (a launcher such as an AppImage may set both).
   3. Otherwise, in debug builds, `uv run --frozen --project backend dataopt serve …`. A release
      build without a bundled backend reports an error.
 - On Windows the server starts without a console window. In release builds its stderr goes to
@@ -808,9 +809,9 @@ no network access beyond installing dependencies. Three jobs:
 
 | Job | Runners | Checks |
 |---|---|---|
-| Backend | Linux, Windows, macOS on Python 3.11; Linux on 3.13 | `uv sync --locked` (the lock file must be current), ruff lint and format of `backend/` and `packaging/` (Linux), mypy strict, pytest, `dataopt bench verify` |
+| Backend | Linux, Windows, macOS on Python 3.11; Linux on 3.13 | `uv sync --locked` (the lock file must be current), ruff lint and format of `backend/` and `packaging/` (Linux), licenses of the shipped Python packages (Linux), mypy strict, pytest, `dataopt bench verify` |
 | Frontend | Linux | `npm ci`, the generated API client (`npm run gen:api`) must match the committed `openapi.json`/`schema.d.ts`, `npm run check` (tsc, Prettier, vitest), `npm run build` |
-| Desktop shell | Linux, Windows, macOS | frontend build (embedded by `generate_context!`), `cargo fmt --check` (Linux), clippy with `-D warnings`, `cargo test`, all `--locked` |
+| Desktop shell | Linux, Windows, macOS | frontend build (embedded by `generate_context!`), licenses of the shipped crates and npm packages, `cargo fmt --check` (Linux), clippy with `-D warnings`, `cargo test`, all `--locked` |
 
 Real engines are not installed in CI (multi-gigabyte environments and models): their adapter
 and option tests run from source, and conversion tests skip without the engine. Engine
@@ -840,7 +841,8 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
 - The versions in `tauri.conf.json`, `package.json`, `Cargo.toml` and every `pyproject.toml` must
   agree (and match `--expect-version`, the release tag), or the build fails.
 - Slimming (about 130 MB on Linux): pip, console scripts, headers, Tcl/Tk, `idlelib`, `test` and
-  similar stdlib parts are removed, and on Linux `libpython` too when the interpreter works without
+  similar stdlib parts are removed, and so are `_dbm`/`_gdbm` (they link Berkeley DB, AGPL-3.0,
+  and GNU dbm, GPL-3.0; the smoke test fails if either still imports, see `docs/licenses.md`), and on Linux `libpython` too when the interpreter works without
   it. No symlinks are left, because installers copy their targets.
 - All bytecode is precompiled with `unchecked-hash` invalidation, and the server runs with `-B`:
   installers change file times, and the install directory may be read-only or signed. `-I`
@@ -850,12 +852,15 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
   written.
 - `apps/desktop/src-tauri/tauri.release.conf.json` adds the directory as a resource. Plain
   `cargo` builds, `tauri dev` and CI do not need it. Local installers, from `apps/desktop`:
-  `npm run tauri -- build --config src-tauri/tauri.release.conf.json --bundles deb,appimage`.
-  On WSL, remove the `/mnt/…` entries from `PATH` first, or the AppImage step fails while
-  scanning Windows directories.
+  `python3 packaging/third_party.py --out apps/desktop/src-tauri/resources/THIRD_PARTY_NOTICES.md`,
+  then `npm run tauri -- build --config src-tauri/tauri.release.conf.json --bundles deb`.
+- `packaging/third_party.py` checks every shipped Python package, Rust crate and npm package
+  against the license policy and writes `THIRD_PARTY_NOTICES.md` (tables and license texts),
+  which the release config installs next to the app. See `docs/licenses.md`.
 - `release.yml` runs on `v*` tags and on demand. On Ubuntu 22.04 (the oldest supported glibc) it
-  builds `.deb`, `.rpm` and AppImage, on Windows NSIS and MSI, on macOS (Apple silicon only) the
-  `.dmg`. A tag also creates a **draft** GitHub release with the installers and `SHA256SUMS`;
+  builds `.deb` and `.rpm` (no AppImage: it would redistribute GPL/LGPL system libraries), on
+  Windows NSIS and MSI, on macOS (Apple silicon only) the
+  `.dmg`, each after writing the notices (a disallowed license fails the build). A tag also creates a **draft** GitHub release with the installers and `SHA256SUMS`;
   only that job can write to the repository. The installers are **not code-signed** and the macOS
   build is not notarized: Windows SmartScreen warns, and macOS needs right-click → Open (or
   `xattr -dr com.apple.quarantine`) the first time.
@@ -875,4 +880,4 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
 3. Processing UX: queue, progress, cancellation, profiles, explorer, preview (done).
 4. Quality assurance: check framework, text coverage, numbers, formulas, tables, code, quality reports (done).
 5. Optimization and token analytics: lossless formatting (done), rule-based optimization (done), token analytics (done), AI-assisted optimization (done).
-6. Release: benchmarks (done), CI (done), packaging (done), license audit.
+6. Release: benchmarks (done), CI (done), packaging (done), license audit (done).

@@ -29,7 +29,7 @@ Less context. More knowledge. Minimal information loss.
 Built for ChatGPT, Claude, Gemini, local LLMs, and other AI-powered workflows.
 ### Install
 
-Installers for Linux (`.deb`, `.rpm`, AppImage), Windows (NSIS `.exe`, `.msi`) and macOS (Apple silicon `.dmg`) are attached to each [GitHub release](../../releases). They include the app and its Python backend. Conversion engines (Docling, MinerU, Marker) are installed from the app, on demand, into your user data directory.
+Installers for Linux (`.deb`, `.rpm`), Windows (NSIS `.exe`, `.msi`) and macOS (Apple silicon `.dmg`) are attached to each [GitHub release](../../releases). They include the app and its Python backend. Conversion engines (Docling, MinerU, Marker) are installed from the app, on demand, into your user data directory. Each shows its license before installing; some (MinerU, Marker's models) restrict commercial use. The installers include `THIRD_PARTY_NOTICES.md`; see [docs/licenses.md](docs/licenses.md).
 
 The installers are not code-signed yet. On Windows, SmartScreen asks for confirmation. On macOS, open the app the first time with right-click → Open.
 
