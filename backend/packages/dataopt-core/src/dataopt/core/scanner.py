@@ -93,8 +93,14 @@ def scan_directory(
     output_root: Path,
     options: ScanOptions | None = None,
 ) -> Manifest:
-    """Recursively collect source documents and compute their mirrored output paths."""
+    """Recursively collect source documents and compute their mirrored output paths.
+
+    ``input_root`` may also be one document: the manifest then holds only that file,
+    with its folder as the input root.
+    """
     options = options or ScanOptions()
+    if input_root.expanduser().is_file():
+        return _scan_file(input_root.expanduser(), output_root, options)
     input_resolved, output_resolved = validate_roots(input_root, output_root)
 
     state = _ScanState(input_root=input_resolved, output_root=output_resolved, options=options)
@@ -107,6 +113,24 @@ def scan_directory(
         output_root=output_resolved,
         entries=entries,
         skipped=sorted(state.skipped, key=lambda s: str(s.path)),
+        scanned_at=datetime.now(UTC),
+    )
+
+
+def _scan_file(path: Path, output_root: Path, options: ScanOptions) -> Manifest:
+    if not _matches_extension(path.name, options.extensions):
+        kinds = ", ".join(sorted(options.extensions))
+        raise ScanConfigError(f"Not a supported document ({kinds}): {path}")
+    real = path.resolve(strict=True)
+    input_resolved, output_resolved = validate_roots(real.parent, output_root)
+    try:
+        stat = real.stat()
+    except OSError as exc:
+        raise ScanConfigError(f"Cannot read {path}: {exc}") from exc
+    return Manifest(
+        input_root=input_resolved,
+        output_root=output_resolved,
+        entries=_build_entries([(real, real.name, stat)]),
         scanned_at=datetime.now(UTC),
     )
 

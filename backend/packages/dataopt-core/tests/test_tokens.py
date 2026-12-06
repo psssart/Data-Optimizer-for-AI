@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -340,6 +340,35 @@ def test_history_totals_tokens_per_tokenizer(tmp_path: Path) -> None:
     assert (o200k.tokenizer, o200k.method, o200k.files, o200k.saved) == (
         "o200k_base", "tokenizer", 1, 10,
     )  # fmt: skip
+
+
+def test_history_tokens_count_each_output_once(tmp_path: Path) -> None:
+    store = JobStore(tmp_path / "jobs.sqlite3")
+    now = datetime.now(UTC)
+    for n, (job_id, exported) in enumerate([("old", 100), ("new", 60)]):
+        result = _result("a.pdf", _counts("approx", 100, exported))
+        job = Job(
+            id=job_id,
+            status=JobStatus.COMPLETED,
+            created_at=now + timedelta(seconds=n),
+            input_root=Path("/in"),
+            output_root=Path("/out"),
+            options=JobOptions(engine="fake"),
+            summary=summary_of([]),
+        )
+        file = JobFile(
+            index=0,
+            relative_path=result.relative_path,
+            output_relative_path=result.output_relative_path,
+            status=JobFileStatus.CONVERTED,
+            result=result,
+        )
+        store.create(job, [file])
+    stats = store.stats()
+    store.close()
+    (approx,) = stats.tokens
+    assert (approx.files, approx.raw, approx.exported, approx.saved) == (1, 100, 60, 40)
+    assert stats.converted == 2  # conversions are still counted per job
 
 
 def test_folder_tokens(converted: tuple[Path, Path], tmp_path: Path) -> None:

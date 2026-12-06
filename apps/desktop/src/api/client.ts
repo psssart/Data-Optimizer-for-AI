@@ -12,6 +12,7 @@ export type ConversionDefaults = Schemas["ConversionDefaults"];
 export type ConversionProfile = Schemas["ConversionProfile"];
 export type OcrMode = Schemas["OcrMode"];
 export type EngineStatus = Schemas["EngineStatus"];
+export type EngineInstallRun = Schemas["EngineInstallRun"];
 export type Job = Schemas["Job"];
 export type JobStatus = Schemas["JobStatus"];
 export type JobDetail = Schemas["JobDetail"];

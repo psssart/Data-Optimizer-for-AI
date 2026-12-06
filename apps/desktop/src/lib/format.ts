@@ -22,8 +22,15 @@ export function baseName(path: string): string {
 
 /** Suggested output folder next to the input one: `University` → `University_MD`. */
 export function suggestOutputDir(input: string): string {
-  const trimmed = input.trim().replace(/[\\/]+$/, "");
+  let trimmed = input.trim().replace(/[\\/]+$/, "");
+  // A single document goes next to its folder's Markdown twin: `Docs/a.pdf` → `Docs_MD`.
+  if (isDocumentPath(trimmed)) trimmed = trimmed.replace(/[\\/][^\\/]*$/, "");
   return trimmed ? `${trimmed}_MD` : "";
+}
+
+/** Whether the path names a PDF rather than a folder. */
+export function isDocumentPath(path: string): boolean {
+  return /\.pdf$/i.test(path.trim());
 }
 
 /** Short human duration: `850 ms`, `12.3 s`, `4 min 5 s`, `2 h 3 min`. */

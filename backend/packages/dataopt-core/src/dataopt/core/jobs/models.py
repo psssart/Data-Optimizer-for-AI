@@ -81,7 +81,10 @@ class JobDetail(Job):
 
 
 class TokenTotals(BaseModel):
-    """Estimated tokens of converted files, by one tokenizer (not measured API usage)."""
+    """Estimated tokens of converted files, by one tokenizer (not measured API usage).
+
+    Each output file counts once, with its latest conversion.
+    """
 
     tokenizer: str
     method: TokenMethod

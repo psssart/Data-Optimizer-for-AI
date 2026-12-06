@@ -5,7 +5,6 @@ import {
   Loader2,
   Pencil,
   Plus,
-  RotateCw,
   Save,
   Star,
   Trash2,
@@ -16,13 +15,12 @@ import {
   call,
   type AISettings,
   type ApiClient,
-  type Health,
   type ProviderStatus,
   type Settings,
 } from "@/api/client";
 import { useProviders } from "@/api/useAI";
 import { useTokenizers } from "@/api/useTokenizers";
-import { useBackend, type BackendStatus } from "@/backend/BackendContext";
+import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -49,82 +47,11 @@ import {
 import { ESTIMATE_NOTE } from "@/lib/tokens";
 
 export function SettingsScreen() {
-  const { status, client, restart } = useBackend();
+  const { client } = useBackend();
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <ScreenHeader title="Settings" description="Application settings and the local backend." />
-      <BackendCard status={status} client={client} restart={restart} />
+    <div className="flex max-w-3xl flex-col gap-4">
+      <ScreenHeader title="Settings" />
       {client && <SettingsForm client={client} />}
-    </div>
-  );
-}
-
-function BackendCard({
-  status,
-  client,
-  restart,
-}: {
-  status: BackendStatus;
-  client: ApiClient | null;
-  restart: () => Promise<void>;
-}) {
-  const [health, setHealth] = useState<Health | null>(null);
-  useEffect(() => {
-    setHealth(null);
-    if (client) call(client.GET("/api/v1/health")).then(setHealth, () => setHealth(null));
-  }, [client]);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Local backend</CardTitle>
-        <CardDescription>
-          Python server started by the app. Listens on 127.0.0.1 only and requires a per-launch
-          token.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3 text-sm">
-        <div className="flex items-center gap-2">
-          <span className="w-24 text-muted-foreground">Status</span>
-          {status.state === "ready" && <Badge className="bg-emerald-600">ready</Badge>}
-          {status.state === "starting" && <Badge variant="secondary">starting…</Badge>}
-          {status.state === "failed" && <Badge variant="destructive">failed</Badge>}
-        </div>
-        {status.state === "ready" && (
-          <>
-            <Row label="Address" value={status.base_url} mono />
-            <Row label="Process" value={`PID ${status.pid}`} />
-            {health && (
-              <Row label="Version" value={`${health.version} (API ${health.api_version})`} />
-            )}
-          </>
-        )}
-        {status.state === "starting" && status.command && (
-          <Row label="Command" value={status.command} mono />
-        )}
-        {status.state === "failed" && (
-          <Alert variant="destructive">
-            <AlertTriangle />
-            <AlertTitle>The backend could not start</AlertTitle>
-            <AlertDescription className="whitespace-pre-wrap">{status.message}</AlertDescription>
-          </Alert>
-        )}
-        <div>
-          <Button variant="outline" onClick={restart} disabled={status.state === "starting"}>
-            <RotateCw />
-            Restart backend
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-24 shrink-0 text-muted-foreground">{label}</span>
-      <span className={mono ? "font-mono text-xs break-all" : undefined}>{value}</span>
     </div>
   );
 }
@@ -239,7 +166,7 @@ function SettingsForm({ client }: { client: ApiClient }) {
           Save
         </Button>
         {saved && (
-          <span className="flex items-center gap-1 text-sm text-emerald-600">
+          <span className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400">
             <Check className="size-4" /> Saved
           </span>
         )}
@@ -282,12 +209,8 @@ function TokensCard({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            Counts new conversions and is the default of the Preview and Quality Report. Choose the
-            one of the model you will use; the approximation suits any model roughly.
-          </p>
           {chosen && chosen.state !== "available" && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-amber-700 dark:text-amber-400">
               {chosen.name} is not downloaded: conversions record a warning instead of counts, and
               reports use the approximation until it is.
             </p>
@@ -309,17 +232,6 @@ function TokensCard({
                   {t.state === "broken" && <Badge variant="destructive">damaged</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground">{t.description}</p>
-                {t.license && (
-                  <p className="text-xs text-muted-foreground">
-                    License: {t.license}
-                    {t.source_url && (
-                      <>
-                        {" "}
-                        · from <span className="font-mono break-all">{t.source_url}</span>
-                      </>
-                    )}
-                  </p>
-                )}
               </div>
               {t.downloadable &&
                 (t.state === "available" ? (
@@ -346,11 +258,6 @@ function TokensCard({
             </div>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          A vocabulary is downloaded once (a few MB) and checked against a pinned SHA-256; counting
-          then runs offline. Anthropic, Google and other providers publish no local tokenizer for
-          their current models: use the approximation for them.
-        </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>
@@ -429,12 +336,7 @@ function ProvidersCard({
     <Card>
       <CardHeader>
         <CardTitle className="text-base">AI providers</CardTitle>
-        <CardDescription>
-          Language-model servers for AI-assisted optimization, which is optional and only runs when
-          you start it in the Preview. OpenAI-compatible chat-completions servers: Ollama,
-          llama.cpp, LM Studio, vLLM or a hosted service. Servers on this machine are used as they
-          are; any other must be allowed explicitly, because documents are sent to it.
-        </CardDescription>
+        <CardDescription>Language-model servers for optional AI compression.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         {ai.providers.length > 0 && (
@@ -452,7 +354,10 @@ function ProvidersCard({
                       {local ? (
                         <Badge variant="outline">this machine</Badge>
                       ) : (
-                        <Badge variant="outline" className="border-amber-500 text-amber-700">
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500 text-amber-700 dark:text-amber-400"
+                        >
                           remote
                         </Badge>
                       )}
@@ -592,11 +497,6 @@ function ProvidersCard({
             </div>
           </div>
         )}
-        <p className="text-xs text-muted-foreground">
-          Changes take effect when you save. Whether a provider is usable is checked against the
-          saved settings without sending anything; a server that is down shows only when a run
-          starts.
-        </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>

@@ -1,9 +1,10 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { Copy, Loader2, Play, Save, Square } from "lucide-react";
+import { Copy, Loader2, Play, Save, Settings2, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { call, describeError, type AIResult, type ApiClient } from "@/api/client";
 import { useAITask, useProviders } from "@/api/useAI";
+import { Disclosure } from "@/components/Disclosure";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -40,6 +41,7 @@ export function AIPanel({
   file,
   version,
   onPage,
+  onOpenSettings,
 }: {
   client: ApiClient;
   output: string;
@@ -47,6 +49,8 @@ export function AIPanel({
   /** Changes when the file was converted again. */
   version: string;
   onPage: (page: number) => void;
+  /** Opens the settings, where providers are set up. */
+  onOpenSettings: () => void;
 }) {
   const { providers, error: providersError } = useProviders(client);
   const { result, resultError, run, runError, starting, start, cancel } = useAITask(
@@ -67,6 +71,7 @@ export function AIPanel({
     setProvider(preferred?.config.id ?? null);
   }, [providers, provider]);
 
+  const unconfigured = providers?.length === 0;
   const chosen = providers?.find((p) => p.config.id === provider) ?? null;
   const running = run != null && isActive(run.state);
   const percent = run ? runPercent(run) : null;
@@ -102,16 +107,37 @@ export function AIPanel({
   }
 
   return (
-    <details className="text-xs" open={running || undefined}>
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
-        <Badge variant="outline">AI compression</Badge>
-        <ResultSummary result={result} running={running} />
-      </summary>
-      <div className="mt-2 grid max-h-80 gap-3 overflow-auto rounded-md border p-2">
+    <Disclosure
+      title="AI compression"
+      defaultOpen={running}
+      summary={
+        unconfigured ? (
+          <span className="text-muted-foreground">no provider set up</span>
+        ) : (
+          <ResultSummary result={result} running={running} />
+        )
+      }
+      actions={
+        unconfigured && (
+          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onOpenSettings}>
+            <Settings2 />
+            Set up
+          </Button>
+        )
+      }
+    >
+      <div className="grid max-h-80 gap-3 overflow-auto">
         <div className="flex flex-wrap items-center gap-2">
-          {providers && providers.length === 0 ? (
+          {unconfigured ? (
             <span className="text-muted-foreground">
-              No language-model provider is configured: add one in Settings.
+              No language-model provider is set up yet.{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-foreground"
+                onClick={onOpenSettings}
+              >
+                Open Settings
+              </button>
             </span>
           ) : (
             <Select
@@ -161,7 +187,7 @@ export function AIPanel({
           )}
         </div>
         {chosen && !chosen.local && (
-          <p className="text-amber-700">
+          <p className="text-amber-700 dark:text-amber-400">
             {chosen.config.base_url} is not on this machine: the document's paragraphs are sent to
             it.
           </p>
@@ -189,7 +215,11 @@ export function AIPanel({
         {runError && <p className="text-destructive">{runError}</p>}
         {resultError && <p className="text-destructive">{resultError}</p>}
         {notice && (
-          <p className={notice.error ? "text-destructive" : "text-emerald-700"}>{notice.text}</p>
+          <p
+            className={notice.error ? "text-destructive" : "text-emerald-700 dark:text-emerald-400"}
+          >
+            {notice.text}
+          </p>
         )}
         {result && <ResultDetails result={result} onPage={onPage} />}
         {result === null && !running && !resultError && (
@@ -199,7 +229,7 @@ export function AIPanel({
           </p>
         )}
       </div>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -286,7 +316,7 @@ function ResultDetails({ result, onPage }: { result: AIResult; onPage: (page: nu
         </span>
         {record.message && <span>{record.message}</span>}
         {result.stale && (
-          <span className="text-amber-700">
+          <span className="text-amber-700 dark:text-amber-400">
             The Markdown it was made from has changed since (or the task was updated): run it again
             for a current result.
           </span>
@@ -314,9 +344,9 @@ function ResultDetails({ result, onPage }: { result: AIResult; onPage: (page: nu
                 <span
                   className={
                     p.status === "rewritten"
-                      ? "text-emerald-700"
+                      ? "text-emerald-700 dark:text-emerald-400"
                       : p.status === "rejected"
-                        ? "text-amber-700"
+                        ? "text-amber-700 dark:text-amber-400"
                         : "text-destructive"
                   }
                 >

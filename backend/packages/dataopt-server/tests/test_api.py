@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -177,6 +178,51 @@ def test_engines(client: TestClient) -> None:
     with_testing = client.get(f"{API_PREFIX}/engines", params={"include_testing": True}).json()
     fake = next(e for e in with_testing if e["id"] == "fake")
     assert fake["state"] == "available" and fake["testing"]
+
+
+def test_engines_declare_capabilities(client: TestClient) -> None:
+    listed = {e["id"]: e for e in client.get(f"{API_PREFIX}/engines").json()}
+    assert {"docling", "mineru", "marker"} <= set(listed)
+    assert all(listed[i]["capabilities"]["formulas"] for i in ("docling", "mineru", "marker"))
+
+
+def test_engine_install_runs_in_background(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataopt.core.engines import installer as installer_module
+
+    release = threading.Event()
+
+    def install(self: Any, engine_id: str, **kwargs: Any) -> Any:
+        self.on_line("Creating the environment")
+        if not release.wait(10) or self.cancel.is_set():
+            raise installer_module.InstallCancelled()
+        raise installer_module.InstallError("uv failed", details="the log")
+
+    monkeypatch.setattr(installer_module.EngineInstaller, "install", install)
+    assert client.post(f"{API_PREFIX}/engines/nope/install").status_code == 404
+    assert client.post(f"{API_PREFIX}/engines/nope/install/cancel").status_code == 404
+
+    started = client.post(f"{API_PREFIX}/engines/fake/install")
+    assert started.status_code == 202 and started.json()["state"] == "running"
+    assert client.post(f"{API_PREFIX}/engines/fake/install").status_code == 409
+    release.set()
+    deadline = time.monotonic() + 10
+    while (run := client.get(f"{API_PREFIX}/engines/installs").json()[0])["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    assert (run["engine_id"], run["state"], run["error"], run["details"]) == (
+        "fake", "failed", "uv failed", "the log",
+    )  # fmt: skip
+
+    release.clear()
+    client.post(f"{API_PREFIX}/engines/fake/install")
+    cancelled = client.post(f"{API_PREFIX}/engines/fake/install/cancel")
+    assert cancelled.status_code == 200
+    release.set()
+    while (run := client.get(f"{API_PREFIX}/engines/installs").json()[0])["state"] == "running":
+        time.sleep(0.02)
+    assert run["state"] == "cancelled"
 
 
 def _submit(client: TestClient, pdf_tree: Path, **extra: Any) -> Any:

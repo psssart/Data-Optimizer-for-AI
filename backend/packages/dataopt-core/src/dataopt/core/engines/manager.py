@@ -23,7 +23,7 @@ from dataopt.core.engines.registry import (
     models_dir,
 )
 from dataopt.engine_sdk.engine import MODELS_DIR_ENV_VAR
-from dataopt.engine_sdk.models import EngineInfo
+from dataopt.engine_sdk.models import Capabilities, EngineInfo
 
 
 class UnknownEngineError(ValueError):
@@ -52,6 +52,8 @@ class EngineStatus(BaseModel):
     state: EngineState
     location: EngineLocation | None = None
     info: EngineInfo | None = None
+    capabilities: Capabilities
+    """The worker's, when it answered; otherwise what the engine declares."""
     error: str | None = None
     error_details: str | None = None
 
@@ -122,7 +124,12 @@ class EngineManager:
     def status(self, engine_id: str) -> EngineStatus:
         """Locate the engine and ask its worker for ``EngineInfo``. Starts a process."""
         spec = self.spec(engine_id)
-        base = {"id": spec.id, "name": spec.name, "testing": spec.testing}
+        base = {
+            "id": spec.id,
+            "name": spec.name,
+            "testing": spec.testing,
+            "capabilities": spec.capabilities,
+        }
         location = locate_engine(spec, self.data_dir, self.environ)
         if location is None:
             return EngineStatus(**base, state=EngineState.NOT_INSTALLED)
@@ -138,6 +145,7 @@ class EngineManager:
                 error_details=exc.details,
             )
         state = EngineState.AVAILABLE if info.available else EngineState.UNAVAILABLE
+        base["capabilities"] = info.capabilities
         return EngineStatus(**base, state=state, location=location, info=info)
 
     def statuses(self, *, include_testing: bool = True) -> list[EngineStatus]:

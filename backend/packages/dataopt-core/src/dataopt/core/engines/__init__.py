@@ -9,6 +9,13 @@ from dataopt.core.engines.client import (
     WorkerStartError,
     WorkerTimeout,
 )
+from dataopt.core.engines.install_runs import (
+    EngineInstallRun,
+    InstallRunConflict,
+    InstallRunManager,
+    InstallRunNotFound,
+    InstallRunState,
+)
 from dataopt.core.engines.installer import (
     TORCH_BACKENDS,
     EngineInstaller,
@@ -31,6 +38,7 @@ from dataopt.core.engines.registry import ENGINE_SPECS, EngineLocation, EngineSp
 __all__ = [
     "ENGINE_SPECS",
     "TORCH_BACKENDS",
+    "EngineInstallRun",
     "EngineInstaller",
     "EngineLocation",
     "EngineManager",
@@ -42,6 +50,10 @@ __all__ = [
     "InstallError",
     "InstallLocked",
     "InstallRecord",
+    "InstallRunConflict",
+    "InstallRunManager",
+    "InstallRunNotFound",
+    "InstallRunState",
     "RequestFailed",
     "UnknownEngineError",
     "UvNotFound",

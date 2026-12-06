@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Job, JobStatus } from "@/api/client";
 
-import { applyEvent, initialJobsState, processedFiles } from "./state";
+import { applyEvent, applyList, initialJobsState, processedFiles } from "./state";
 
 function job(id: string, status: JobStatus = "queued"): Job {
   return {
@@ -38,6 +38,16 @@ function job(id: string, status: JobStatus = "queued"): Job {
     },
   };
 }
+
+describe("applyList", () => {
+  it("shows listed jobs until the first snapshot, then is ignored", () => {
+    const listed = applyList(initialJobsState, [job("a")]);
+    expect(listed.jobs.map((j) => j.id)).toEqual(["a"]);
+    expect(listed.seq).toBe(-1);
+    const snapshot = applyEvent(listed, { type: "snapshot", seq: 0, jobs: [job("b")] });
+    expect(applyList(snapshot, [job("c")]).jobs.map((j) => j.id)).toEqual(["b"]);
+  });
+});
 
 describe("applyEvent", () => {
   it("replaces everything on a snapshot", () => {

@@ -214,12 +214,22 @@ class JobStore:
                 "SELECT COALESCE(SUM(page_count), 0) FROM job_files WHERE status = ?",
                 (FileStatus.CONVERTED.value,),
             ).fetchone()[0]
+            # Only the latest conversion of each output file counts: converting a file
+            # again must not add its tokens a second time.
             tokens = self._conn.execute(
-                "SELECT json_extract(result, '$.tokens.tokenizer') AS tokenizer,"
-                " json_extract(result, '$.tokens.method'), COUNT(*),"
-                " SUM(json_extract(result, '$.tokens.raw')),"
-                " SUM(json_extract(result, '$.tokens.exported'))"
-                " FROM job_files WHERE status = ? AND tokenizer IS NOT NULL"
+                "WITH converted AS ("
+                " SELECT json_extract(f.result, '$.tokens.tokenizer') AS tokenizer,"
+                " json_extract(f.result, '$.tokens.method') AS method,"
+                " json_extract(f.result, '$.tokens.raw') AS raw,"
+                " json_extract(f.result, '$.tokens.exported') AS exported,"
+                " ROW_NUMBER() OVER ("
+                " PARTITION BY j.output_root, f.output_relative_path,"
+                " json_extract(f.result, '$.tokens.tokenizer')"
+                " ORDER BY j.created_at DESC, j.rowid DESC) AS newest"
+                " FROM job_files f JOIN jobs j ON j.id = f.job_id"
+                " WHERE f.status = ? AND json_extract(f.result, '$.tokens.tokenizer') IS NOT NULL)"
+                " SELECT tokenizer, method, COUNT(*), SUM(raw), SUM(exported)"
+                " FROM converted WHERE newest = 1"
                 " GROUP BY tokenizer ORDER BY COUNT(*) DESC, tokenizer",
                 (FileStatus.CONVERTED.value,),
             ).fetchall()

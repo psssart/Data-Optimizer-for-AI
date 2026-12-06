@@ -30,40 +30,53 @@ export function FindingsList({
           {check.findings.length === 0 ? (
             <p className="text-muted-foreground">No findings.</p>
           ) : (
-            <ul className="grid gap-1">
-              {check.findings.map((finding, index) => (
-                <li key={index} className="flex gap-2">
-                  {finding.page != null ? (
-                    <button
-                      type="button"
-                      onClick={() => onPage(finding.page!)}
-                      className="shrink-0 font-mono text-primary hover:underline"
-                      title="Show this page"
-                    >
-                      p. {finding.page}
-                    </button>
-                  ) : (
-                    <span className="shrink-0 font-mono text-muted-foreground">—</span>
-                  )}
-                  <div className="min-w-0">
-                    <p className={statusTextClass(finding.status)}>{finding.message}</p>
-                    {finding.excerpt && (
-                      <p className="line-clamp-2 text-muted-foreground italic">
-                        “{finding.excerpt}”
-                      </p>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {check.findings_truncated > 0 && (
-            <p className="text-muted-foreground">
-              …and {plural(check.findings_truncated, "more finding")} not shown.
-            </p>
+            <CheckFindings check={check} onPage={onPage} />
           )}
         </section>
       ))}
+    </>
+  );
+}
+
+/** The findings of one check, each with a link to its source page. */
+export function CheckFindings({
+  check,
+  onPage,
+}: {
+  check: QualityReport["checks"][number];
+  onPage: (page: number) => void;
+}) {
+  return (
+    <>
+      <ul className="grid gap-1">
+        {check.findings.map((finding, index) => (
+          <li key={index} className="flex gap-2">
+            {finding.page != null ? (
+              <button
+                type="button"
+                onClick={() => onPage(finding.page!)}
+                className="shrink-0 font-mono text-primary hover:underline"
+                title="Show this page"
+              >
+                p. {finding.page}
+              </button>
+            ) : (
+              <span className="shrink-0 font-mono text-muted-foreground">—</span>
+            )}
+            <div className="min-w-0">
+              <p className={statusTextClass(finding.status)}>{finding.message}</p>
+              {finding.excerpt && (
+                <p className="line-clamp-2 text-muted-foreground italic">“{finding.excerpt}”</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {check.findings_truncated > 0 && (
+        <p className="text-muted-foreground">
+          …and {plural(check.findings_truncated, "more finding")} not shown.
+        </p>
+      )}
     </>
   );
 }

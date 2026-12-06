@@ -1,15 +1,16 @@
-import { Loader2, RotateCw } from "lucide-react";
+import { ChevronRight, Loader2, RotateCw } from "lucide-react";
 
 import type { QualityReport } from "@/api/client";
-import { FindingsList } from "@/components/FindingsList";
-import { QualityBadge } from "@/components/QualityBadge";
+import { Disclosure } from "@/components/Disclosure";
+import { CheckFindings } from "@/components/FindingsList";
+import { QualityBadge, statusDotClass } from "@/components/QualityBadge";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 /**
- * The quality checks of one conversion: what each check found, by source page.
- *
- * Findings are for people to review. Nothing here changes the Markdown.
+ * The quality checks of one conversion: one line per check, opened to show what it found,
+ * by source page. Findings are for people to review. Nothing here changes the Markdown.
  */
 export function QualityPanel({
   report,
@@ -30,44 +31,76 @@ export function QualityPanel({
   );
 
   return (
-    <details className="group text-xs" open={report?.status === "fail" || undefined}>
-      <summary className="flex cursor-pointer list-none items-center gap-2">
-        <QualityBadge status={report?.status} />
-        <span className="text-muted-foreground">
-          {report
-            ? report.checks.map((check) => check.summary).join(" ")
-            : "Converted before quality checks existed. Check it to see what may be missing."}
-        </span>
-        {findings ? (
-          <span className="text-muted-foreground underline decoration-dotted underline-offset-2">
-            {plural(findings, "finding")}
-          </span>
-        ) : null}
+    <Disclosure
+      title="Quality"
+      defaultOpen={report?.status === "fail"}
+      summary={
+        <>
+          <QualityBadge status={report?.status} />
+          {findings ? (
+            <span className="text-muted-foreground">{plural(findings, "finding")}</span>
+          ) : null}
+        </>
+      }
+      actions={
         <Button
           variant="ghost"
           size="sm"
-          className="ml-auto h-6 px-2 text-xs"
+          className="h-6 px-2 text-xs"
           disabled={checking}
-          onClick={(e) => {
-            e.preventDefault();
-            onRecheck();
-          }}
+          onClick={onRecheck}
           title="Run the quality checks again on the stored conversion"
         >
           {checking ? <Loader2 className="animate-spin" /> : <RotateCw />}
           {report ? "Re-check" : "Check"}
         </Button>
-      </summary>
-      {error && <p className="mt-1 text-red-700">Quality checks failed: {error}</p>}
-      {report && (
-        <div className="mt-2 grid max-h-56 gap-3 overflow-auto rounded-md border p-2">
-          <FindingsList checks={report.checks} onPage={onPage} />
-          <p className="text-muted-foreground">
-            Checked {new Date(report.checked_at).toLocaleString()} against the PDF's own text layer.
-            Pages without one cannot be verified.
-          </p>
-        </div>
+      }
+    >
+      {error && <p className="text-red-700 dark:text-red-400">Quality checks failed: {error}</p>}
+      {!report && (
+        <p className="text-muted-foreground">
+          Converted before quality checks existed. Check it to see what may be missing.
+        </p>
       )}
-    </details>
+      {report && (
+        <ul className="grid max-h-64 gap-0.5 overflow-auto">
+          {report.checks.map((check) => (
+            <CheckRow key={check.id} check={check} onPage={onPage} />
+          ))}
+        </ul>
+      )}
+    </Disclosure>
+  );
+}
+
+function CheckRow({
+  check,
+  onPage,
+}: {
+  check: QualityReport["checks"][number];
+  onPage: (page: number) => void;
+}) {
+  const line = (
+    <>
+      <span className={cn("size-2 shrink-0 rounded-full", statusDotClass(check.status))} />
+      <span className="w-36 shrink-0 font-medium">{check.title}</span>
+      <span className="min-w-0 flex-1 text-muted-foreground">{check.summary}</span>
+    </>
+  );
+  if (check.findings.length === 0) {
+    return <li className="flex items-baseline gap-2 py-1 pl-5">{line}</li>;
+  }
+  return (
+    <li>
+      <details className="group/check">
+        <summary className="flex cursor-pointer list-none items-baseline gap-2 rounded py-1 hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="size-3 shrink-0 self-center text-muted-foreground transition-transform group-open/check:rotate-90" />
+          {line}
+        </summary>
+        <div className="grid gap-1 py-1 pl-9">
+          <CheckFindings check={check} onPage={onPage} />
+        </div>
+      </details>
+    </li>
   );
 }

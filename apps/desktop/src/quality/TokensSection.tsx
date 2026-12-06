@@ -100,7 +100,9 @@ export function TokensSection({
           </Select>
         </div>
       </div>
-      {error && <p className="text-sm text-red-700">Cannot count tokens: {error}</p>}
+      {error && (
+        <p className="text-sm text-red-700 dark:text-red-400">Cannot count tokens: {error}</p>
+      )}
       {report && t && (
         <>
           <p className="text-xs text-muted-foreground">
@@ -124,7 +126,7 @@ export function TokensSection({
             </div>
           )}
           {report.not_counted > 0 && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-amber-700 dark:text-amber-400">
               {plural(report.not_counted, "file")} could not be counted and are left out.
             </p>
           )}
@@ -166,7 +168,7 @@ export function TokensSection({
                           ) : (
                             <td
                               colSpan={4}
-                              className="px-3 py-1.5 text-right text-amber-700"
+                              className="px-3 py-1.5 text-right text-amber-700 dark:text-amber-400"
                               title={file.error ?? undefined}
                             >
                               not counted

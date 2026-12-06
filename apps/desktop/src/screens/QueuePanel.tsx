@@ -25,7 +25,6 @@ import {
 } from "@/api/client";
 import { useBackend } from "@/backend/BackendContext";
 import { QualityBadge } from "@/components/QualityBadge";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,39 +46,36 @@ const JOB_STATUS: Record<JobStatus, { label: string; className: string }> = {
   interrupted: { label: "interrupted", className: "bg-amber-500 text-white" },
 };
 
-export function QueueScreen({ onPreview }: { onPreview: (output: string, file: string) => void }) {
+/** The jobs, newest first: shown beside the files on the Convert screen. */
+export function QueuePanel({ onPreview }: { onPreview: (output: string, file: string) => void }) {
   const { client } = useBackend();
   const { jobs, seq, connection, connectionError } = useJobs();
+  const waiting = jobs.some((j) => j.status === "queued");
   const active = jobs.filter((j) => isActive(j.status)).length;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
-      <ScreenHeader
-        title="Processing Queue"
-        description={
-          jobs.length === 0
-            ? "Jobs run one at a time, in order."
-            : `${plural(jobs.length, "job")}, ${active} active. Jobs run one at a time, in order.`
-        }
-        actions={
-          client &&
-          connection !== "open" && (
-            <Badge variant="outline" className="gap-1" title={connectionError ?? undefined}>
-              <WifiOff className="size-3" /> reconnecting…
-            </Badge>
-          )
-        }
-      />
+    <section className="flex min-w-0 flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h2 className="text-sm font-semibold">Queue</h2>
+        {client && connection !== "open" && (
+          <Badge variant="outline" className="gap-1" title={connectionError ?? undefined}>
+            <WifiOff className="size-3" /> reconnecting…
+          </Badge>
+        )}
+      </div>
+      {waiting && active > 1 && (
+        <p className="text-xs text-muted-foreground">Jobs run one at a time, in order.</p>
+      )}
       {!client && <p className="text-sm text-muted-foreground">Waiting for the backend…</p>}
-      {client && seq < 0 && <Loader2 className="animate-spin text-muted-foreground" />}
+      {client && seq < 0 && jobs.length === 0 && (
+        <Loader2 className="animate-spin text-muted-foreground" />
+      )}
       {client && seq >= 0 && jobs.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No jobs yet. Scan a folder in File Explorer and press Convert.
-        </p>
+        <p className="text-sm text-muted-foreground">No jobs yet.</p>
       )}
       {client &&
         jobs.map((job) => <JobCard key={job.id} job={job} client={client} onPreview={onPreview} />)}
-    </div>
+    </section>
   );
 }
 
@@ -129,16 +125,43 @@ function JobCard({
     });
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="flex flex-wrap items-center gap-2 px-4">
-        <Badge className={status.className}>
-          {job.cancel_requested && active ? "cancelling…" : status.label}
-        </Badge>
-        <span className="font-medium" title={`${job.input_root} → ${job.output_root}`}>
-          {baseName(job.input_root)}
-          <span className="font-normal text-muted-foreground"> → {baseName(job.output_root)}</span>
-        </span>
-        <span className="text-xs text-muted-foreground">
+    <Card className="min-w-0 gap-2 py-3">
+      <CardHeader className="grid gap-1 px-3">
+        <div className="flex items-center gap-2">
+          <Badge className={status.className}>
+            {job.cancel_requested && active ? "cancelling…" : status.label}
+          </Badge>
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium"
+            title={`${job.input_root} → ${job.output_root}`}
+          >
+            {baseName(job.input_root)}
+          </span>
+          {active ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={cancel}
+              disabled={busy || job.cancel_requested}
+              title="Cancel"
+            >
+              <Ban />
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={remove}
+              disabled={busy}
+              title="Remove from history (files are kept)"
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </div>
+        <span className="truncate text-xs text-muted-foreground">
           {options.engine}
           {options.fallback_engines.length > 0 &&
             ` (fallback: ${options.fallback_engines.join(", ")})`}
@@ -147,33 +170,8 @@ function JobCard({
           {" · "}
           {formatTime(job.created_at)}
         </span>
-        <div className="ml-auto flex gap-2">
-          {active && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={cancel}
-              disabled={busy || job.cancel_requested}
-            >
-              <Ban />
-              Cancel
-            </Button>
-          )}
-          {!active && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={remove}
-              disabled={busy}
-              title="Remove from history (files are kept)"
-            >
-              <Trash2 />
-              Remove
-            </Button>
-          )}
-        </div>
       </CardHeader>
-      <CardContent className="grid gap-2 px-4 text-sm">
+      <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 px-3 text-sm">
         <div className="flex items-center gap-3">
           <Progress value={s.total ? (done / s.total) * 100 : 0} className="flex-1" />
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -197,11 +195,19 @@ function JobCard({
         )}
 
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-          <Count n={s.converted} label="converted" className="text-emerald-600" />
+          <Count
+            n={s.converted}
+            label="converted"
+            className="text-emerald-600 dark:text-emerald-400"
+          />
           <Count n={s.skipped} label="skipped" />
           <Count n={s.failed} label="failed" className="text-destructive" />
           <Count n={s.cancelled} label="cancelled" />
-          <Count n={s.fallbacks} label="used a fallback engine" className="text-amber-600" />
+          <Count
+            n={s.fallbacks}
+            label="used a fallback engine"
+            className="text-amber-600 dark:text-amber-400"
+          />
           {s.pages > 0 && <span className="text-muted-foreground">{plural(s.pages, "page")}</span>}
           {job.finished_at && job.started_at && (
             <span className="text-muted-foreground">
@@ -220,11 +226,6 @@ function JobCard({
           </Alert>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
-        {job.report_path && (
-          <p className="truncate text-xs text-muted-foreground" title={job.report_path}>
-            Report: <span className="font-mono select-text">{job.report_path}</span>
-          </p>
-        )}
 
         <button
           type="button"
@@ -257,8 +258,8 @@ function Count({ n, label, className }: { n: number; label: string; className?: 
 
 const FILE_ICONS: Record<JobFileStatus, React.ReactNode> = {
   pending: <CircleDashed className="size-4 text-muted-foreground" />,
-  running: <Loader2 className="size-4 animate-spin text-sky-600" />,
-  converted: <CheckCircle2 className="size-4 text-emerald-600" />,
+  running: <Loader2 className="size-4 animate-spin text-sky-600 dark:text-sky-400" />,
+  converted: <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />,
   skipped: <SkipForward className="size-4 text-muted-foreground" />,
   failed: <XCircle className="size-4 text-destructive" />,
   cancelled: <Ban className="size-4 text-muted-foreground" />,
@@ -304,7 +305,7 @@ function JobFiles({
   if (error) return <p className="text-xs text-destructive">{error}</p>;
   if (!files) return <Loader2 className="size-4 animate-spin text-muted-foreground" />;
   return (
-    <ul className="grid gap-0.5 rounded-md border p-2 text-xs">
+    <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 rounded-md border p-2 text-xs">
       {files.map((file) => (
         <FileRow key={file.index} file={file} onPreview={onPreview} />
       ))}
@@ -315,45 +316,53 @@ function JobFiles({
 function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string) => void }) {
   const result = file.result;
   const warnings = (result?.warnings.length ?? 0) + (result?.engine_warnings.length ?? 0);
+  const details = [
+    result?.page_count != null ? plural(result.page_count, "page") : null,
+    result && result.duration_s > 0 ? formatDuration(result.duration_s * 1000) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <li className="grid gap-0.5 rounded px-1 py-0.5 hover:bg-muted">
-      <div className="flex items-center gap-2">
+    <li className="grid min-w-0 gap-0.5 rounded px-1 py-0.5 hover:bg-muted">
+      <div className="flex min-w-0 items-center gap-2">
         {FILE_ICONS[file.status]}
-        <span className="truncate font-mono" title={file.relative_path}>
+        <span className="min-w-0 flex-1 truncate font-mono" title={file.relative_path}>
           {file.relative_path}
-        </span>
-        {result?.fallback_used && (
-          <Badge variant="outline" className="text-amber-600">
-            fallback: {result.engine_id}
-          </Badge>
-        )}
-        {warnings > 0 && (
-          <Badge variant="outline" className="text-amber-600">
-            {plural(warnings, "warning")}
-          </Badge>
-        )}
-        {result?.quality && <QualityBadge status={result.quality.status} />}
-        <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-          {result?.page_count != null && plural(result.page_count, "page")}
-          {result && result.duration_s > 0 && ` · ${formatDuration(result.duration_s * 1000)}`}
         </span>
         {file.status === "converted" && (
           <Button
             variant="ghost"
-            size="sm"
-            className="h-5 px-1.5 text-xs"
+            size="icon"
+            className="size-5 shrink-0"
+            title="Preview"
+            aria-label={`Preview ${file.relative_path}`}
             onClick={() => onPreview(file.relative_path)}
           >
-            <Columns2 />
-            Preview
+            <Columns2 className="size-3.5" />
           </Button>
         )}
       </div>
+      {(details || result?.quality || result?.fallback_used || warnings > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5 pl-6 text-muted-foreground">
+          {result?.quality && <QualityBadge status={result.quality.status} />}
+          {result?.fallback_used && (
+            <Badge variant="outline" className="text-amber-600 dark:text-amber-400">
+              fallback: {result.engine_id}
+            </Badge>
+          )}
+          {warnings > 0 && (
+            <Badge variant="outline" className="text-amber-600 dark:text-amber-400">
+              {plural(warnings, "warning")}
+            </Badge>
+          )}
+          {details && <span className="tabular-nums">{details}</span>}
+        </div>
+      )}
       {result?.skip_reason && (
-        <p className="pl-6 text-muted-foreground">Skipped: {result.skip_reason}</p>
+        <p className="pl-6 break-words text-muted-foreground">Skipped: {result.skip_reason}</p>
       )}
       {result?.error && (
-        <details className="pl-6 text-destructive">
+        <details className="pl-6 break-words text-destructive">
           <summary className="cursor-pointer">
             {result.error.stage}: {result.error.message}
           </summary>
@@ -365,7 +374,7 @@ function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string)
         </details>
       )}
       {warnings > 0 && (
-        <details className="pl-6 text-amber-700">
+        <details className="pl-6 break-words text-amber-700 dark:text-amber-400">
           <summary className="cursor-pointer">Warnings</summary>
           <ul className="mt-1 list-disc pl-4">
             {result?.warnings.map((w, i) => (

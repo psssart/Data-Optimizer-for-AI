@@ -17,19 +17,14 @@ interface Stat {
 
 function tokensCard(totals: TokenTotals | null): Stat {
   const label = "Estimated tokens saved";
-  if (!totals) return { label, value: "—", note: "estimate, not measured API usage" };
-  const share =
-    totals.saved < 0
-      ? `optimized Markdown is ${Math.abs(totals.reduction_percent)} % longer`
-      : `${totals.reduction_percent} % of ${compactTokens(totals.raw)} converted`;
-  return {
-    label,
-    value: compactTokens(totals.saved),
-    note:
-      `${share} in ${plural(totals.files, "file")}, ${totals.tokenizer}` +
-      `${totals.method === "approximation" ? " (approximation)" : ""}; ` +
-      "estimate, not measured API usage",
-  };
+  if (!totals) return { label, value: "—", note: "no conversions yet" };
+  const note =
+    totals.saved === 0
+      ? "optimization is off or changed nothing"
+      : totals.saved < 0
+        ? `optimized Markdown is ${Math.abs(totals.reduction_percent)} % longer`
+        : `${totals.reduction_percent} % of ${compactTokens(totals.raw)} in ${plural(totals.files, "file")}`;
+  return { label, value: compactTokens(totals.saved), note };
 }
 
 export function Dashboard({ manifest }: { manifest: Manifest | null }) {
@@ -68,7 +63,7 @@ export function Dashboard({ manifest }: { manifest: Manifest | null }) {
     {
       label: "PDF files detected",
       value: value(files),
-      note: manifest ? "from the last scan" : "scan a folder in File Explorer",
+      note: manifest ? "from the last scan" : "drop a folder in Convert",
     },
     {
       label: "Files processed",
@@ -90,9 +85,9 @@ export function Dashboard({ manifest }: { manifest: Manifest | null }) {
   ];
 
   return (
-    <div>
-      <ScreenHeader title="Dashboard" description="Overview of conversions so far." />
-      {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
+    <div className="flex flex-col gap-4">
+      <ScreenHeader title="Dashboard" />
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
         {cards.map((stat) => (
           <Card key={stat.label} className="gap-2">

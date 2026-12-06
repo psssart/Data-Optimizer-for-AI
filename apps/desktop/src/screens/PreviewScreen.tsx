@@ -25,7 +25,6 @@ import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
-import { TokensInfo } from "@/preview/TokensInfo";
 
 import { PROFILES } from "./ConversionScreen";
 
@@ -42,9 +41,12 @@ type Pane = "pdf" | "markdown";
 export function PreviewScreen({
   target,
   onTargetChange,
+  onOpenSettings,
 }: {
   target: PreviewTarget;
   onTargetChange: (target: PreviewTarget) => void;
+  /** Opens the application settings, where AI providers are set up. */
+  onOpenSettings: () => void;
 }) {
   const { client } = useBackend();
   const [outputDraft, setOutputDraft] = useState(target.output);
@@ -238,12 +240,6 @@ export function PreviewScreen({
       {detail && output && client && (
         <>
           <ResultInfo detail={detail} />
-          <TokensInfo
-            client={client}
-            output={output}
-            file={detail.relative_path}
-            version={detail.converted_at}
-          />
           {detail.optimization_record && (
             <OptimizationPanel record={detail.optimization_record} onPage={showPage} />
           )}
@@ -253,6 +249,7 @@ export function PreviewScreen({
             file={detail.relative_path}
             version={detail.converted_at}
             onPage={showPage}
+            onOpenSettings={onOpenSettings}
           />
           <QualityPanel
             report={detail.quality_report ?? null}
@@ -345,8 +342,6 @@ function ErrorAlert({ title, message }: { title: string; message: string }) {
 }
 
 function ResultInfo({ detail }: { detail: ResultDetail }) {
-  const mapping = detail.page_mapping;
-  const blocks = mapping.located_blocks + mapping.unlocated_blocks;
   const warnings = [
     ...detail.pipeline_warnings.map((w) => w.message),
     ...detail.engine_warnings.map((w) => (w.page != null ? `page ${w.page}: ` : "") + w.message),
@@ -362,27 +357,16 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
           {detail.engine_id} {detail.engine_version}
         </Badge>
         {detail.fallback_used && (
-          <Badge variant="outline" className="text-amber-600">
+          <Badge variant="outline" className="text-amber-600 dark:text-amber-400">
             fallback for {detail.requested_engine}
           </Badge>
         )}
         {profile && <Badge variant="secondary">{profile}</Badge>}
         <span>{plural(detail.page_count, "page")}</span>
         <span>· converted {new Date(detail.converted_at).toLocaleString()}</span>
-        <span
-          title={
-            "Blocks the engine reported, matched to the Markdown by their text. Unmatched blocks " +
-            "were rewritten or dropped by the engine; hidden ones it left out on purpose " +
-            "(for example repeated slide headers)."
-          }
-          className="underline decoration-dotted underline-offset-2"
-        >
-          · {mapping.located_blocks} of {plural(blocks, "block")} placed by page
-          {mapping.hidden_blocks > 0 && `, ${mapping.hidden_blocks} hidden by the engine`}
-        </span>
       </div>
       {detail.source_state === "modified" && (
-        <p className="text-amber-700">
+        <p className="text-amber-700 dark:text-amber-400">
           The PDF has changed since it was converted: the pages shown may not match this Markdown.
           Convert it again to refresh.
         </p>
@@ -396,7 +380,7 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
         </p>
       )}
       {warnings.length > 0 && (
-        <details className="text-amber-700">
+        <details className="text-amber-700 dark:text-amber-400">
           <summary className="cursor-pointer">{plural(warnings.length, "warning")}</summary>
           <ul className="mt-1 list-disc pl-5">
             {warnings.map((warning, index) => (

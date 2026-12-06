@@ -1,11 +1,21 @@
-import { AlertTriangle, Check, Loader2, RefreshCw, Save } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  ChevronRight,
+  Download,
+  Loader2,
+  RefreshCw,
+  Save,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   call,
   type ApiClient,
   type ConversionDefaults,
   type ConversionProfile,
+  type EngineInstallRun,
   type EngineStatus,
   type OcrMode,
   type OptimizationMode,
@@ -17,9 +27,10 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -76,11 +87,8 @@ export function ConversionScreen() {
   const { client } = useBackend();
   const engines = useEngines(client);
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <ScreenHeader
-        title="Conversion Settings"
-        description="Defaults used when you convert files from the File Explorer."
-      />
+    <div className="flex max-w-3xl flex-col gap-4">
+      <ScreenHeader title="Conversion Settings" />
       {!client && <p className="text-sm text-muted-foreground">Waiting for the backend…</p>}
       {client && <DefaultsForm client={client} engines={engines.engines} />}
       {client && <EnginesCard {...engines} />}
@@ -137,9 +145,6 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Defaults</CardTitle>
-        <CardDescription>
-          No engine is assumed to be best: pick one per collection and compare results.
-        </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
         <Field label="Engine" htmlFor="engine">
@@ -170,19 +175,27 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
             </SelectContent>
           </Select>
           {selected && selected.state !== "available" && (
-            <p className="text-xs text-amber-600">
+            <p className="text-xs text-amber-600 dark:text-amber-400">
               This engine is {STATES[selected.state].label}; jobs will fail until it is usable.
             </p>
           )}
         </Field>
 
         {fallbackChoices.length > 0 && (
-          <Field label="Fallback engines">
-            <p className="text-xs text-muted-foreground">
-              Tried in order when the engine fails on a file. Every fallback is reported in the
-              results.
+          <details className="group grid gap-2">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" />
+              Fallback engines
+              {(defaults.fallback_engines ?? []).length > 0 && (
+                <span className="font-normal text-muted-foreground">
+                  : {(defaults.fallback_engines ?? []).join(", ")}
+                </span>
+              )}
+            </summary>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Tried in order when the engine fails on a file.
             </p>
-            <div className="flex flex-wrap gap-4">
+            <div className="mt-2 flex flex-wrap gap-4">
               {fallbackChoices.map((engine) => {
                 const checked = (defaults.fallback_engines ?? []).includes(engine.id);
                 return (
@@ -204,7 +217,7 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
                 );
               })}
             </div>
-          </Field>
+          </details>
         )}
 
         <Field label="Profile" htmlFor="profile" hint={PROFILES[defaults.profile].hint}>
@@ -225,7 +238,11 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
           </Select>
         </Field>
 
-        <Field label="OCR" htmlFor="ocr" hint={OCR_MODES[defaults.ocr].hint}>
+        <Field
+          label="OCR (extract text from images)"
+          htmlFor="ocr"
+          hint={OCR_MODES[defaults.ocr].hint}
+        >
           <Select value={defaults.ocr} onValueChange={(ocr) => update({ ocr: ocr as OcrMode })}>
             <SelectTrigger id="ocr" className="w-72">
               <SelectValue />
@@ -304,7 +321,7 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
             Save
           </Button>
           {saved && (
-            <span className="flex items-center gap-1 text-sm text-emerald-600">
+            <span className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400">
               <Check className="size-4" /> Saved
             </span>
           )}
@@ -329,6 +346,23 @@ function Field(props: {
   );
 }
 
+/**
+ * What each engine suits, in a line. These are the projects' own aims, not benchmark results:
+ * compare them on your documents.
+ */
+const SUMMARIES: Record<string, string> = {
+  docling:
+    "Faithful document structure and tables, on CPU too. Good default for reports, " +
+    "manuals and office-style PDFs.",
+  mineru:
+    "Built for scientific papers and textbooks: formulas as LaTeX, multi-column layouts, " +
+    "scans. Fastest with an NVIDIA GPU.",
+  marker:
+    "Clean, readable Markdown from books and articles, with formulas and tables. " +
+    "Model weights are free for research, personal and small-business use only.",
+  fake: "Writes placeholder Markdown, for testing the app.",
+};
+
 function EnginesCard({
   engines,
   error,
@@ -340,88 +374,223 @@ function EnginesCard({
   loading: boolean;
   reload: () => Promise<void>;
 }) {
+  const { client } = useBackend();
+  const installs = useInstalls(client, reload);
   return (
     <Card>
-      <CardHeader className="flex items-start justify-between gap-4">
-        <div className="grid gap-1.5">
-          <CardTitle className="text-base">Engines</CardTitle>
-          <CardDescription>
-            Each engine runs in its own Python environment. Install one with{" "}
-            <code className="text-xs">dataopt engines install &lt;id&gt;</code>.
-          </CardDescription>
-        </div>
-        <Button variant="outline" size="sm" onClick={reload} disabled={loading}>
+      <CardHeader className="flex items-center justify-between gap-4">
+        <CardTitle className="text-base">Engines</CardTitle>
+        <Button variant="ghost" size="sm" onClick={reload} disabled={loading}>
           <RefreshCw className={loading ? "animate-spin" : undefined} />
           Check again
         </Button>
       </CardHeader>
       <CardContent className="grid gap-3">
         {error && <p className="text-sm text-destructive">{error}</p>}
+        {installs.error && <p className="text-sm text-destructive">{installs.error}</p>}
         {!engines && !error && <Loader2 className="animate-spin text-muted-foreground" />}
         {engines?.map((engine) => (
-          <EngineRow key={engine.id} engine={engine} />
+          <EngineRow
+            key={engine.id}
+            engine={engine}
+            run={installs.runs.get(engine.id)}
+            onInstall={() => installs.start(engine.id)}
+            onCancel={() => installs.cancel(engine.id)}
+          />
         ))}
       </CardContent>
     </Card>
   );
 }
 
-function EngineRow({ engine }: { engine: EngineStatus }) {
+/** Engine installs running in the backend; polled every second while one runs. */
+function useInstalls(client: ApiClient | null, onFinished: () => Promise<void>) {
+  const [runs, setRuns] = useState<ReadonlyMap<string, EngineInstallRun>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const running = [...runs.values()].some((r) => r.state === "running");
+
+  const load = useCallback(async () => {
+    if (!client) return;
+    try {
+      const list = await call(client.GET("/api/v1/engines/installs"));
+      setRuns(new Map(list.map((r) => [r.engine_id, r])));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void load(), 1000);
+    return () => clearInterval(timer);
+  }, [running, load]);
+
+  // Re-probe the engines once an install finishes.
+  const wasRunning = useRef<ReadonlySet<string>>(new Set());
+  const finished = useRef(onFinished);
+  useEffect(() => {
+    finished.current = onFinished;
+  });
+  useEffect(() => {
+    const now = new Set(
+      [...runs.values()].filter((r) => r.state === "running").map((r) => r.engine_id),
+    );
+    const done = [...wasRunning.current].some((id) => !now.has(id));
+    wasRunning.current = now;
+    if (done) void finished.current();
+  }, [runs]);
+
+  async function act(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+      await load();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+    }
+  }
+
+  return {
+    runs,
+    error,
+    start: (id: string) =>
+      client &&
+      act(() =>
+        call(
+          client.POST("/api/v1/engines/{engine_id}/install", {
+            params: { path: { engine_id: id } },
+          }),
+        ),
+      ),
+    cancel: (id: string) =>
+      client &&
+      act(() =>
+        call(
+          client.POST("/api/v1/engines/{engine_id}/install/cancel", {
+            params: { path: { engine_id: id } },
+          }),
+        ),
+      ),
+  };
+}
+
+function EngineRow({
+  engine,
+  run,
+  onInstall,
+  onCancel,
+}: {
+  engine: EngineStatus;
+  run: EngineInstallRun | undefined;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
   const info = engine.info;
   const state = STATES[engine.state];
-  const capabilities = info
-    ? Object.entries(info.capabilities)
-        .filter(([, supported]) => supported)
-        .map(([name]) => name.replace("_", " "))
-    : [];
+  const summary = SUMMARIES[engine.id];
+  const installing = run?.state === "running";
+  const canInstall = engine.state === "not_installed" || engine.state === "broken";
+  const hasDetails = Boolean(info || engine.location || engine.error_details);
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{engine.name}</span>
-        <code className="text-xs text-muted-foreground">{engine.id}</code>
-        {info && <span className="text-xs text-muted-foreground">v{info.version}</span>}
+        {info && <span className="text-xs text-muted-foreground">{info.version}</span>}
         <Badge className={state.className}>{state.label}</Badge>
         {engine.testing && <Badge variant="outline">testing only</Badge>}
+        <div className="ml-auto">
+          {installing ? (
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              <Ban />
+              Cancel
+            </Button>
+          ) : (
+            canInstall && (
+              <Button size="sm" onClick={onInstall}>
+                <Download />
+                {engine.state === "broken" ? "Reinstall" : "Install"}
+              </Button>
+            )
+          )}
+        </div>
       </div>
-      {info && (
-        <div className="grid gap-1 text-xs text-muted-foreground">
-          <div>
-            License: <span className="text-foreground">{info.license}</span>
-            {info.model_licenses.length > 0 && (
-              <>
-                {" "}
-                · Models: <span className="text-foreground">{info.model_licenses.join(", ")}</span>
-              </>
-            )}
-          </div>
-          {capabilities.length > 0 && <div>Supports: {capabilities.join(", ")}</div>}
-          {info.devices.length > 0 && <div>Devices: {info.devices.join(", ")}</div>}
-          {info.homepage && <div className="select-text">{info.homepage}</div>}
-        </div>
-      )}
-      {engine.location && (
-        <div
-          className="truncate font-mono text-xs text-muted-foreground"
-          title={engine.location.python}
-        >
-          {engine.location.source}: {engine.location.python}
-        </div>
-      )}
+      {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
+      {run && <InstallProgress run={run} />}
       {info?.problems.map((problem) => (
-        <p key={problem} className="text-xs text-amber-600">
+        <p key={problem} className="text-xs text-amber-600 dark:text-amber-400">
           {problem}
         </p>
       ))}
-      {engine.error && (
-        <details className="text-xs text-destructive">
-          <summary className="cursor-pointer">{engine.error}</summary>
-          {engine.error_details && (
-            <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-muted-foreground">
-              {engine.error_details}
-            </pre>
-          )}
+      {engine.error && <p className="text-xs text-destructive">{engine.error}</p>}
+      {hasDetails && (
+        <details className="group text-xs text-muted-foreground">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+            Details
+          </summary>
+          <div className="mt-1 grid gap-1 pl-4.5">
+            {info && <div>License: {info.license}</div>}
+            {info && info.model_licenses.length > 0 && (
+              <div>Models: {info.model_licenses.join(", ")}</div>
+            )}
+            {info && info.devices.length > 0 && <div>Devices: {info.devices.join(", ")}</div>}
+            {info?.homepage && <div className="select-text">{info.homepage}</div>}
+            {engine.location && (
+              <div className="truncate font-mono select-text" title={engine.location.python}>
+                {engine.location.python}
+              </div>
+            )}
+            {engine.error_details && (
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap">
+                {engine.error_details}
+              </pre>
+            )}
+          </div>
         </details>
       )}
     </div>
+  );
+}
+
+function InstallProgress({ run }: { run: EngineInstallRun }) {
+  if (run.state === "running") {
+    return (
+      <div className="grid gap-1 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <Loader2 className="size-3 animate-spin" />
+          <span className="truncate">{run.step ?? "Installing…"}</span>
+          {run.total ? (
+            <span className="ml-auto tabular-nums">
+              {run.current ?? 0} / {run.total}
+            </span>
+          ) : null}
+        </div>
+        {run.total ? <Progress value={((run.current ?? 0) / run.total) * 100} /> : null}
+      </div>
+    );
+  }
+  if (run.state === "succeeded") {
+    return (
+      <p className="text-xs text-emerald-600 dark:text-emerald-400">
+        Installed.
+        {run.models_error && ` The models are not downloaded yet: ${run.models_error}`}
+      </p>
+    );
+  }
+  if (run.state === "cancelled") {
+    return <p className="text-xs text-muted-foreground">Installation cancelled.</p>;
+  }
+  return (
+    <details className="text-xs text-destructive">
+      <summary className="cursor-pointer">Installation failed: {run.error}</summary>
+      {run.details && (
+        <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-muted-foreground">
+          {run.details}
+        </pre>
+      )}
+    </details>
   );
 }

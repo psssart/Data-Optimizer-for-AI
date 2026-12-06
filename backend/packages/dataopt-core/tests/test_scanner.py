@@ -163,3 +163,20 @@ def test_unreadable_directory_is_reported(tmp_path: Path) -> None:
         locked.chmod(0o755)
     assert [e.relative_path for e in manifest.entries] == ["a.pdf"]
     assert [s.reason for s in manifest.skipped] == [SkipReason.PERMISSION_DENIED]
+
+
+def test_single_file_input(university: Path, tmp_path: Path) -> None:
+    manifest = scan_directory(university / "Math" / "Calculus.pdf", tmp_path / "out")
+
+    assert manifest.input_root == (university / "Math").resolve()
+    assert [(e.relative_path, e.output_relative_path) for e in manifest.entries] == [
+        ("Calculus.pdf", "Calculus.md"),
+    ]
+    assert manifest.output_path(manifest.entries[0]) == (tmp_path / "out" / "Calculus.md")
+
+
+def test_single_file_must_be_a_document(university: Path, tmp_path: Path) -> None:
+    with pytest.raises(ScanConfigError, match="Not a supported document"):
+        scan_directory(university / "notes.txt", tmp_path / "out")
+    with pytest.raises(ScanConfigError, match="differ"):
+        scan_directory(university / "Lecture1.pdf", university)

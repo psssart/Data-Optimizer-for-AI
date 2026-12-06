@@ -1,4 +1,5 @@
 import type { OptimizationRecord } from "@/api/client";
+import { Disclosure } from "@/components/Disclosure";
 import { Badge } from "@/components/ui/badge";
 import { plural } from "@/lib/format";
 import { changesByRule, flagsByRule, showWhitespace } from "@/lib/optimization";
@@ -41,38 +42,38 @@ export function OptimizationPanel({
   const mode = OPTIMIZATION_MODES[record.mode]?.label ?? record.mode;
 
   return (
-    <details className="group text-xs" open={!verified || undefined}>
-      <summary className="flex cursor-pointer list-none items-center gap-2">
-        <Badge
-          className={verified ? "bg-emerald-600 text-white" : "bg-destructive text-white"}
-          title={record.verification.message}
-        >
-          {verified ? "verified" : "not verified"}
-        </Badge>
-        <span className="text-muted-foreground">
-          {mode}:{" "}
-          {verified
-            ? total
-              ? `${plural(total, "line")} changed, exported.`
-              : "nothing to change."
-            : `${record.verification.message} The raw Markdown was exported.`}
-        </span>
-        {total > 0 && (
-          <span className="text-muted-foreground underline decoration-dotted underline-offset-2">
-            {plural(record.changes.length, "change")}
-          </span>
-        )}
-        {flagGroups.length > 0 && (
+    <Disclosure
+      title="Optimization"
+      defaultOpen={!verified}
+      summary={
+        <>
           <Badge
-            variant="outline"
-            className="border-amber-500 text-amber-700 dark:text-amber-400"
-            title="Found but kept: for you to review"
+            className={verified ? "bg-emerald-600 text-white" : "bg-destructive text-white"}
+            title={record.verification.message}
           >
-            {(record.flags ?? []).length} flagged
+            {verified ? "verified" : "not verified"}
           </Badge>
-        )}
-      </summary>
-      <div className="mt-2 grid max-h-56 gap-3 overflow-auto rounded-md border p-2">
+          <span className="text-muted-foreground">
+            {mode}:{" "}
+            {verified
+              ? total
+                ? `${plural(total, "line")} changed, exported.`
+                : "nothing to change."
+              : `${record.verification.message} The raw Markdown was exported.`}
+          </span>
+          {flagGroups.length > 0 && (
+            <Badge
+              variant="outline"
+              className="border-amber-500 text-amber-700 dark:text-amber-400"
+              title="Found but kept: for you to review"
+            >
+              {(record.flags ?? []).length} flagged
+            </Badge>
+          )}
+        </>
+      }
+    >
+      <div className="grid max-h-56 gap-3 overflow-auto">
         {groups.map((group) => (
           <div key={group.rule} className="grid gap-1">
             <div className="font-medium">
@@ -142,6 +143,6 @@ export function OptimizationPanel({
           the raw conversion is kept unchanged.
         </p>
       </div>
-    </details>
+    </Disclosure>
   );
 }

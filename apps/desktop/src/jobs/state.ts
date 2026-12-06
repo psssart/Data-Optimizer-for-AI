@@ -19,6 +19,14 @@ export function isActive(status: JobStatus): boolean {
 }
 
 /**
+ * Jobs read with a plain request, shown until the stream's first snapshot arrives (a stream
+ * can take a moment to open, a request does not). Ignored once a snapshot was applied.
+ */
+export function applyList(state: JobsState, jobs: Job[]): JobsState {
+  return state.seq >= 0 ? state : { ...state, jobs };
+}
+
+/**
  * Apply one stream event. A snapshot replaces everything; other events older than the state
  * are ignored. File events change no job state here: screens that show files load them.
  */

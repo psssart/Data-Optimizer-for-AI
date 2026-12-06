@@ -175,7 +175,7 @@
     @apply max-w-full rounded border;
   }
   .markdown-body a {
-    @apply text-sky-700 underline underline-offset-2;
+    @apply text-sky-700 underline underline-offset-2 dark:text-sky-400;
   }
   .markdown-body details {
     @apply rounded border px-3 py-2;

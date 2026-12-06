@@ -45,7 +45,15 @@ from dataopt.core.ai import (
     provider_statuses,
     read_ai_result,
 )
-from dataopt.core.engines import EngineManager, EngineStatus, UnknownEngineError
+from dataopt.core.engines import (
+    EngineInstallRun,
+    EngineManager,
+    EngineStatus,
+    InstallRunConflict,
+    InstallRunManager,
+    InstallRunNotFound,
+    UnknownEngineError,
+)
 from dataopt.core.inspection import InspectionResult, inspect_pdf
 from dataopt.core.jobs import (
     Job,
@@ -171,6 +179,7 @@ class HealthResponse(BaseModel):
 
 class ScanRequest(BaseModel):
     input: Path
+    """A folder, scanned recursively, or one document."""
     output: Path
     options: ScanOptions | None = None
     """Overrides the scan options from the settings file for this request."""
@@ -245,6 +254,7 @@ class Services:
         self._store: JobStore | None = None
         self._jobs: JobQueue | None = None
         self._ai_runs: AIRunManager | None = None
+        self._installs: InstallRunManager | None = None
         self._closed = False
 
     @property
@@ -266,12 +276,24 @@ class Services:
                 self._ai_runs = AIRunManager()
             return self._ai_runs
 
+    @property
+    def installs(self) -> InstallRunManager:
+        with self._lock:
+            if self._closed:
+                raise ApiError(503, "shutting_down", "The application is shutting down.")
+            if self._installs is None:
+                self._installs = InstallRunManager(lambda: EngineManager(self.data_dir))
+            return self._installs
+
     def close(self, timeout: float = 30.0) -> None:
-        """Cancel the running job and end event streams. Safe to call more than once."""
+        """Cancel the running job, AI runs and engine installs, and end event streams.
+        Safe to call more than once."""
         with self._lock:
             self._closed = True
-            jobs, store, ai_runs = self._jobs, self._store, self._ai_runs
-            self._jobs = self._store = self._ai_runs = None
+            jobs, store, ai_runs, installs = self._jobs, self._store, self._ai_runs, self._installs
+            self._jobs = self._store = self._ai_runs = self._installs = None
+        if installs is not None:
+            installs.close(timeout)
         if ai_runs is not None:
             ai_runs.close(timeout)
         if jobs is not None:
@@ -381,6 +403,46 @@ def create_app(config: ServerConfig) -> FastAPI:
         """Starts each installed engine's worker briefly; can take a few seconds."""
         return services.engines.statuses(include_testing=include_testing)
 
+    install_errors: dict[int | str, dict[str, Any]] = {
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    }
+
+    @private.get("/engines/installs", response_model=list[EngineInstallRun], tags=["engines"])
+    def engine_installs() -> list[EngineInstallRun]:
+        """The latest install of each engine started since the application opened."""
+        return services.installs.runs()
+
+    @private.post(
+        "/engines/{engine_id}/install",
+        response_model=EngineInstallRun,
+        status_code=202,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def install_engine(engine_id: str) -> EngineInstallRun:
+        """Start installing the engine into its own Python environment, then download its
+        models. Runs in the background: poll ``/engines/installs``."""
+        try:
+            return services.installs.start(engine_id)
+        except UnknownEngineError as exc:
+            raise ApiError(404, "unknown_engine", str(exc)) from exc
+        except InstallRunConflict as exc:
+            raise ApiError(409, "install_running", str(exc)) from exc
+
+    @private.post(
+        "/engines/{engine_id}/install/cancel",
+        response_model=EngineInstallRun,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def cancel_engine_install(engine_id: str) -> EngineInstallRun:
+        """Ask a running install to stop; the previous environment, if any, is kept."""
+        try:
+            return services.installs.cancel(engine_id)
+        except InstallRunNotFound as exc:
+            raise ApiError(404, "install_not_found", str(exc)) from exc
+
     # --- tokenizers ---
 
     tokenizer_errors: dict[int | str, dict[str, Any]] = {
@@ -489,6 +551,9 @@ def create_app(config: ServerConfig) -> FastAPI:
 
         async def stream() -> AsyncIterator[bytes]:
             try:
+                # Padding first: some web views (WebKit) hold back the first bytes of a
+                # response to sniff its type, which would delay the snapshot.
+                yield b":" + b" " * 2048 + b"\n\n"
                 idle_since = time.monotonic()
                 while True:
                     # Short waits keep cancellation (client gone) prompt.
@@ -507,7 +572,11 @@ def create_app(config: ServerConfig) -> FastAPI:
         return StreamingResponse(
             stream(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     @private.get(

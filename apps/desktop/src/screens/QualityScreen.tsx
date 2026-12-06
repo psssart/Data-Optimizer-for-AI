@@ -265,14 +265,10 @@ export function QualityScreen({
   const hasFiles = report !== null && report.files.length > 0;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-4">
       <ScreenHeader
         title="Quality Report"
-        description={
-          "Every converted file compared with its PDF's own text layer. Findings are for you " +
-          "to review: nothing in the Markdown is changed, and a pass means the checks found " +
-          "nothing, not that the conversion is proven lossless."
-        }
+        description="Converted files compared with their PDF text layer. A pass is not proof of a lossless conversion."
       />
 
       <div className="grid gap-1.5">
@@ -359,7 +355,12 @@ export function QualityScreen({
 
           {recheck && <RecheckStatus progress={recheck} running={running} />}
           {notice && (
-            <p className={cn("text-sm", notice.error ? "text-red-700" : "text-muted-foreground")}>
+            <p
+              className={cn(
+                "text-sm",
+                notice.error ? "text-red-700 dark:text-red-400" : "text-muted-foreground",
+              )}
+            >
               {notice.text}
             </p>
           )}
@@ -668,7 +669,7 @@ function FileRow({
           <QualityBadge status={file.status} />
           {file.outdated && (
             <span
-              className="text-xs text-amber-700"
+              className="text-xs text-amber-700 dark:text-amber-400"
               title={`Checked by version ${file.qa_version} of the checks; results may differ now`}
             >
               outdated
@@ -740,7 +741,10 @@ function FileFindings({
     };
   }, [client, output, file.relative_path, file.qa_version]);
 
-  if (error) return <p className="text-xs text-red-700">Cannot load the findings: {error}</p>;
+  if (error)
+    return (
+      <p className="text-xs text-red-700 dark:text-red-400">Cannot load the findings: {error}</p>
+    );
   if (!report) return <Loader2 className="size-4 animate-spin text-muted-foreground" />;
   const flagged = report.checks.some((c) => c.findings.length + c.findings_truncated > 0);
   return (
@@ -782,7 +786,7 @@ function RecheckStatus({ progress, running }: { progress: RecheckProgress; runni
         </p>
       )}
       {progress.failures.length > 0 && (
-        <ul className="list-disc pl-5 text-red-700">
+        <ul className="list-disc pl-5 text-red-700 dark:text-red-400">
           {progress.failures.map((failure) => (
             <li key={failure}>{failure}</li>
           ))}

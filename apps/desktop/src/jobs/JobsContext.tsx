@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState } from "react";
 
-import type { JobStreamEvent } from "@/api/client";
+import { call, type Job, type JobStreamEvent } from "@/api/client";
 import { streamEvents, type StreamState } from "@/api/sse";
 import { useBackend } from "@/backend/BackendContext";
 
-import { applyEvent, initialJobsState, type JobsState } from "./state";
+import { applyEvent, applyList, initialJobsState, type JobsState } from "./state";
 
 interface JobsContextValue extends JobsState {
   /** Whether live updates are arriving. */
@@ -15,15 +15,23 @@ interface JobsContextValue extends JobsState {
 
 const JobsContext = createContext<JobsContextValue | null>(null);
 
-type Action = { type: "event"; event: JobStreamEvent } | { type: "reset" };
+type Action =
+  { type: "event"; event: JobStreamEvent } | { type: "list"; jobs: Job[] } | { type: "reset" };
 
 function reducer(state: JobsState, action: Action): JobsState {
-  return action.type === "reset" ? initialJobsState : applyEvent(state, action.event);
+  switch (action.type) {
+    case "reset":
+      return initialJobsState;
+    case "list":
+      return applyList(state, action.jobs);
+    case "event":
+      return applyEvent(state, action.event);
+  }
 }
 
 /** Follows `/jobs/events` while the backend is ready; every screen reads jobs from here. */
 export function JobsProvider({ children }: { children: React.ReactNode }) {
-  const { status } = useBackend();
+  const { status, client } = useBackend();
   const [state, dispatch] = useReducer(reducer, initialJobsState);
   const [connection, setConnection] = useState<StreamState>("closed");
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -38,6 +46,13 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const controller = new AbortController();
+    // Shows the jobs at once; the stream's snapshot replaces them when it arrives.
+    if (client) {
+      call(client.GET("/api/v1/jobs", { params: { query: { limit: 50 } } })).then(
+        (jobs) => !controller.signal.aborted && dispatch({ type: "list", jobs }),
+        () => undefined,
+      );
+    }
     void streamEvents({
       url: `${baseUrl}/api/v1/jobs/events`,
       token,
@@ -56,7 +71,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       },
     });
     return () => controller.abort();
-  }, [baseUrl, token]);
+  }, [baseUrl, token, client]);
 
   const value = useMemo(
     () => ({ ...state, connection, connectionError }),

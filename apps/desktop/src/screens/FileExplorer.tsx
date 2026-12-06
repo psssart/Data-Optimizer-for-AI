@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
@@ -10,8 +12,9 @@ import {
   Loader2,
   Play,
   ScanSearch,
+  Upload,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   call,
@@ -39,18 +42,32 @@ import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { OPTIMIZATION_MODES } from "@/screens/ConversionScreen";
+import { QueuePanel } from "@/screens/QueuePanel";
 
 export function useExplorerState() {
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const [manifest, setManifestState] = useState<Manifest | null>(null);
+  /** What was scanned: a folder or one PDF. Jobs convert from it. */
+  const [scanInput, setScanInput] = useState("");
   /** Relative paths the user unticked; everything else in the manifest is selected. */
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
-  const setManifest = (next: Manifest | null) => {
+  const setManifest = (next: Manifest | null, scanned = "") => {
     setManifestState(next);
+    setScanInput(scanned);
     setDeselected(new Set());
   };
-  return { input, setInput, output, setOutput, manifest, setManifest, deselected, setDeselected };
+  return {
+    input,
+    setInput,
+    output,
+    setOutput,
+    manifest,
+    scanInput,
+    setManifest,
+    deselected,
+    setDeselected,
+  };
 }
 
 type ExplorerState = ReturnType<typeof useExplorerState>;
@@ -74,17 +91,16 @@ interface Selection {
 interface Outputs {
   results: ReadonlyMap<string, ResultSummary> | null;
   onPreview: (file: string) => void;
+  /** Converts one file; absent until the settings are loaded. */
+  onConvert?: (file: string) => void;
 }
 
 export function FileExplorer({
   state,
-  onConverting,
   onOpenConversionSettings,
   onPreview,
 }: {
   state: ExplorerState;
-  /** Called after a job was submitted. */
-  onConverting: () => void;
   onOpenConversionSettings: () => void;
   onPreview: (output: string, file: string) => void;
 }) {
@@ -93,33 +109,19 @@ export function FileExplorer({
   const { results } = useResults(client, manifest?.output_root ?? null);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const converter = useConverter(client, manifest, state.scanInput);
 
-  async function pick(which: "input" | "output") {
-    const current = which === "input" ? input : output;
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      defaultPath: current || undefined,
-      title: which === "input" ? "Select the folder with PDFs" : "Select the output folder",
-    });
-    if (typeof selected !== "string") return;
-    if (which === "input") {
-      setInput(selected);
-      if (!output) setOutput(suggestOutputDir(selected));
-    } else {
-      setOutput(selected);
-    }
-  }
-
-  async function scan() {
-    if (!client) return;
+  async function scan(inputPath = input, outputPath = output) {
+    if (!client || !inputPath.trim() || !outputPath.trim()) return;
     setScanning(true);
     setError(null);
     try {
+      const scanned = inputPath.trim();
       setManifest(
         await call(
-          client.POST("/api/v1/scan", { body: { input: input.trim(), output: output.trim() } }),
+          client.POST("/api/v1/scan", { body: { input: scanned, output: outputPath.trim() } }),
         ),
+        scanned,
       );
     } catch (exc) {
       setManifest(null);
@@ -129,114 +131,267 @@ export function FileExplorer({
     }
   }
 
+  /** A new input: suggests an output folder if there is none yet, then scans. */
+  function chooseInput(path: string) {
+    setInput(path);
+    const out = output.trim() || suggestOutputDir(path);
+    if (!output.trim()) setOutput(out);
+    void scan(path, out);
+  }
+
+  async function pick(which: "folder" | "file" | "output") {
+    const current = which === "output" ? output : input;
+    const selected = await open({
+      directory: which !== "file",
+      multiple: false,
+      defaultPath: current || undefined,
+      title:
+        which === "folder"
+          ? "Select a folder with PDFs"
+          : which === "file"
+            ? "Select a PDF"
+            : "Select the output folder",
+      filters: which === "file" ? [{ name: "PDF", extensions: ["pdf", "PDF"] }] : undefined,
+    });
+    if (typeof selected !== "string") return;
+    if (which === "output") setOutput(selected);
+    else chooseInput(selected);
+  }
+
+  const dragging = useFileDrop(chooseInput);
+
   return (
-    <div className="flex flex-col gap-6">
-      <ScreenHeader
-        title="File Explorer"
-        description="Choose a folder of PDFs and where the Markdown should go. Originals are never modified."
-      />
-
-      <Card>
-        <CardContent className="grid gap-4">
-          <FolderField
-            id="input-dir"
-            label="Input folder"
-            value={input}
-            placeholder="/path/to/University"
-            onChange={setInput}
-            onBrowse={() => pick("input")}
-          />
-          <FolderField
-            id="output-dir"
-            label="Output folder"
-            value={output}
-            placeholder="/path/to/University_MD"
-            onChange={setOutput}
-            onBrowse={() => pick("output")}
-          />
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={scan}
-              disabled={!client || scanning || !input.trim() || !output.trim()}
-            >
-              {scanning ? <Loader2 className="animate-spin" /> : <ScanSearch />}
-              Scan
-            </Button>
-            {!client && (
-              <span className="text-sm text-muted-foreground">Waiting for the backend…</span>
+    <div className="flex flex-col gap-4">
+      <ScreenHeader title="Convert" />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card
+            className={cn(
+              "relative transition-colors",
+              dragging && "border-primary ring-2 ring-primary",
             )}
-          </div>
-        </CardContent>
-      </Card>
+          >
+            <CardContent className="grid gap-4">
+              <div className="grid gap-1.5">
+                <Label htmlFor="input-path">Input</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="input-path"
+                    value={input}
+                    placeholder="A folder or a PDF, or drop one here"
+                    spellCheck={false}
+                    onChange={(e) => setInput(e.target.value)}
+                    className="font-mono text-sm"
+                  />
+                  <Button variant="outline" onClick={() => pick("folder")} title="Choose a folder">
+                    <FolderOpen />
+                    Folder
+                  </Button>
+                  <Button variant="outline" onClick={() => pick("file")} title="Choose a PDF">
+                    <FileText />
+                    File
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="output-dir">Output folder</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="output-dir"
+                    value={output}
+                    placeholder="/path/to/University_MD"
+                    spellCheck={false}
+                    onChange={(e) => setOutput(e.target.value)}
+                    className="font-mono text-sm"
+                  />
+                  <Button variant="outline" onClick={() => pick("output")}>
+                    <FolderOpen />
+                    Browse
+                  </Button>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Button
+                  onClick={() => scan()}
+                  disabled={!client || scanning || !input.trim() || !output.trim()}
+                >
+                  {scanning ? <Loader2 className="animate-spin" /> : <ScanSearch />}
+                  Scan
+                </Button>
+                {!client && (
+                  <span className="text-sm text-muted-foreground">Waiting for the backend…</span>
+                )}
+              </div>
+            </CardContent>
+            {dragging && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/90 text-sm font-medium text-primary">
+                <Upload className="mr-2 size-4" />
+                Drop a PDF or a folder to scan it
+              </div>
+            )}
+          </Card>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertTriangle />
-          <AlertTitle>Scan failed</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+          {error && (
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertTitle>Scan failed</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
 
-      {manifest && (
-        <ScanResult
-          manifest={manifest}
-          outputs={{
-            results,
-            onPreview: (file) => onPreview(manifest.output_root, file),
-          }}
-          selection={{
-            deselected: state.deselected,
-            set: (paths, selected) => {
-              const next = new Set(state.deselected);
-              for (const path of paths) {
-                if (selected) next.delete(path);
-                else next.add(path);
-              }
-              state.setDeselected(next);
-            },
-          }}
-        />
-      )}
-      {manifest && client && (manifest.entries ?? []).length > 0 && (
-        <ConvertBar
-          client={client}
-          manifest={manifest}
-          deselected={state.deselected}
-          onConverting={onConverting}
-          onOpenConversionSettings={onOpenConversionSettings}
-        />
-      )}
+          {!manifest && !error && (
+            <button
+              type="button"
+              onClick={() => pick("folder")}
+              className={cn(
+                "flex flex-col items-center gap-2 rounded-xl border-2 border-dashed py-10 text-sm transition-colors",
+                "border-foreground/25 bg-muted/60 text-foreground/80 hover:border-primary/60 hover:bg-muted",
+                dragging && "border-primary bg-primary/10 text-primary",
+              )}
+            >
+              <span className="flex size-10 items-center justify-center rounded-full bg-background shadow-sm">
+                <Upload className="size-5" />
+              </span>
+              <span className="font-medium">Drop a PDF or a folder here</span>
+              <span className="text-xs text-muted-foreground">or click to choose a folder</span>
+            </button>
+          )}
+
+          {manifest && (
+            <ScanResult
+              manifest={manifest}
+              outputs={{
+                results,
+                onPreview: (file) => onPreview(manifest.output_root, file),
+                onConvert: converter.engine ? (file) => converter.submit([file]) : undefined,
+              }}
+              selection={{
+                deselected: state.deselected,
+                set: (paths, selected) => {
+                  const next = new Set(state.deselected);
+                  for (const path of paths) {
+                    if (selected) next.delete(path);
+                    else next.add(path);
+                  }
+                  state.setDeselected(next);
+                },
+              }}
+            />
+          )}
+          {manifest && client && (manifest.entries ?? []).length > 0 && (
+            <ConvertBar
+              converter={converter}
+              selected={(manifest.entries ?? [])
+                .filter((e) => !state.deselected.has(e.relative_path))
+                .map((e) => e.relative_path)}
+              onOpenConversionSettings={onOpenConversionSettings}
+            />
+          )}
+        </div>
+        <aside className="lg:sticky lg:top-0 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
+          <QueuePanel onPreview={onPreview} />
+        </aside>
+      </div>
     </div>
   );
 }
 
-function FolderField(props: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder: string;
-  onChange: (value: string) => void;
-  onBrowse: () => void;
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={props.id}>{props.label}</Label>
-      <div className="flex gap-2">
-        <Input
-          id={props.id}
-          value={props.value}
-          placeholder={props.placeholder}
-          spellCheck={false}
-          onChange={(e) => props.onChange(e.target.value)}
-          className="font-mono text-sm"
-        />
-        <Button variant="outline" onClick={props.onBrowse}>
-          <FolderOpen />
-          Browse…
-        </Button>
-      </div>
-    </div>
-  );
+/** Whether a file is dragged over the window; calls `onDrop` with the first dropped path. */
+function useFileDrop(onDrop: (path: string) => void): boolean {
+  const [over, setOver] = useState(false);
+  const latest = useRef(onDrop);
+  useEffect(() => {
+    latest.current = onDrop;
+  });
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent(({ payload }) => {
+        if (payload.type === "enter" || payload.type === "over") setOver(true);
+        else if (payload.type === "leave") setOver(false);
+        else {
+          setOver(false);
+          const path = payload.paths[0];
+          if (path) latest.current(path);
+        }
+      })
+      .then(
+        (fn) => (cancelled ? fn() : (unlisten = fn)),
+        () => undefined,
+      );
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+  return over;
+}
+
+interface Converter {
+  settings: Settings | null;
+  engine: string | null | undefined;
+  submitting: boolean;
+  error: string | null;
+  submit: (files: string[]) => Promise<void>;
+}
+
+/** Submits jobs with the default conversion settings. */
+function useConverter(
+  client: ApiClient | null,
+  manifest: Manifest | null,
+  scanInput: string,
+): Converter {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!client) return;
+    call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
+  }, [client]);
+
+  const defaults = settings?.conversion;
+  const engine = defaults?.engine;
+
+  async function submit(files: string[]) {
+    if (!client || !manifest || !settings || !defaults || !engine) return;
+    setSubmitting(true);
+    setError(null);
+    const body: JobRequest = {
+      // The scanned PDF itself, so a single file does not rescan its whole folder.
+      input: scanInput || manifest.input_root,
+      output: manifest.output_root,
+      // Always the exact files shown, even when all are selected: files added since the
+      // scan are not converted silently, and removed ones are reported.
+      files,
+      options: {
+        engine,
+        fallback_engines: defaults.fallback_engines ?? [],
+        existing_output: defaults.overwrite ? "overwrite" : "skip",
+        optimization: defaults.optimization,
+        tokenizer: settings.tokens.tokenizer,
+        min_chars_per_page: settings.inspection.min_chars_per_page,
+        convert: {
+          profile: defaults.profile,
+          ocr: defaults.ocr,
+          device: defaults.device,
+          languages: [],
+          engine_options: {},
+        },
+      },
+    };
+    try {
+      await call(client.POST("/api/v1/jobs", { body }));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return { settings, engine, submitting, error, submit };
 }
 
 function ScanResult({
@@ -404,7 +559,7 @@ function DirRow({
           className="flex flex-1 items-center gap-1.5 py-1 text-left"
         >
           <Chevron className="size-3.5 text-muted-foreground" />
-          <Folder className="size-4 text-sky-600" />
+          <Folder className="size-4 text-sky-600 dark:text-sky-400" />
           <span className="font-medium">{dir.name}</span>
           <span className="text-xs text-muted-foreground">
             {selected === paths.length
@@ -451,7 +606,7 @@ function FileRow({
     <li
       role="treeitem"
       className={cn(
-        "flex items-center gap-1.5 rounded py-1 pr-2 hover:bg-muted",
+        "group flex items-center gap-1.5 rounded py-1 pr-2 hover:bg-muted",
         collision && "bg-destructive/5",
       )}
       style={style}
@@ -465,9 +620,6 @@ function FileRow({
       <span className="size-3.5" />
       <FileText className="size-4 text-red-500" />
       <span className="truncate">{name}</span>
-      <span className="truncate text-xs text-muted-foreground">
-        → {baseName(entry.output_relative_path)}
-      </span>
       {collision && <Badge variant="destructive">collision</Badge>}
       {result &&
         (state === "current" ? (
@@ -480,7 +632,7 @@ function FileRow({
         ) : (
           <Badge
             variant="outline"
-            className="text-amber-600"
+            className="text-amber-600 dark:text-amber-400"
             title="The PDF changed after it was converted. Convert it again to refresh."
           >
             outdated · {result.engine_id}
@@ -501,76 +653,41 @@ function FileRow({
       <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
         {humanSize(entry.size_bytes)}
       </span>
+      {outputs.onConvert && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          title={`Convert ${name}`}
+          aria-label={`Convert ${name}`}
+          onClick={() => outputs.onConvert?.(entry.relative_path)}
+        >
+          <Play className="size-3.5" />
+        </Button>
+      )}
     </li>
   );
 }
 
 function ConvertBar({
-  client,
-  manifest,
-  deselected,
-  onConverting,
+  converter,
+  selected,
   onOpenConversionSettings,
 }: {
-  client: ApiClient;
-  manifest: Manifest;
-  deselected: ReadonlySet<string>;
-  onConverting: () => void;
+  converter: Converter;
+  selected: string[];
   onOpenConversionSettings: () => void;
 }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const entries = manifest.entries ?? [];
-  const selected = entries.filter((e) => !deselected.has(e.relative_path));
-
-  useEffect(() => {
-    call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
-  }, [client]);
-
+  const { settings, engine, submitting, error } = converter;
   const defaults = settings?.conversion;
-  const engine = defaults?.engine;
-
-  async function convert() {
-    if (!settings || !defaults || !engine) return;
-    setSubmitting(true);
-    setError(null);
-    const body: JobRequest = {
-      input: manifest.input_root,
-      output: manifest.output_root,
-      // Always the exact files shown, even when all are selected: files added since the
-      // scan are not converted silently, and removed ones are reported.
-      files: selected.map((e) => e.relative_path),
-      options: {
-        engine,
-        fallback_engines: defaults.fallback_engines ?? [],
-        existing_output: defaults.overwrite ? "overwrite" : "skip",
-        optimization: defaults.optimization,
-        tokenizer: settings.tokens.tokenizer,
-        min_chars_per_page: settings.inspection.min_chars_per_page,
-        convert: {
-          profile: defaults.profile,
-          ocr: defaults.ocr,
-          device: defaults.device,
-          languages: [],
-          engine_options: {},
-        },
-      },
-    };
-    try {
-      await call(client.POST("/api/v1/jobs", { body }));
-      onConverting();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : String(exc));
-    } finally {
-      setSubmitting(false);
-    }
-  }
 
   return (
     <Card className="sticky bottom-0 py-4">
       <CardContent className="flex flex-wrap items-center gap-3 px-4">
-        <Button onClick={convert} disabled={!engine || submitting || selected.length === 0}>
+        <Button
+          onClick={() => converter.submit(selected)}
+          disabled={!engine || submitting || selected.length === 0}
+        >
           {submitting ? <Loader2 className="animate-spin" /> : <Play />}
           Convert {plural(selected.length, "file")}
         </Button>
@@ -588,8 +705,7 @@ function ConvertBar({
         )}
         {defaults && engine && (
           <span className="text-sm text-muted-foreground">
-            {engine} · {defaults.profile.replace("_", " ")} · OCR {defaults.ocr} ·{" "}
-            {defaults.overwrite ? "overwrite existing" : "skip existing"}
+            {engine} · {defaults.profile.replace("_", " ")}
             {defaults.optimization !== "none" &&
               ` · ${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()}`}{" "}
             <button

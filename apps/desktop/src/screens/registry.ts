@@ -1,47 +1,31 @@
 import {
   ClipboardCheck,
   Columns2,
-  FolderTree,
+  FileInput,
   LayoutDashboard,
-  ListOrdered,
   Settings,
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 
-export type ScreenId =
-  "dashboard" | "explorer" | "conversion" | "queue" | "preview" | "quality" | "settings";
+export type ScreenId = "dashboard" | "explorer" | "conversion" | "preview" | "quality" | "settings";
 
 export interface ScreenInfo {
   id: ScreenId;
   title: string;
   icon: LucideIcon;
-  /** Shown on screens that are not built yet. */
-  plannedFor?: string;
 }
 
+/** The main screens, top of the sidebar. */
 export const SCREENS: ScreenInfo[] = [
   { id: "dashboard", title: "Dashboard", icon: LayoutDashboard },
-  { id: "explorer", title: "File Explorer", icon: FolderTree },
-  {
-    id: "conversion",
-    title: "Conversion Settings",
-    icon: SlidersHorizontal,
-  },
-  {
-    id: "queue",
-    title: "Processing Queue",
-    icon: ListOrdered,
-  },
-  {
-    id: "preview",
-    title: "Preview",
-    icon: Columns2,
-  },
-  {
-    id: "quality",
-    title: "Quality Report",
-    icon: ClipboardCheck,
-  },
+  { id: "explorer", title: "Convert", icon: FileInput },
+  { id: "conversion", title: "Conversion Settings", icon: SlidersHorizontal },
+  { id: "preview", title: "Preview & Validate", icon: Columns2 },
+];
+
+/** Screens for setup and advanced use, at the bottom of the sidebar. */
+export const FOOTER_SCREENS: ScreenInfo[] = [
   { id: "settings", title: "Settings", icon: Settings },
+  { id: "quality", title: "Quality Report", icon: ClipboardCheck },
 ];

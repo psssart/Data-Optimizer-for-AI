@@ -6,11 +6,13 @@ import importlib.util
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel
+
+from dataopt.engine_sdk.models import Capabilities
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,14 @@ class EngineSpec:
     The installer adds it when it finds one; without it the engine runs as it would
     otherwise (for example on ONNX Runtime)."""
     homepage: str | None = None
+    capabilities: Capabilities = field(default_factory=Capabilities)
+    """What the engine can do, shown before it is installed; once installed, its worker's
+    own ``EngineInfo.capabilities`` is used."""
 
+
+_DOCUMENT_ENGINE = Capabilities(
+    formulas=True, tables=True, ocr=True, layout=True, gpu=True, bbox=True, page_refs=True
+)
 
 ENGINE_SPECS: dict[str, EngineSpec] = {
     spec.id: spec
@@ -43,6 +52,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.fake",
             distribution="dataopt-engine-fake",
             testing=True,
+            capabilities=Capabilities(page_refs=True),
         ),
         EngineSpec(
             id="docling",
@@ -51,6 +61,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             distribution="dataopt-engine-docling",
             uses_torch=True,
             homepage="https://github.com/docling-project/docling",
+            capabilities=_DOCUMENT_ENGINE,
         ),
         EngineSpec(
             id="mineru",
@@ -63,6 +74,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=False,
             cuda_extra="cuda",
             homepage="https://github.com/opendatalab/MinerU",
+            capabilities=_DOCUMENT_ENGINE,
         ),
         EngineSpec(
             id="marker",
@@ -72,6 +84,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             # Marker 2 runs its models on ONNX Runtime and a llama.cpp server, not torch.
             uses_torch=False,
             homepage="https://github.com/datalab-to/marker",
+            capabilities=_DOCUMENT_ENGINE,
         ),
     ]
 }

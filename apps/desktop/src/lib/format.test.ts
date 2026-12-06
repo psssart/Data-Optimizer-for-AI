@@ -17,6 +17,8 @@ describe("format helpers", () => {
   it("suggests a sibling output folder", () => {
     expect(suggestOutputDir("/home/me/University/")).toBe("/home/me/University_MD");
     expect(suggestOutputDir("C:\\Docs\\University")).toBe("C:\\Docs\\University_MD");
+    expect(suggestOutputDir("/home/me/Docs/Lecture.PDF")).toBe("/home/me/Docs_MD");
+    expect(suggestOutputDir("C:\\Docs\\a.pdf")).toBe("C:\\Docs_MD");
     expect(suggestOutputDir("  ")).toBe("");
   });
 
