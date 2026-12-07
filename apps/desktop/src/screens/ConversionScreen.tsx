@@ -87,17 +87,28 @@ const STATES: Record<EngineStatus["state"], { label: string; className: string }
 export function ConversionScreen() {
   const { client } = useBackend();
   const engines = useEngines(client);
+  const installs = useInstalls(client, engines.reload);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <ScreenHeader title="Conversion Settings" />
       {!client && <p className="text-sm text-muted-foreground">Waiting for the backend…</p>}
-      {client && <DefaultsForm client={client} engines={engines.engines} />}
-      {client && <EnginesCard {...engines} />}
+      {client && (
+        <DefaultsForm client={client} engines={engines.engines} installRuns={installs.runs} />
+      )}
+      {client && <EnginesCard {...engines} installs={installs} />}
     </div>
   );
 }
 
-function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineStatus[] | null }) {
+function DefaultsForm({
+  client,
+  engines,
+  installRuns,
+}: {
+  client: ApiClient;
+  engines: EngineStatus[] | null;
+  installRuns: ReadonlyMap<string, EngineInstallRun>;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -106,6 +117,30 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
   useEffect(() => {
     call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
   }, [client]);
+
+  // The backend makes the first usable engine the default after its install. Show that
+  // here without dropping the user's unsaved changes to the other fields.
+  const adopted = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    for (const run of installRuns.values()) {
+      const key = `${run.engine_id} ${run.started_at}`;
+      if (!run.selected_as_default || adopted.current.has(key)) continue;
+      adopted.current = new Set([...adopted.current, key]);
+      setSettings(
+        (current) =>
+          current && {
+            ...current,
+            conversion: {
+              ...current.conversion,
+              engine: run.engine_id,
+              fallback_engines: (current.conversion.fallback_engines ?? []).filter(
+                (id) => id !== run.engine_id,
+              ),
+            },
+          },
+      );
+    }
+  }, [installRuns]);
 
   if (error && !settings) {
     return (
@@ -371,14 +406,14 @@ function EnginesCard({
   error,
   loading,
   reload,
+  installs,
 }: {
   engines: EngineStatus[] | null;
   error: string | null;
   loading: boolean;
   reload: () => Promise<void>;
+  installs: ReturnType<typeof useInstalls>;
 }) {
-  const { client } = useBackend();
-  const installs = useInstalls(client, reload);
   return (
     <Card>
       <CardHeader className="flex items-center justify-between gap-4">
@@ -605,6 +640,7 @@ function InstallProgress({ run }: { run: EngineInstallRun }) {
       <p className="text-xs text-emerald-600 dark:text-emerald-400">
         {prepare ? "Models downloaded." : "Installed."}
         {run.models_error && ` The models are not downloaded yet: ${run.models_error}`}
+        {run.selected_as_default && " Selected as the default engine."}
       </p>
     );
   }

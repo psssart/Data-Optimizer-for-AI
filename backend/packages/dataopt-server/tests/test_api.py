@@ -263,6 +263,9 @@ def test_engine_prepare_runs_in_background(
         assert time.monotonic() < deadline
         time.sleep(0.02)
     assert (run["action"], run["state"], run["models_error"]) == ("prepare", "succeeded", None)
+    # No engine was chosen yet: the first usable one becomes the default.
+    assert run["selected_as_default"] is True
+    assert client.get(f"{API_PREFIX}/settings").json()["conversion"]["engine"] == "fake"
     assert calls == ["fake"]
 
 

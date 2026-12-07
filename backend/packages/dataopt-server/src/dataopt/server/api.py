@@ -55,6 +55,7 @@ from dataopt.core.engines import (
     InstallRunNotFound,
     UnknownEngineError,
 )
+from dataopt.core.engines.defaults import adopt_as_default_engine
 from dataopt.core.inspection import InspectionResult, inspect_pdf
 from dataopt.core.jobs import (
     Job,
@@ -249,6 +250,7 @@ class Services:
 
     def __init__(self, config: ServerConfig) -> None:
         self.data_dir = config.data_dir or default_data_dir()
+        self.settings_path = config.settings_path
         self.engines = EngineManager(self.data_dir)
         self.tokenizers = TokenizerManager(self.data_dir)
         self._lock = threading.Lock()
@@ -283,7 +285,12 @@ class Services:
             if self._closed:
                 raise ApiError(503, "shutting_down", "The application is shutting down.")
             if self._installs is None:
-                self._installs = InstallRunManager(lambda: EngineManager(self.data_dir))
+                self._installs = InstallRunManager(
+                    lambda: EngineManager(self.data_dir),
+                    on_ready=lambda manager, engine_id: adopt_as_default_engine(
+                        manager, engine_id, self.settings_path
+                    ),
+                )
             return self._installs
 
     def close(self, timeout: float = 30.0) -> None:

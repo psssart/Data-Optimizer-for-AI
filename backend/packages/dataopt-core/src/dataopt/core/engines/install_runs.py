@@ -52,6 +52,8 @@ class EngineInstallRun(BaseModel):
     """The end of the installer output, on failure."""
     models_error: str | None = None
     """The environment was installed but its models are not ready."""
+    selected_as_default: bool = False
+    """The engine became the default engine: there was no usable default before."""
 
 
 class InstallRunConflict(RuntimeError):
@@ -85,9 +87,17 @@ class _Run:
             return self.status
 
 
+OnReady = Callable[[EngineManager, str], bool]
+"""Called after an engine was installed or its models downloaded; returns whether it became
+the default engine."""
+
+
 class InstallRunManager:
-    def __init__(self, manager_factory: Callable[[], EngineManager]) -> None:
+    def __init__(
+        self, manager_factory: Callable[[], EngineManager], *, on_ready: OnReady | None = None
+    ) -> None:
         self._manager_factory = manager_factory
+        self._on_ready = on_ready
         self._lock = threading.Lock()
         self._runs: dict[str, _Run] = {}
         self._closed = False
@@ -171,7 +181,18 @@ class InstallRunManager:
                 details="\n".join(run.lines) or None,
             )
         else:
-            run.update(state=InstallRunState.SUCCEEDED, models_error=models_error)
+            selected = False
+            if models_error is None and self._on_ready is not None:
+                run.update(step="Checking the engine")
+                try:
+                    selected = self._on_ready(manager, engine_id)
+                except Exception as exc:  # the install itself succeeded
+                    run.lines.append(f"Could not choose the default engine: {exc}")
+            run.update(
+                state=InstallRunState.SUCCEEDED,
+                models_error=models_error,
+                selected_as_default=selected,
+            )
         finally:
             run.update(finished_at=datetime.now(UTC), step=None)
 

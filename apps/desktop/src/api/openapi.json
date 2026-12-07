@@ -1016,6 +1016,11 @@
             ],
             "title": "Models Error"
           },
+          "selected_as_default": {
+            "default": false,
+            "title": "Selected As Default",
+            "type": "boolean"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",

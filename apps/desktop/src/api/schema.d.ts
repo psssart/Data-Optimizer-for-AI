@@ -1199,6 +1199,11 @@ export interface components {
             /** Models Error */
             models_error?: string | null;
             /**
+             * Selected As Default
+             * @default false
+             */
+            selected_as_default: boolean;
+            /**
              * Started At
              * Format: date-time
              */
