@@ -9,8 +9,11 @@ export const INCLUDE_TESTING_ENGINES = import.meta.env.DEV;
  * Engine statuses from the backend. The list comes at once, without starting any engine:
  * installed engines are `unchecked` until their own check (a few seconds each, run in
  * parallel) answers. `reload` does it all again; `loading` is true until every check is in.
+ *
+ * With `probe: false` the checks are skipped: installed engines stay `unchecked`, and no
+ * engine process is started.
  */
-export function useEngines(client: ApiClient | null) {
+export function useEngines(client: ApiClient | null, { probe = true }: { probe?: boolean } = {}) {
   const [engines, setEngines] = useState<EngineStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,6 +34,7 @@ export function useEngines(client: ApiClient | null) {
       );
       if (stale()) return;
       setEngines(quick);
+      if (!probe) return;
       await Promise.all(
         quick
           .filter((engine) => engine.state === "unchecked")
@@ -58,7 +62,7 @@ export function useEngines(client: ApiClient | null) {
     } finally {
       if (!stale()) setLoading(false);
     }
-  }, [client]);
+  }, [client, probe]);
 
   useEffect(() => {
     setEngines(null);

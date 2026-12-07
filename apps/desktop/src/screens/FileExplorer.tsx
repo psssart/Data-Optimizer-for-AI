@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   call,
   type ApiClient,
+  type EngineStatus,
   type JobRequest,
   type Manifest,
   type ManifestEntry,
@@ -26,6 +27,7 @@ import {
   type Settings,
   type SkippedPath,
 } from "@/api/client";
+import { useEngines } from "@/api/useEngines";
 import { useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { QualityBadge } from "@/components/QualityBadge";
@@ -37,6 +39,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
 import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
@@ -110,6 +119,12 @@ export function FileExplorer({
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const converter = useConverter(client, manifest, state.scanInput);
+  // Installed or not is enough for the picker: no engine process is started here.
+  const engines = useEngines(client, { probe: false });
+  const canConvert =
+    !!converter.engine &&
+    (engines.engines === null ||
+      engines.engines.some((e) => e.id === converter.engine && e.state !== "not_installed"));
 
   async function scan(inputPath = input, outputPath = output) {
     if (!client || !inputPath.trim() || !outputPath.trim()) return;
@@ -263,7 +278,7 @@ export function FileExplorer({
               outputs={{
                 results,
                 onPreview: (file) => onPreview(manifest.output_root, file),
-                onConvert: converter.engine ? (file) => converter.submit([file]) : undefined,
+                onConvert: canConvert ? (file) => converter.submit([file]) : undefined,
               }}
               selection={{
                 deselected: state.deselected,
@@ -281,6 +296,7 @@ export function FileExplorer({
           {manifest && client && (manifest.entries ?? []).length > 0 && (
             <ConvertBar
               converter={converter}
+              engines={engines.engines}
               selected={(manifest.entries ?? [])
                 .filter((e) => !state.deselected.has(e.relative_path))
                 .map((e) => e.relative_path)}
@@ -335,6 +351,8 @@ interface Converter {
   submitting: boolean;
   error: string | null;
   submit: (files: string[]) => Promise<void>;
+  /** Make `engine` the saved default engine. */
+  setEngine: (engine: string) => Promise<void>;
 }
 
 /** Submits jobs with the default conversion settings. */
@@ -391,7 +409,24 @@ function useConverter(
     }
   }
 
-  return { settings, engine, submitting, error, submit };
+  async function setEngine(next: string) {
+    if (!client) return;
+    setError(null);
+    try {
+      // The saved settings, not ours: change the engine and nothing else.
+      const saved = await call(client.GET("/api/v1/settings"));
+      const conversion = {
+        ...saved.conversion,
+        engine: next,
+        fallback_engines: (saved.conversion.fallback_engines ?? []).filter((id) => id !== next),
+      };
+      setSettings(await call(client.PUT("/api/v1/settings", { body: { ...saved, conversion } })));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+    }
+  }
+
+  return { settings, engine, submitting, error, submit, setEngine };
 }
 
 function ScanResult({
@@ -671,51 +706,77 @@ function FileRow({
 
 function ConvertBar({
   converter,
+  engines,
   selected,
   onOpenConversionSettings,
 }: {
   converter: Converter;
+  engines: EngineStatus[] | null;
   selected: string[];
   onOpenConversionSettings: () => void;
 }) {
   const { settings, engine, submitting, error } = converter;
   const defaults = settings?.conversion;
+  const installed = (engines ?? []).filter((e) => e.state !== "not_installed");
+  /** The saved engine is gone (uninstalled, or unknown to this version). */
+  const engineMissing = engines !== null && !!engine && !installed.some((e) => e.id === engine);
+  const settingsLink = (label: string) => (
+    <button
+      type="button"
+      className="underline underline-offset-2 hover:text-foreground"
+      onClick={onOpenConversionSettings}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <Card className="sticky bottom-0 py-4">
       <CardContent className="flex flex-wrap items-center gap-3 px-4">
         <Button
           onClick={() => converter.submit(selected)}
-          disabled={!engine || submitting || selected.length === 0}
+          disabled={!engine || engineMissing || submitting || selected.length === 0}
         >
           {submitting ? <Loader2 className="animate-spin" /> : <Play />}
           Convert {plural(selected.length, "file")}
         </Button>
-        {settings && !engine && (
+        {settings && engines && installed.length === 0 && (
           <span className="text-sm text-muted-foreground">
-            No engine chosen yet.{" "}
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={onOpenConversionSettings}
-            >
-              Open Conversion Settings
-            </button>
+            No engine installed yet. {settingsLink("Open Conversion Settings")}
           </span>
         )}
-        {defaults && engine && (
-          <span className="text-sm text-muted-foreground">
-            {engine} · {defaults.profile.replace("_", " ")}
-            {defaults.optimization !== "none" &&
-              ` · ${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()}`}{" "}
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={onOpenConversionSettings}
-            >
-              change
-            </button>
-          </span>
+        {defaults && installed.length > 0 && (
+          <>
+            <Select value={engine ?? ""} onValueChange={(id) => void converter.setEngine(id)}>
+              <SelectTrigger size="sm" className="min-w-36" aria-label="Engine">
+                <SelectValue placeholder="Choose an engine" />
+              </SelectTrigger>
+              <SelectContent>
+                {installed.map((e) => (
+                  <SelectItem key={e.id} value={e.id}>
+                    {e.name}
+                  </SelectItem>
+                ))}
+                {engineMissing && (
+                  <SelectItem value={engine}>
+                    {engine} <span className="text-muted-foreground">(not installed)</span>
+                  </SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+            <span className="text-sm text-muted-foreground">
+              {defaults.profile.replace("_", " ")}
+              {defaults.optimization !== "none" &&
+                ` · ${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()}`}{" "}
+              · {settingsLink("settings")}
+            </span>
+          </>
+        )}
+        {engineMissing && (
+          <p className="w-full text-sm text-amber-600 dark:text-amber-400">
+            The chosen engine is not installed. Pick another one or install it in Conversion
+            Settings.
+          </p>
         )}
         {error && <p className="w-full text-sm text-destructive">{error}</p>}
       </CardContent>
