@@ -154,8 +154,8 @@ uv hardlinks installed files to its cache. With the user's global uv cache, an e
 would be shared with it, so deleting the engine would free little. The private cache is shared
 only between engines, so removing an engine and then the cache files nobody else links to frees
 about the engine's size. Engines installed before the private cache keep their links to the
-global one until reinstalled. On macOS installs set `UV_LINK_MODE=hardlink` (uv would otherwise
-clone), so it counts the same way as Linux and Windows, where hardlinks are uv's default.
+global one until reinstalled. Installs set `UV_LINK_MODE=hardlink`, so macOS (where uv would
+otherwise clone) counts the same way as Linux and Windows.
 
 **Size.** `EngineStatus.size` carries a rough `estimate` (and `estimate_gpu` for engines that can
 add CUDA PyTorch) from the spec, shown before install. These are Linux x86-64 measurements:

@@ -57,7 +57,9 @@ def _user_uv_cache() -> str | None:
     uv = shutil.which("uv")
     if uv is None:
         return None
-    out = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False)
+    # CI sets FORCE_COLOR, and uv would wrap the path in ANSI escapes (invalid on Windows).
+    env = {**os.environ, "NO_COLOR": "1"}
+    out = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False, env=env)
     return out.stdout.strip() or None
 
 
