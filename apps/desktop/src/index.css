@@ -121,6 +121,14 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Tailwind v4 leaves buttons with the arrow cursor; everything clickable gets the hand. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"]:not(:disabled),
+  [role="checkbox"]:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
 }
 
 /* Rendered Markdown in the preview (no typography plugin: only what conversions produce). */

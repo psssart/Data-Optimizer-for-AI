@@ -227,14 +227,16 @@ function JobCard({
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
 
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="xs"
           onClick={() => setExpanded(!expanded)}
-          className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          aria-expanded={expanded}
+          className="-ml-1.5 w-fit text-muted-foreground"
         >
           <Chevron className="size-3.5" />
           Files
-        </button>
+        </Button>
         {expanded && (
           <JobFiles
             job={job}

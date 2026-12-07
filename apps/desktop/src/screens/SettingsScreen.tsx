@@ -537,7 +537,9 @@ function ToggleRow(props: {
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
-        <Label htmlFor={props.id}>{props.label}</Label>
+        <Label htmlFor={props.id} className="cursor-pointer">
+          {props.label}
+        </Label>
         {props.hint && <p className="text-xs text-muted-foreground">{props.hint}</p>}
       </div>
       <Switch id={props.id} checked={props.checked} onCheckedChange={props.onChange} />

@@ -200,7 +200,7 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
               {fallbackChoices.map((engine) => {
                 const checked = (defaults.fallback_engines ?? []).includes(engine.id);
                 return (
-                  <label key={engine.id} className="flex items-center gap-2 text-sm">
+                  <label key={engine.id} className="flex cursor-pointer items-center gap-2 text-sm">
                     <Checkbox
                       checked={checked}
                       onCheckedChange={(value) => {
@@ -303,7 +303,9 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
 
         <div className="flex items-center justify-between gap-4">
           <div>
-            <Label htmlFor="overwrite">Overwrite existing Markdown</Label>
+            <Label htmlFor="overwrite" className="cursor-pointer">
+              Overwrite existing Markdown
+            </Label>
             <p className="text-xs text-muted-foreground">
               Off: files whose output already exists are skipped and reported.
             </p>

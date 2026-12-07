@@ -308,7 +308,7 @@ export function PreviewScreen({
                     ))}
                   </div>
                 )}
-                <label className="ml-auto flex items-center gap-1.5">
+                <label className="ml-auto flex cursor-pointer items-center gap-1.5">
                   <Switch checked={sync} onCheckedChange={setSync} size="sm" />
                   Sync scrolling
                 </label>
