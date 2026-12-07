@@ -1,3 +1,5 @@
+<p align="center"><img src="apps/desktop/src-tauri/icons/128x128@2x.png" alt="Data Optimizer for AI logo" width="128"></p>
+
 # Data Optimizer for AI
 
 **Make your data AI-ready.**
