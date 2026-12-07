@@ -5,6 +5,8 @@ name: Release
 # docs/licenses.md), then `tauri build` with tauri.release.conf.json, which adds both to the bundle. A `v*` tag also creates
 # a draft GitHub release with the installers, and the version's CHANGELOG.md section as its notes
 # (a version without one fails first). Running it by hand only uploads them as artifacts.
+# The draft needs the Linux and Windows installers; the macOS one is optional (macOS runners are
+# sometimes unavailable), and a draft without it says so in its notes.
 # The installers are not code-signed, and the macOS build is not notarized.
 
 on:
@@ -103,8 +105,9 @@ jobs:
 
   release:
     name: Draft release
-    needs: build
-    if: github.ref_type == 'tag'
+    needs: [notes, build]
+    # Also after a failed build: the checks below decide which installers are required.
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.notes.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,6 +120,21 @@ jobs:
           pattern: installers-*
           path: dist
           merge-multiple: true
+      - name: Check the installers
+        working-directory: dist
+        run: |
+          missing=0
+          for pattern in '*.deb' '*.rpm' '*.exe' '*.msi'; do
+            if ! compgen -G "$pattern" > /dev/null; then
+              echo "::error::No $pattern installer: its build failed"
+              missing=1
+            fi
+          done
+          [[ $missing == 0 ]] || exit 1
+          if ! compgen -G '*.dmg' > /dev/null; then
+            echo "::warning::No macOS installer: its build failed. The draft goes out without it."
+            printf '\n**No macOS installer in this release:** its build failed.\n' >> ../release-notes.md
+          fi
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS
