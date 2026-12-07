@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
+from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,6 +22,8 @@ from pydantic import BaseModel, ValidationError
 from dataopt.core.fsutil import atomic_write_text
 
 SIZE_FILE = "size.json"
+ARCHIVE_DIR = "archive-v0"
+"""uv's folder of unpacked wheels in its cache (uv 0.11)."""
 STAMPED = ("venv", "models", "install.json")
 """Entries of the engine's home whose modification times date a measurement."""
 
@@ -39,13 +44,12 @@ class _Measurement(BaseModel):
     measured_at: datetime
 
 
-def disk_usage(path: Path) -> int:
-    """Bytes of the files under ``path``, each file once however many links it has.
+def _files(path: Path, *, nlinks: bool = False) -> Iterator[tuple[int, int, int]]:
+    """``(inode, size, links)`` of each file under ``path``; symlinks are not followed.
 
-    Symbolic links are not followed; unreadable entries are skipped.
+    ``links`` is 0 unless ``nlinks`` is set: on Windows it costs a ``stat`` per file.
+    An inode of 0 means the file system gave none. Unreadable entries are skipped.
     """
-    seen: set[int] = set()
-    total = 0
     stack = [path]
     while stack:
         try:
@@ -59,15 +63,84 @@ def disk_usage(path: Path) -> int:
                 if entry.is_dir(follow_symlinks=False):
                     stack.append(Path(entry.path))
                     continue
-                inode = entry.inode()
-                if inode:
-                    if inode in seen:
-                        continue
-                    seen.add(inode)
-                total += entry.stat(follow_symlinks=False).st_size
+                st = entry.stat(follow_symlinks=False)
+                links = 0
+                if nlinks:
+                    # DirEntry.stat leaves st_nlink at 0 on Windows.
+                    links = st.st_nlink or os.stat(entry.path, follow_symlinks=False).st_nlink
+                yield entry.inode(), st.st_size, links
             except OSError:
                 continue
+
+
+def disk_usage(path: Path) -> int:
+    """Bytes of the files under ``path``, each file once however many links it has."""
+    seen: set[int] = set()
+    total = 0
+    for inode, size, _links in _files(path):
+        if inode:
+            if inode in seen:
+                continue
+            seen.add(inode)
+        total += size
     return total
+
+
+def _archive_entries(cache: Path) -> list[Path]:
+    """Unpacked wheels in uv's cache: the files uv hardlinks into environments."""
+    try:
+        return [p for p in (cache / ARCHIVE_DIR).iterdir() if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return []
+
+
+def space_freed(home: Path, cache: Path) -> int:
+    """Bytes that deleting the engine's home, then the cache entries nobody else uses, frees.
+
+    A file is freed when all its links are in the home or in such cache entries; files
+    also linked from another engine (or from uv's global cache, for engines installed
+    before the private one) stay.
+    """
+    sizes: dict[int, int] = {}
+    links: dict[int, int] = {}
+    in_home: Counter[int] = Counter()
+    unknown = 0
+    for inode, size, nlink in _files(home, nlinks=True):
+        if not inode:
+            unknown += size
+            continue
+        sizes[inode], links[inode] = size, nlink
+        in_home[inode] += 1
+    in_cache: Counter[int] = Counter()
+    for entry in _archive_entries(cache):
+        files = list(_files(entry, nlinks=True))
+        here = Counter(inode for inode, _size, _links in files)
+        if all(nlink <= in_home[inode] + here[inode] for inode, _size, nlink in files if inode):
+            for inode, size, nlink in files:
+                if inode:
+                    sizes[inode], links[inode] = size, nlink
+            in_cache.update(here)
+    freed = sum(
+        size for inode, size in sizes.items() if links[inode] <= in_home[inode] + in_cache[inode]
+    )
+    return freed + unknown
+
+
+def prune_cache(cache: Path) -> int:
+    """Delete the cache entries no environment links to any more; returns the bytes freed.
+
+    uv unpacks a wheel again when its entry is gone. Must not run while an install may be
+    linking from the cache.
+    """
+    freed = 0
+    for entry in _archive_entries(cache):
+        files = list(_files(entry, nlinks=True))
+        if any(nlink > 1 for _inode, _size, nlink in files):
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+        if not entry.exists():
+            freed += sum(size for _inode, size, _nlink in files)
+    return freed
 
 
 def _stamp(home: Path) -> list[int | None]:

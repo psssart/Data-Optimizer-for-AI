@@ -39,3 +39,33 @@ def adopt_as_default_engine(
         )
         save_settings(settings.model_copy(update={"conversion": conversion}), settings_path)
         return True
+
+
+def forget_engine(
+    manager: EngineManager, engine_id: str, settings_path: Path | None = None
+) -> bool:
+    """After ``engine_id`` was deleted: drop it from the fallbacks and, if it was the
+    default, make the first other installed engine the default (or none).
+
+    Returns whether the default engine changed.
+    """
+    with _lock:
+        settings = load_settings(settings_path)
+        conversion = settings.conversion
+        fallbacks = [e for e in conversion.fallback_engines if e != engine_id]
+        engine = conversion.engine
+        if engine == engine_id:
+            engine = next(
+                (
+                    spec.id
+                    for spec in manager.specs.values()
+                    if spec.id != engine_id and not spec.testing and manager.locate(spec.id)
+                ),
+                None,
+            )
+            fallbacks = [e for e in fallbacks if e != engine]
+        if engine == conversion.engine and fallbacks == conversion.fallback_engines:
+            return False
+        conversion = conversion.model_copy(update={"engine": engine, "fallback_engines": fallbacks})
+        save_settings(settings.model_copy(update={"conversion": conversion}), settings_path)
+        return engine != settings.conversion.engine

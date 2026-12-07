@@ -236,6 +236,15 @@ class JobQueue:
         with self._cond:
             return self._jobs(limit or self._snapshot_limit)
 
+    def engines_in_use(self) -> set[str]:
+        """Engines of queued and running jobs, fallbacks included."""
+        with self._cond:
+            return {
+                engine
+                for active in self._active.values()
+                for engine in (active.job.options.engine, *active.job.options.fallback_engines)
+            }
+
     def stats(self) -> JobStats:
         return self.store.stats()
 

@@ -154,7 +154,8 @@ uv hardlinks installed files to its cache. With the user's global uv cache, an e
 would be shared with it, so deleting the engine would free little. The private cache is shared
 only between engines, so removing an engine and then the cache files nobody else links to frees
 about the engine's size. Engines installed before the private cache keep their links to the
-global one until reinstalled.
+global one until reinstalled. Installs set `UV_LINK_MODE=hardlink`, so macOS (where uv would
+otherwise clone) counts the same way as Linux and Windows.
 
 **Size.** `EngineStatus.size` carries a rough `estimate` (and `estimate_gpu` for engines that can
 add CUDA PyTorch) from the spec, shown before install. These are Linux x86-64 measurements:
@@ -200,8 +201,22 @@ by the application (`DATAOPT_ENGINE_<ID>_PYTHON`, development) get no measured s
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
 
-Uninstall removes the directory (optionally keeping `models/`). Cancellation kills uv's process
-group or cancels `prepare`.
+Uninstall removes the directory (optionally keeping `models/`), then prunes the private uv
+cache: an unpacked wheel (`.uv-cache/archive-v0/<entry>/`) is deleted when none of its files is
+linked from anywhere else (`nlink` 1). uv simply unpacks a pruned wheel again on the next
+install. Pruning is skipped while any engine's `.lock` is live, since uv may be about to link
+from an entry nothing links to yet, and never touches a cache set with `DATAOPT_UV_CACHE_DIR`
+(it may be the user's own). Cancellation kills uv's process group or cancels `prepare`.
+
+**Delete from the app.** Conversion Settings shows a delete button for engines the application
+installed (`location.source == "managed"`). The confirm dialog first asks
+`GET /engines/{id}/removal` for the space freed: a file counts when all of its links are in the
+engine's directory or in cache entries only that engine uses (on Windows `st_nlink` comes from
+`os.stat`, as `DirEntry.stat` reports 0). Deletion is refused (409 `engine_busy`, and `blocked`
+in the preview) while the engine is installing or downloading models, or while a queued or
+running job uses it as its engine or a fallback. `DELETE /engines/{id}` then uninstalls, drops
+the engine from the fallbacks and, if it was the default, makes the first other installed
+engine the default (or none), reporting `default_changed` so the form follows.
 
 ## Docling adapter (`dataopt-engine-docling`)
 
@@ -403,6 +418,8 @@ runs (Marker takes no password).
 |---|---|
 | `GET /engines?include_testing=&probe=` | Engine statuses, licenses, capabilities, problems. Each installed engine's worker is started to answer, in parallel; `probe=false` answers at once, with installed engines `unchecked`. |
 | `GET /engines/{id}` | One engine's status (starts its worker when installed). The UI lists engines with `probe=false`, then checks each one this way. |
+| `GET /engines/{id}/removal` | Space a delete would free and, if it cannot happen now, why (`blocked`). 404 `unknown_engine`, 409 `not_installed`. |
+| `DELETE /engines/{id}` | Delete the managed install and its models, prune the uv cache, fix the default engine and fallbacks → `{space_freed, default_engine, default_changed}`. 409 `engine_busy` while installing or used by a job, 409 `not_installed`, 500 `delete_failed`. |
 | `POST /jobs` | `{input, output, files?, options}` → 201 queued job. Engines are checked and the folder rescanned first (`unknown_engine`, `invalid_directories`, `unknown_files`, `no_files`). |
 | `GET /jobs`, `GET /jobs/stats`, `GET /jobs/{id}` | Recent jobs; history totals; one job with per-file results. |
 | `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}` | Cancel (queued: at once; running: the current conversion is stopped); remove from history (409 `job_active` while active). |
@@ -834,7 +851,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 | `dataopt engines [--json]` | List engines, where their Python comes from, install record, model state, licenses. |
 | `dataopt engines install ID [--torch-backend B] [--skip-models]` | Create the managed environment and download models. |
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
-| `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment. |
+| `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment, then the private uv cache entries no engine uses. |
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |
 | `dataopt tokens OUT [--tokenizer ID] [--json] [-o FILE]` | Token estimates of an output folder (per file and totals) as Markdown, `--json`, or a `.md`/`.json` file. |
 | `dataopt tokenizers [--json]`, `dataopt tokenizers download\|remove ID` | List tokenizers with state and license; download (SHA-256 verified) or remove a vocabulary. |

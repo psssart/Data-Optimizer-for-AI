@@ -170,7 +170,13 @@ export interface paths {
         get: operations["engine_api_v1_engines__engine_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Engine
+         * @description Delete the engine's environment and models, and the uv cache entries no other
+         *     engine uses. Refused while a job or an install uses the engine. If it was the
+         *     default engine, the first other installed engine becomes the default.
+         */
+        delete: operations["delete_engine_api_v1_engines__engine_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -233,6 +239,27 @@ export interface paths {
          *     an install, and is cancelled the same way: poll ``/engines/installs``.
          */
         post: operations["prepare_engine_api_v1_engines__engine_id__prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/engines/{engine_id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Engine Removal
+         * @description How much space deleting the engine frees, and whether it can be deleted now.
+         *     Walks the install and uv's cache: can take a few seconds.
+         */
+        get: operations["engine_removal_api_v1_engines__engine_id__removal_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1229,6 +1256,29 @@ export interface components {
              */
             python: string;
             source: components["schemas"]["LocationSource"];
+        };
+        /**
+         * EngineRemoval
+         * @description What deleting an engine would do, asked before the user confirms.
+         */
+        EngineRemoval: {
+            /** Blocked */
+            blocked?: string | null;
+            /** Engine Id */
+            engine_id: string;
+            /** Space Freed */
+            space_freed: number;
+        };
+        /** EngineRemoved */
+        EngineRemoved: {
+            /** Default Changed */
+            default_changed: boolean;
+            /** Default Engine */
+            default_engine: string | null;
+            /** Engine Id */
+            engine_id: string;
+            /** Space Freed */
+            space_freed: number;
         };
         /** EngineSize */
         EngineSize: {
@@ -3147,6 +3197,82 @@ export interface operations {
             };
         };
     };
+    delete_engine_api_v1_engines__engine_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineRemoved"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     install_engine_api_v1_engines__engine_id__install_post: {
         parameters: {
             query?: never;
@@ -3317,6 +3443,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EngineInstallRun"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    engine_removal_api_v1_engines__engine_id__removal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineRemoval"];
                 };
             };
             /** @description Bad Request */

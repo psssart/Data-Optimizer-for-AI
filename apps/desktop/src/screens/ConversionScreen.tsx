@@ -7,6 +7,7 @@ import {
   Loader2,
   RefreshCw,
   Save,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -16,6 +17,8 @@ import {
   type ConversionDefaults,
   type ConversionProfile,
   type EngineInstallRun,
+  type EngineRemoval,
+  type EngineRemoved,
   type EngineStatus,
   type OcrMode,
   type OptimizationMode,
@@ -25,6 +28,15 @@ import { useEngines } from "@/api/useEngines";
 import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +52,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { engineSizeLabel } from "@/lib/engineSize";
+import { humanSize } from "@/lib/format";
 
 export const PROFILES: Record<ConversionProfile, { label: string; hint: string }> = {
   fast: { label: "Fast", hint: "Prioritize speed: lighter models, no extra passes." },
@@ -89,14 +102,22 @@ export function ConversionScreen() {
   const { client } = useBackend();
   const engines = useEngines(client);
   const installs = useInstalls(client, engines.reload);
+  const [removed, setRemoved] = useState<EngineRemoved | null>(null);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <ScreenHeader title="Conversion Settings" />
       {!client && <p className="text-sm text-muted-foreground">Waiting for the backend…</p>}
       {client && (
-        <DefaultsForm client={client} engines={engines.engines} installRuns={installs.runs} />
+        <DefaultsForm
+          client={client}
+          engines={engines.engines}
+          installRuns={installs.runs}
+          removed={removed}
+        />
       )}
-      {client && <EnginesCard {...engines} installs={installs} />}
+      {client && (
+        <EnginesCard {...engines} client={client} installs={installs} onRemoved={setRemoved} />
+      )}
     </div>
   );
 }
@@ -105,10 +126,12 @@ function DefaultsForm({
   client,
   engines,
   installRuns,
+  removed,
 }: {
   client: ApiClient;
   engines: EngineStatus[] | null;
   installRuns: ReadonlyMap<string, EngineInstallRun>;
+  removed: EngineRemoved | null;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +165,27 @@ function DefaultsForm({
       );
     }
   }, [installRuns]);
+
+  // Likewise after an engine is deleted: the backend dropped it from the fallbacks and, if it
+  // was the default, chose another one.
+  useEffect(() => {
+    if (!removed) return;
+    setSettings((current) => {
+      if (!current) return current;
+      const conversion = current.conversion;
+      return {
+        ...current,
+        conversion: {
+          ...conversion,
+          engine:
+            conversion.engine === removed.engine_id ? removed.default_engine : conversion.engine,
+          fallback_engines: (conversion.fallback_engines ?? []).filter(
+            (id) => id !== removed.engine_id && id !== removed.default_engine,
+          ),
+        },
+      };
+    });
+  }, [removed]);
 
   if (error && !settings) {
     return (
@@ -407,14 +451,19 @@ function EnginesCard({
   error,
   loading,
   reload,
+  client,
   installs,
+  onRemoved,
 }: {
   engines: EngineStatus[] | null;
   error: string | null;
   loading: boolean;
   reload: () => Promise<void>;
+  client: ApiClient;
   installs: ReturnType<typeof useInstalls>;
+  onRemoved: (removed: EngineRemoved) => void;
 }) {
+  const [deleting, setDeleting] = useState<EngineStatus | null>(null);
   return (
     <Card>
       <CardHeader className="flex items-center justify-between gap-4">
@@ -436,9 +485,22 @@ function EnginesCard({
             onInstall={() => installs.start(engine.id)}
             onPrepare={() => installs.prepare(engine.id)}
             onCancel={() => installs.cancel(engine.id)}
+            onDelete={() => setDeleting(engine)}
           />
         ))}
       </CardContent>
+      {deleting && (
+        <DeleteEngineDialog
+          client={client}
+          engine={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={(removed) => {
+            setDeleting(null);
+            onRemoved(removed);
+            void reload();
+          }}
+        />
+      )}
     </Card>
   );
 }
@@ -533,12 +595,14 @@ function EngineRow({
   onInstall,
   onPrepare,
   onCancel,
+  onDelete,
 }: {
   engine: EngineStatus;
   run: EngineInstallRun | undefined;
   onInstall: () => void;
   onPrepare: () => void;
   onCancel: () => void;
+  onDelete: () => void;
 }) {
   const info = engine.info;
   const state = STATES[engine.state];
@@ -548,6 +612,9 @@ function EngineRow({
   const needsModels = engine.state === "unavailable" && info?.models_ready === false;
   const hasDetails = Boolean(info || engine.location || engine.error_details);
   const size = engineSizeLabel(engine.size);
+  // Only what the application installed can be deleted; an engine found elsewhere is the
+  // user's own.
+  const canDelete = engine.location?.source === "managed" && !installing;
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -581,6 +648,18 @@ function EngineRow({
                 Download models
               </Button>
             )
+          )}
+          {canDelete && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-destructive"
+              title={`Delete ${engine.name} and its models`}
+              aria-label={`Delete ${engine.name}`}
+              onClick={onDelete}
+            >
+              <Trash2 />
+            </Button>
           )}
         </div>
       </div>
@@ -619,6 +698,80 @@ function EngineRow({
         </details>
       )}
     </div>
+  );
+}
+
+function DeleteEngineDialog({
+  client,
+  engine,
+  onClose,
+  onDeleted,
+}: {
+  client: ApiClient;
+  engine: EngineStatus;
+  onClose: () => void;
+  onDeleted: (removed: EngineRemoved) => void;
+}) {
+  const [removal, setRemoval] = useState<EngineRemoval | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const path = { params: { path: { engine_id: engine.id } } };
+
+  useEffect(() => {
+    const params = { path: { engine_id: engine.id } };
+    call(client.GET("/api/v1/engines/{engine_id}/removal", { params })).then(
+      setRemoval,
+      (exc: Error) => setError(exc.message),
+    );
+  }, [client, engine.id]);
+
+  async function remove() {
+    setDeleting(true);
+    setError(null);
+    try {
+      onDeleted(await call(client.DELETE("/api/v1/engines/{engine_id}", path)));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : String(exc));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !deleting && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {engine.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Its environment and downloaded models are removed. Your PDFs and converted files are not
+            touched, and you can install it again later.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="grid gap-1 text-sm">
+          {!removal && !error && (
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Measuring…
+            </span>
+          )}
+          {removal && <span>Frees about {humanSize(removal.space_freed)}.</span>}
+          {removal?.blocked && (
+            <span className="text-amber-600 dark:text-amber-400">{removal.blocked}</span>
+          )}
+          {error && <span className="text-destructive">{error}</span>}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <Button
+            variant="destructive"
+            disabled={!removal || Boolean(removal.blocked) || deleting}
+            onClick={remove}
+          >
+            {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+            Delete
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

@@ -235,6 +235,52 @@ def test_engine_install_runs_in_background(
     assert run["state"] == "cancelled"
 
 
+def test_delete_engine(client: TestClient, settings_path: Path, tmp_path: Path) -> None:
+    models = tmp_path / "data" / "engines" / "fake" / "models"
+    models.mkdir(parents=True)
+    (models / "weights.bin").write_bytes(b"x" * 1000)
+    client.put(f"{API_PREFIX}/settings", json={"conversion": {"engine": "fake"}})
+
+    assert client.get(f"{API_PREFIX}/engines/nope/removal").status_code == 404
+    removal = client.get(f"{API_PREFIX}/engines/fake/removal").json()
+    assert removal == {"engine_id": "fake", "space_freed": 1000, "blocked": None}
+
+    removed = client.delete(f"{API_PREFIX}/engines/fake")
+    assert removed.status_code == 200
+    body = removed.json()
+    assert body["engine_id"] == "fake" and body["space_freed"] == 1000
+    assert body["default_changed"] and body["default_engine"] != "fake"
+    assert not models.parent.exists()
+    assert client.get(f"{API_PREFIX}/settings").json()["conversion"]["engine"] != "fake"
+
+    again = client.delete(f"{API_PREFIX}/engines/fake")
+    assert again.status_code == 409 and again.json()["error"]["code"] == "not_installed"
+    assert client.delete(f"{API_PREFIX}/engines/nope").status_code == 404
+
+
+def test_delete_is_refused_while_installing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from dataopt.core.engines import installer as installer_module
+
+    release = threading.Event()
+
+    def install(self: Any, engine_id: str, **kwargs: Any) -> Any:
+        release.wait(10)
+        raise installer_module.InstallCancelled()
+
+    monkeypatch.setattr(installer_module.EngineInstaller, "install", install)
+    (tmp_path / "data" / "engines" / "fake").mkdir(parents=True)
+    client.post(f"{API_PREFIX}/engines/fake/install")
+    try:
+        assert client.get(f"{API_PREFIX}/engines/fake/removal").json()["blocked"]
+        refused = client.delete(f"{API_PREFIX}/engines/fake")
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "engine_busy"
+        assert (tmp_path / "data" / "engines" / "fake").is_dir()
+    finally:
+        release.set()
+
+
 def test_engine_prepare_runs_in_background(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -47,6 +47,8 @@ from dataopt.core.engines.registry import (
     uv_cache_dir,
     venv_python,
 )
+from dataopt.core.engines.size import prune_cache as prune_uv_cache
+from dataopt.core.engines.size import space_freed as home_space_freed
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.engine_sdk.hardware import NvidiaGpu, detect_nvidia_gpus, stray_wsl_cuda_driver
 
@@ -491,8 +493,14 @@ class EngineInstaller:
             raise InstallError(f"Cannot prepare engine {engine_id!r}: {record.models_error}")
         return record
 
-    def uninstall(self, engine_id: str, *, keep_models: bool = False) -> bool:
-        """Remove the managed install. Returns ``False`` if there was nothing to remove."""
+    def uninstall(
+        self, engine_id: str, *, keep_models: bool = False, prune_cache: bool = True
+    ) -> bool:
+        """Remove the managed install. Returns ``False`` if there was nothing to remove.
+
+        With ``prune_cache``, then delete the private uv cache entries no other engine
+        uses (skipped while another engine is being installed).
+        """
         self.manager.spec(engine_id)
         home = engine_home(self.data_dir, engine_id)
         if not home.exists():
@@ -507,7 +515,45 @@ class EngineInstaller:
         if not keep_models:
             with contextlib.suppress(OSError):
                 home.rmdir()
+        if prune_cache:
+            self.prune_cache()
         return removed
+
+    @property
+    def cache_dir(self) -> Path:
+        """uv's cache for installs: private to the application unless overridden."""
+        override = self.manager.environ.get(UV_CACHE_ENV_VAR)
+        return Path(override) if override else uv_cache_dir(self.data_dir)
+
+    def space_freed(self, engine_id: str) -> int:
+        """Roughly the bytes ``uninstall`` would free, cache entries included."""
+        self.manager.spec(engine_id)
+        home = engine_home(self.data_dir, engine_id)
+        if not home.exists():
+            return 0
+        cache = uv_cache_dir(self.data_dir)
+        if UV_CACHE_ENV_VAR in self.manager.environ:
+            cache = home / ".no-cache"  # an overridden cache is never pruned
+        return home_space_freed(home, cache)
+
+    def prune_cache(self) -> int:
+        """Delete private cache entries no engine links to; returns the bytes freed.
+
+        Never touches an overridden cache (it may be the user's own uv cache), and waits
+        for a later uninstall while any engine is being installed: uv may be about to link
+        from an entry that nothing links to yet.
+        """
+        if UV_CACHE_ENV_VAR in self.manager.environ:
+            return 0
+        engines = self.data_dir / "engines"
+        try:
+            locks = [p / LOCK_FILE for p in engines.iterdir() if (p / LOCK_FILE).exists()]
+        except OSError:
+            locks = []
+        if any(not _lock_is_stale(lock) for lock in locks):
+            self.on_line("Another engine is being installed: the uv cache is left as it is.")
+            return 0
+        return prune_uv_cache(uv_cache_dir(self.data_dir))
 
     # --- helpers ---------------------------------------------------------------------
 
@@ -672,8 +718,10 @@ class EngineInstaller:
         env = {
             **self.manager.environ,
             "UV_PYTHON_INSTALL_DIR": str(self.data_dir / "python"),
-            "UV_CACHE_DIR": self.manager.environ.get(UV_CACHE_ENV_VAR)
-            or str(uv_cache_dir(self.data_dir)),
+            "UV_CACHE_DIR": str(self.cache_dir),
+            # The default on Linux and Windows; macOS would clone, and a deleted engine's
+            # clones could not be told apart from files other engines still use.
+            "UV_LINK_MODE": "hardlink",
             "UV_NO_PROGRESS": "1",
             "NO_COLOR": "1",
         }

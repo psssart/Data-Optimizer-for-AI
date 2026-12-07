@@ -1111,6 +1111,71 @@
         "title": "EngineLocation",
         "type": "object"
       },
+      "EngineRemoval": {
+        "description": "What deleting an engine would do, asked before the user confirms.",
+        "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "space_freed": {
+            "title": "Space Freed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "engine_id",
+          "space_freed"
+        ],
+        "title": "EngineRemoval",
+        "type": "object"
+      },
+      "EngineRemoved": {
+        "properties": {
+          "default_changed": {
+            "title": "Default Changed",
+            "type": "boolean"
+          },
+          "default_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Engine"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "space_freed": {
+            "title": "Space Freed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "engine_id",
+          "space_freed",
+          "default_engine",
+          "default_changed"
+        ],
+        "title": "EngineRemoved",
+        "type": "object"
+      },
       "EngineSize": {
         "properties": {
           "estimate": {
@@ -5048,6 +5113,102 @@
       }
     },
     "/api/v1/engines/{engine_id}": {
+      "delete": {
+        "description": "Delete the engine's environment and models, and the uv cache entries no other\nengine uses. Refused while a job or an install uses the engine. If it was the\ndefault engine, the first other installed engine becomes the default.",
+        "operationId": "delete_engine_api_v1_engines__engine_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engine_id",
+            "required": true,
+            "schema": {
+              "title": "Engine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineRemoved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Engine",
+        "tags": [
+          "engines"
+        ]
+      },
       "get": {
         "description": "One engine's status. Starts its worker briefly when it is installed.",
         "operationId": "engine_api_v1_engines__engine_id__get",
@@ -5424,6 +5585,104 @@
           }
         ],
         "summary": "Prepare Engine",
+        "tags": [
+          "engines"
+        ]
+      }
+    },
+    "/api/v1/engines/{engine_id}/removal": {
+      "get": {
+        "description": "How much space deleting the engine frees, and whether it can be deleted now.\nWalks the install and uv's cache: can take a few seconds.",
+        "operationId": "engine_removal_api_v1_engines__engine_id__removal_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engine_id",
+            "required": true,
+            "schema": {
+              "title": "Engine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineRemoval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Engine Removal",
         "tags": [
           "engines"
         ]

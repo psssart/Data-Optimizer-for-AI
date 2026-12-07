@@ -53,9 +53,12 @@ from dataopt.core.engines import (
     InstallRunConflict,
     InstallRunManager,
     InstallRunNotFound,
+    InstallRunState,
     UnknownEngineError,
 )
-from dataopt.core.engines.defaults import adopt_as_default_engine
+from dataopt.core.engines.defaults import adopt_as_default_engine, forget_engine
+from dataopt.core.engines.installer import EngineInstaller, InstallError
+from dataopt.core.engines.registry import engine_home
 from dataopt.core.inspection import InspectionResult, inspect_pdf
 from dataopt.core.jobs import (
     Job,
@@ -245,6 +248,25 @@ def _require_absolute(input_root: Path, output_root: Path) -> None:
             )
 
 
+class EngineRemoval(BaseModel):
+    """What deleting an engine would do, asked before the user confirms."""
+
+    engine_id: str
+    space_freed: int
+    """Roughly the bytes deleting the engine and its models frees."""
+    blocked: str | None = None
+    """Why it cannot be deleted now (a job or an install uses it)."""
+
+
+class EngineRemoved(BaseModel):
+    engine_id: str
+    space_freed: int
+    """The estimate made before deleting, as ``EngineRemoval.space_freed``."""
+    default_engine: str | None
+    """The default engine afterwards."""
+    default_changed: bool
+
+
 # --- services --------------------------------------------------------------------------
 
 
@@ -272,6 +294,12 @@ class Services:
                 self._store = JobStore(default_database_path(self.data_dir))
                 self._jobs = JobQueue(self._store, lambda: EngineManager(self.data_dir))
             return self._jobs
+
+    def engines_in_use(self) -> set[str]:
+        """Engines of queued and running jobs; without starting the job queue."""
+        with self._lock:
+            jobs = self._jobs
+        return set() if jobs is None else jobs.engines_in_use()
 
     @property
     def ai_runs(self) -> AIRunManager:
@@ -487,6 +515,79 @@ def create_app(config: ServerConfig) -> FastAPI:
             return services.installs.cancel(engine_id)
         except InstallRunNotFound as exc:
             raise ApiError(404, "install_not_found", str(exc)) from exc
+
+    def removal_blocker(engine_id: str) -> str | None:
+        name = services.engines.spec(engine_id).name
+        running = {
+            run.engine_id
+            for run in services.installs.runs()
+            if run.state is InstallRunState.RUNNING
+        }
+        if engine_id in running:
+            return f"{name} is being installed. Wait for it to finish, or cancel it."
+        if engine_id in services.engines_in_use():
+            return f"A queued or running job uses {name}. Wait for it to finish, or cancel it."
+        return None
+
+    def removable_home(engine_id: str) -> None:
+        try:
+            spec = services.engines.spec(engine_id)
+        except UnknownEngineError as exc:
+            raise ApiError(404, "unknown_engine", str(exc)) from exc
+        if not engine_home(services.data_dir, engine_id).is_dir():
+            raise ApiError(
+                409, "not_installed", f"{spec.name} is not installed by the application."
+            )
+
+    @private.get(
+        "/engines/{engine_id}/removal",
+        response_model=EngineRemoval,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def engine_removal(engine_id: str) -> EngineRemoval:
+        """How much space deleting the engine frees, and whether it can be deleted now.
+        Walks the install and uv's cache: can take a few seconds."""
+        removable_home(engine_id)
+        installer = EngineInstaller(services.engines)
+        return EngineRemoval(
+            engine_id=engine_id,
+            space_freed=installer.space_freed(engine_id),
+            blocked=removal_blocker(engine_id),
+        )
+
+    @private.delete(
+        "/engines/{engine_id}",
+        response_model=EngineRemoved,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def delete_engine(engine_id: str) -> EngineRemoved:
+        """Delete the engine's environment and models, and the uv cache entries no other
+        engine uses. Refused while a job or an install uses the engine. If it was the
+        default engine, the first other installed engine becomes the default."""
+        removable_home(engine_id)
+        try:
+            with services.installs.removing(engine_id):
+                blocked = removal_blocker(engine_id)
+                if blocked:
+                    raise ApiError(409, "engine_busy", blocked)
+                installer = EngineInstaller(services.engines)
+                freed = installer.space_freed(engine_id)
+                installer.uninstall(engine_id)
+        except InstallRunConflict as exc:
+            raise ApiError(409, "engine_busy", str(exc)) from exc
+        except InstallError as exc:  # InstallLocked: the CLI is installing it
+            raise ApiError(409, "engine_busy", str(exc)) from exc
+        except OSError as exc:
+            raise ApiError(500, "delete_failed", f"Could not delete {engine_id}: {exc}") from exc
+        changed = forget_engine(services.engines, engine_id, services.settings_path)
+        return EngineRemoved(
+            engine_id=engine_id,
+            space_freed=freed,
+            default_engine=load_settings(services.settings_path).conversion.engine,
+            default_changed=changed,
+        )
 
     # --- tokenizers ---
 

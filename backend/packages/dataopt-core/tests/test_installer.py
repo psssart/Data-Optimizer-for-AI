@@ -41,6 +41,7 @@ from dataopt.core.engines.registry import (
     engine_home,
     managed_venv_dir,
     models_dir,
+    uv_cache_dir,
 )
 from dataopt.engine_sdk.hardware import NvidiaGpu
 
@@ -327,3 +328,40 @@ def test_environment_that_cannot_start_is_not_installed(tmp_path: Path) -> None:
     assert not managed_venv_dir(tmp_path, "fake").exists()
     assert not list(engine_home(tmp_path, "fake").glob("venv.*"))
     assert read_record(tmp_path, "fake") is None
+
+
+def test_uninstall_prunes_the_private_cache(tmp_path: Path) -> None:
+    manager = EngineManager(tmp_path, specs={"fake": FAKE}, environ={})
+    installer = EngineInstaller(manager)
+    cache = uv_cache_dir(tmp_path)
+    wheel = cache / "archive-v0" / "abc" / "lib.so"
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"x" * 100)
+    venv = managed_venv_dir(tmp_path, "fake")
+    venv.mkdir(parents=True)
+    os.link(wheel, venv / "lib.so")
+    assert installer.cache_dir == cache
+    assert installer.space_freed("fake") == 100
+
+    # While another engine is being installed, uv may be linking from the cache.
+    other = engine_home(tmp_path, "other")
+    other.mkdir(parents=True)
+    (other / LOCK_FILE).write_text(str(os.getpid()))
+    assert installer.uninstall("fake")
+    assert wheel.is_file() and not engine_home(tmp_path, "fake").exists()
+    (other / LOCK_FILE).unlink()
+    assert installer.prune_cache() == 100
+    assert not wheel.parent.exists()
+
+
+def test_an_overridden_cache_is_never_pruned(tmp_path: Path) -> None:
+    user_cache = tmp_path / "user-cache"
+    unused = user_cache / "archive-v0" / "abc" / "lib.so"
+    unused.parent.mkdir(parents=True)
+    unused.write_bytes(b"x")
+    manager = EngineManager(
+        tmp_path / "data", specs={"fake": FAKE}, environ={UV_CACHE_ENV_VAR: str(user_cache)}
+    )
+    installer = EngineInstaller(manager)
+    assert installer.cache_dir == user_cache
+    assert installer.prune_cache() == 0 and unused.is_file()

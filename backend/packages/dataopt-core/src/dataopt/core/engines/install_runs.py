@@ -6,9 +6,10 @@ kept in memory so the UI can show its progress, then its outcome, until the appl
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
 
@@ -100,6 +101,7 @@ class InstallRunManager:
         self._on_ready = on_ready
         self._lock = threading.Lock()
         self._runs: dict[str, _Run] = {}
+        self._removing: set[str] = set()
         self._closed = False
 
     def start(
@@ -110,6 +112,8 @@ class InstallRunManager:
         with self._lock:
             if self._closed:
                 raise InstallRunConflict("The application is shutting down.")
+            if engine_id in self._removing:
+                raise InstallRunConflict(f"{engine_id} is being deleted.")
             current = self._runs.get(engine_id)
             if current and current.snapshot().state is InstallRunState.RUNNING:
                 verb = "installed" if current.status.action is InstallAction.INSTALL else "prepared"
@@ -124,6 +128,30 @@ class InstallRunManager:
             )
             run.thread.start()
         return run.snapshot()
+
+    @contextlib.contextmanager
+    def removing(self, engine_id: str) -> Iterator[None]:
+        """Hold off installs of the engine while it is deleted.
+
+        Raises ``InstallRunConflict`` if it is being installed or deleted already.
+        """
+        with self._lock:
+            current = self._runs.get(engine_id)
+            if current and current.snapshot().state is InstallRunState.RUNNING:
+                raise InstallRunConflict(f"Wait for {engine_id} to finish installing.")
+            if engine_id in self._removing:
+                raise InstallRunConflict(f"{engine_id} is being deleted.")
+            self._removing.add(engine_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._removing.discard(engine_id)
+            # The finished install of an engine that is gone no longer matters.
+            if current is not None:
+                with self._lock:
+                    if self._runs.get(engine_id) is current:
+                        del self._runs[engine_id]
 
     def runs(self) -> list[EngineInstallRun]:
         with self._lock:
