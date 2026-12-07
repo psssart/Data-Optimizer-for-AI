@@ -88,6 +88,9 @@ class InstallError(RuntimeError):
         super().__init__(message)
         self.message = message
         self.details = details
+        if details:
+            # Tracebacks (logs, test failures) then show uv's output, not only the summary.
+            self.add_note(details)
 
 
 class InstallCancelled(InstallError):
@@ -719,12 +722,14 @@ class EngineInstaller:
             **self.manager.environ,
             "UV_PYTHON_INSTALL_DIR": str(self.data_dir / "python"),
             "UV_CACHE_DIR": str(self.cache_dir),
-            # The default on Linux and Windows; macOS would clone, and a deleted engine's
-            # clones could not be told apart from files other engines still use.
-            "UV_LINK_MODE": "hardlink",
             "UV_NO_PROGRESS": "1",
             "NO_COLOR": "1",
         }
+        if sys.platform == "darwin":
+            # Linux and Windows hardlink by default, falling back to copies (across drives,
+            # say); macOS would clone, and a deleted engine's clones could not be told apart
+            # from files other engines still use.
+            env["UV_LINK_MODE"] = "hardlink"
         env.pop("VIRTUAL_ENV", None)
         if echo:
             self.on_line("$ " + " ".join(command))
