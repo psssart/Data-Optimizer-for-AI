@@ -87,8 +87,10 @@ class EngineManager:
     def locate(self, engine_id: str) -> EngineLocation | None:
         return locate_engine(self.spec(engine_id), self.data_dir, self.environ)
 
-    def open_worker(self, engine_id: str, *, python: Path | None = None) -> WorkerClient:
-        """Start the engine's worker. The caller closes it.
+    def worker_client(
+        self, engine_id: str, *, python: Path | None = None, hello_timeout: float | None = None
+    ) -> WorkerClient:
+        """The engine's worker, not started yet.
 
         ``python`` runs the worker with that interpreter instead of the located one
         (the installer checks a new environment this way before switching to it).
@@ -99,18 +101,23 @@ class EngineManager:
             if location is None:
                 raise EngineNotInstalled(f"Engine {spec.name!r} is not installed.")
             python = location.python
-        client = WorkerClient(
+        return WorkerClient(
             [str(python), "-m", spec.module],
             name=f"engine {spec.id!r}",
             env=self.worker_env(engine_id),
-            hello_timeout=self.hello_timeout,
+            hello_timeout=self.hello_timeout if hello_timeout is None else hello_timeout,
             cancel_grace=self.cancel_grace,
         )
+
+    def open_worker(self, engine_id: str, *, python: Path | None = None) -> WorkerClient:
+        """Start the engine's worker. The caller closes it."""
+        spec = self.spec(engine_id)
+        client = self.worker_client(engine_id, python=python)
         client.start()
         if client.hello is not None and client.hello.engine_id != spec.id:
             client.close()
             raise WorkerError(
-                f"{python} -m {spec.module} reports engine "
+                f"{client.command[0]} -m {spec.module} reports engine "
                 f"{client.hello.engine_id!r}, expected {spec.id!r}."
             )
         return client

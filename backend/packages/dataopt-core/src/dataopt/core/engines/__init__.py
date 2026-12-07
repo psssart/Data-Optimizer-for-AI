@@ -7,6 +7,7 @@ from dataopt.core.engines.client import (
     WorkerCrashed,
     WorkerError,
     WorkerStartError,
+    WorkerStartTimeout,
     WorkerTimeout,
 )
 from dataopt.core.engines.install_runs import (
@@ -62,6 +63,7 @@ __all__ = [
     "WorkerCrashed",
     "WorkerError",
     "WorkerStartError",
+    "WorkerStartTimeout",
     "WorkerTimeout",
     "read_record",
 ]

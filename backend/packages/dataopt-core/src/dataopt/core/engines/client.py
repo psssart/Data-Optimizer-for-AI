@@ -73,6 +73,10 @@ class WorkerTimeout(WorkerError):
     code = "worker_timeout"
 
 
+class WorkerStartTimeout(WorkerStartError):
+    """The worker did not say hello in time (it was killed)."""
+
+
 class WorkerProtocolError(WorkerError):
     code = "protocol_error"
 
@@ -165,7 +169,7 @@ class WorkerClient:
         message = self._next_message(time.monotonic() + self.hello_timeout)
         if message is None:
             self.kill()
-            raise WorkerStartError(
+            raise WorkerStartTimeout(
                 f"{self.name} did not start within {self.hello_timeout:.0f} s.",
                 details=self.stderr_tail(),
             )

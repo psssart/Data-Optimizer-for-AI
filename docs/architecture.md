@@ -102,6 +102,10 @@ with `WorkerClient` and never imports engine code.
 - **Stdout isolation:** the worker moves the protocol to a private copy of fd 1 and points
   fd 1 at stderr, so `print()` and native libraries cannot corrupt the stream. Stderr is kept
   (tail) for error details.
+- **Stdin isolation:** requests are read from a private copy of fd 0, and fd 0 becomes the
+  null device. On Windows the blocked reader thread holds the C runtime's lock for the fd it
+  reads; `import torch` loading numpy's OpenBLAS under an antivirus hook (Avast) waited for
+  that lock forever while holding the DLL loader lock.
 - **Cancellation:** `cancel` sets the context flag (`context.raise_if_cancelled()`). If the
   worker has not answered within `cancel_grace` (10 s) its whole process group is killed.
   Request timeouts kill the same way. A crashed worker is restarted for the next file.
@@ -154,10 +158,12 @@ PyPI package's binary, else `uv` on `PATH`):
    For environments with PyTorch the installer then asks a CUDA build for the GPU in a process
    of its own (the worker starts without touching CUDA); a crash fails the install, keeps the
    previous environment and, under WSL, names the stray driver library. A CUDA build that
-   simply finds no GPU is kept, and the engine runs on the CPU. The probe can be cancelled and
-   gets 15 minutes: on Windows the first CUDA import loads gigabytes of new DLLs, each scanned
-   by the virus scanner. A probe that runs out of time keeps the install with a note that the
-   GPU is unchecked.
+   simply finds no GPU is kept, and the engine runs on the CPU.
+   Both checks (the worker's info and the CUDA probe) can be cancelled, print a "still waiting"
+   line every minute and get 15 minutes each: the first start loads gigabytes of new files, and
+   an antivirus (Windows Defender, Avast) may hold each one while it scans it. A check that runs
+   out of time keeps the install with a note that it is unchecked: failing would delete the
+   files, and the next try would be just as slow.
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
 

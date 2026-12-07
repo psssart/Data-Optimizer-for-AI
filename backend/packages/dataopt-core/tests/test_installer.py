@@ -128,7 +128,7 @@ def test_check_cuda(
 def test_check_cuda_timeout_keeps_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A probe that hangs past the limit is reported, not treated as a failed install."""
     monkeypatch.setattr(installer_module, "CUDA_PROBE", "import time; time.sleep(60)")
-    monkeypatch.setattr(installer_module, "CUDA_PROBE_TIMEOUT", 0.5)
+    monkeypatch.setattr(installer_module, "CHECK_TIMEOUT", 0.5)
     lines: list[str] = []
     installer = EngineInstaller(_manager(tmp_path), on_line=lines.append)
     installer._check_cuda(Path(sys.executable), ["torch==2.15.0"])
@@ -141,6 +141,38 @@ def test_check_cuda_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     threading.Timer(0.5, installer.cancel.set).start()
     with pytest.raises(InstallCancelled):
         installer._check_cuda(Path(sys.executable), ["torch==2.15.0"])
+
+
+def _silent_worker(tmp_path: Path) -> EngineInstaller:
+    """An installer whose engine's worker starts but never says hello."""
+    (tmp_path / "silent_worker.py").write_text("import time\ntime.sleep(60)\n")
+    spec = dataclasses.replace(FAKE, module="silent_worker")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DATAOPT_")}
+    manager = EngineManager(
+        tmp_path, specs={"fake": spec}, environ={**env, "PYTHONPATH": str(tmp_path)}
+    )
+    return EngineInstaller(manager)
+
+
+def test_check_environment_timeout_keeps_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow first start (an antivirus scanning new files) does not fail the install."""
+    monkeypatch.setattr(installer_module, "CHECK_TIMEOUT", 1.5)
+    monkeypatch.setattr(installer_module, "CHECK_HEARTBEAT", 0.5)
+    installer = _silent_worker(tmp_path)
+    lines: list[str] = []
+    installer.on_line = lines.append
+    installer._check_environment("fake", Path(sys.executable), [], with_torch=False)
+    assert any(line.startswith("  Still waiting") for line in lines)
+    assert "kept unchecked" in lines[-1]
+
+
+def test_check_environment_cancel(tmp_path: Path) -> None:
+    installer = _silent_worker(tmp_path)
+    threading.Timer(0.5, installer.cancel.set).start()
+    with pytest.raises(InstallCancelled):
+        installer._check_environment("fake", Path(sys.executable), [], with_torch=False)
 
 
 def test_find_uv_override(tmp_path: Path) -> None:

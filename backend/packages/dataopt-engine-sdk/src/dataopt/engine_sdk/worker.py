@@ -226,14 +226,25 @@ def main(engine: ConversionEngine) -> NoReturn:
     File descriptor 1 is pointed at stderr before the engine runs, so output from
     engine libraries cannot corrupt the protocol stream; protocol messages go to a
     private duplicate of the original stdout.
+
+    Likewise requests are read from a private duplicate of stdin, and descriptor 0
+    becomes the null device. On Windows the reader thread, blocked reading a descriptor,
+    holds the C runtime's lock for it; a library that touched descriptor 0 while loading
+    would wait for that lock forever, holding the DLL loader lock. Seen when ``import
+    torch`` loaded numpy's OpenBLAS under an antivirus hook.
     """
     sys.stdout.flush()
     protocol_fd = os.dup(1)
     os.dup2(2, 1)
+    request_fd = os.dup(0)
+    null_fd = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null_fd, 0)
+    os.close(null_fd)
     output = open(protocol_fd, "w", encoding="utf-8", newline="\n")  # noqa: SIM115
-    source = open(sys.stdin.fileno(), encoding="utf-8", closefd=False)  # noqa: SIM115
+    source = open(request_fd, encoding="utf-8")  # noqa: SIM115
     try:
         code = run_worker(engine, source, output, orphan_exit_after=ORPHAN_EXIT_AFTER)
     finally:
         output.close()
+        source.close()
     sys.exit(code)

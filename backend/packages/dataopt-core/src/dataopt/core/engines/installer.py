@@ -29,7 +29,14 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from dataopt.core.engines.client import LogCallback, ProgressCallback, WorkerCancelled, WorkerError
+from dataopt.core.engines.client import (
+    LogCallback,
+    ProgressCallback,
+    WorkerCancelled,
+    WorkerError,
+    WorkerStartTimeout,
+    WorkerTimeout,
+)
 from dataopt.core.engines.manager import EngineManager
 from dataopt.core.engines.process import kill_tree, new_group_kwargs
 from dataopt.core.engines.registry import (
@@ -58,9 +65,15 @@ MIN_CUDA_MEMORY_MIB = 4000
 """Smaller NVIDIA GPUs do not get an engine's CUDA extra: its models would not fit."""
 
 CUDA_PROBE = "import torch; print(torch.version.cuda is not None, torch.cuda.is_available())"
-CUDA_PROBE_TIMEOUT = 900.0
-"""The first CUDA import on Windows loads gigabytes of fresh DLLs, each scanned by the virus
-scanner: it can take many minutes. A probe that runs out of time does not fail the install."""
+CHECK_TIMEOUT = 900.0
+"""Seconds the new environment gets to start the engine, and PyTorch to answer for the GPU.
+
+The first start loads gigabytes of new files (PyTorch, CUDA), and an antivirus may hold each
+one while it scans it: on Windows that can take many minutes. A check that runs out of time
+keeps the install, since a failed install would delete the files and the next try would be
+just as slow."""
+CHECK_HEARTBEAT = 60.0
+"""Seconds between "still waiting" lines while a check runs."""
 
 LineCallback = Callable[[str], None]
 
@@ -540,10 +553,19 @@ class EngineInstaller:
         if self.cancel.is_set():
             raise InstallCancelled()
         self.on_line("Checking that the engine starts in the new environment...")
+        worker = self.manager.worker_client(engine_id, python=python, hello_timeout=CHECK_TIMEOUT)
         try:
-            with self.manager.open_worker(engine_id, python=python) as worker:
-                worker.info()
+            with self._waiting(worker.kill), worker:
+                worker.info(timeout=CHECK_TIMEOUT)
         except WorkerError as exc:
+            if self.cancel.is_set():
+                raise InstallCancelled() from exc
+            if isinstance(exc, (WorkerStartTimeout, WorkerTimeout)):
+                self.on_line(
+                    f"  The engine did not answer within {CHECK_TIMEOUT / 60:.0f} minutes; "
+                    "the new environment is kept unchecked."
+                )
+                return
             message = f"The new environment does not work: {exc.message}"
             if with_torch:
                 torch = next((p for p in packages if p.lower().startswith("torch==")), None)
@@ -563,11 +585,10 @@ class EngineInstaller:
         if self.cancel.is_set():
             raise InstallCancelled()
         self.on_line("Checking that PyTorch can use the GPU...")
-        if sys.platform == "win32":
-            self.on_line("  The first start of PyTorch on Windows can take several minutes.")
         try:
             process = subprocess.Popen(
                 [str(python), "-c", CUDA_PROBE],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 encoding="utf-8",
@@ -576,25 +597,19 @@ class EngineInstaller:
             )
         except OSError as exc:
             raise InstallError(f"Checking the GPU failed: {exc}") from exc
-        deadline = time.monotonic() + CUDA_PROBE_TIMEOUT
-        while True:
+        with self._waiting(process.kill):
             try:
-                stdout, stderr = process.communicate(timeout=1.0)
-                break
+                stdout, stderr = process.communicate(timeout=CHECK_TIMEOUT)
             except subprocess.TimeoutExpired:
-                if self.cancel.is_set():
-                    process.kill()
-                    process.communicate()
-                    raise InstallCancelled() from None
-                if time.monotonic() > deadline:
-                    process.kill()
-                    process.communicate()
-                    self.on_line(
-                        f"  PyTorch did not answer within {CUDA_PROBE_TIMEOUT / 60:.0f} minutes; "
-                        "the GPU is unchecked. If conversions crash, reinstall the engine "
-                        "for the CPU."
-                    )
-                    return
+                process.kill()
+                process.communicate()
+                self.on_line(
+                    f"  PyTorch did not answer within {CHECK_TIMEOUT / 60:.0f} minutes; the GPU "
+                    "is unchecked. If conversions crash, reinstall the engine for the CPU."
+                )
+                return
+        if self.cancel.is_set():
+            raise InstallCancelled()
         if process.returncode == 0:
             if stdout.split() == ["True", "False"]:
                 self.on_line("  PyTorch does not see the GPU; the engine will run on the CPU.")
@@ -603,6 +618,33 @@ class EngineInstaller:
             cuda_crash_message(process.returncode, packages, stray_wsl_cuda_driver()),
             details=stderr[-4000:] or None,
         )
+
+    @contextlib.contextmanager
+    def _waiting(self, kill: Callable[[], None]) -> Iterator[None]:
+        """While a check runs: say every minute that it is still waiting; kill it on cancel."""
+        done = threading.Event()
+
+        def watch() -> None:
+            started = time.monotonic()
+            next_line = started + CHECK_HEARTBEAT
+            while not done.wait(0.5):
+                if self.cancel.is_set():
+                    kill()  # again on each turn: the process may not have been running yet
+                elif time.monotonic() >= next_line:
+                    minutes = (time.monotonic() - started) / 60
+                    self.on_line(
+                        f"  Still waiting after {minutes:.0f} min. The first start loads "
+                        "large new files, and an antivirus scanning them can slow it down."
+                    )
+                    next_line += CHECK_HEARTBEAT
+
+        thread = threading.Thread(target=watch, name="install-check-watch", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join()
 
     def _uv(self, uv: Path, args: Sequence[str | Path], *, echo: bool = True) -> list[str]:
         """Run uv and return its output lines.
