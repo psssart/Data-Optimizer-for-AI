@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { engineSizeLabel } from "@/lib/engineSize";
 
 export const PROFILES: Record<ConversionProfile, { label: string; hint: string }> = {
   fast: { label: "Fast", hint: "Prioritize speed: lighter models, no extra passes." },
@@ -546,6 +547,7 @@ function EngineRow({
   const canInstall = engine.state === "not_installed" || engine.state === "broken";
   const needsModels = engine.state === "unavailable" && info?.models_ready === false;
   const hasDetails = Boolean(info || engine.location || engine.error_details);
+  const size = engineSizeLabel(engine.size);
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -556,7 +558,12 @@ function EngineRow({
           {state.label}
         </Badge>
         {engine.testing && <Badge variant="outline">testing only</Badge>}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
+          {size && (
+            <span className="text-xs text-muted-foreground tabular-nums" title={size.title}>
+              {size.text}
+            </span>
+          )}
           {installing ? (
             <Button variant="outline" size="sm" onClick={onCancel}>
               <Ban />

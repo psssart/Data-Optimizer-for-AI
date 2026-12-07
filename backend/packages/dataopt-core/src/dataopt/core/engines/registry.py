@@ -34,10 +34,21 @@ class EngineSpec:
     The installer adds it when it finds one; without it the engine runs as it would
     otherwise (for example on ONNX Runtime)."""
     homepage: str | None = None
+    size_estimate: int | None = None
+    """Rough disk space of an install (environment and models), in bytes, before it is
+    installed; once installed the measured size is shown instead."""
+    size_estimate_gpu: int | None = None
+    """The same with GPU support (CUDA PyTorch), when the installer would add it."""
     capabilities: Capabilities = field(default_factory=Capabilities)
     """What the engine can do, shown before it is installed; once installed, its worker's
     own ``EngineInfo.capabilities`` is used."""
 
+
+GB = 1_000_000_000
+
+# Sizes measured on Linux x86-64 (environment + models, each file counted once).
+# The CUDA stack (PyTorch with CUDA, nvidia-* libraries, Triton) adds about 5 GB.
+# TODO: Windows and macOS figures.
 
 _DOCUMENT_ENGINE = Capabilities(
     formulas=True, tables=True, ocr=True, layout=True, gpu=True, bbox=True, page_refs=True
@@ -61,6 +72,8 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             distribution="dataopt-engine-docling",
             uses_torch=True,
             homepage="https://github.com/docling-project/docling",
+            size_estimate=int(2.5 * GB),
+            size_estimate_gpu=int(7.4 * GB),
             capabilities=_DOCUMENT_ENGINE,
         ),
         EngineSpec(
@@ -74,6 +87,8 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=False,
             cuda_extra="cuda",
             homepage="https://github.com/opendatalab/MinerU",
+            size_estimate=int(4.0 * GB),
+            size_estimate_gpu=int(9.3 * GB),
             capabilities=_DOCUMENT_ENGINE,
         ),
         EngineSpec(
@@ -84,6 +99,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             # Marker 2 runs its models on ONNX Runtime and a llama.cpp server, not torch.
             uses_torch=False,
             homepage="https://github.com/datalab-to/marker",
+            size_estimate=int(2.4 * GB),
             capabilities=_DOCUMENT_ENGINE,
         ),
     ]
@@ -120,6 +136,16 @@ def managed_venv_dir(data_dir: Path, engine_id: str) -> Path:
 def models_dir(data_dir: Path, engine_id: str) -> Path:
     """Passed to the worker as ``DATAOPT_ENGINE_MODELS_DIR``, whichever Python runs it."""
     return engine_home(data_dir, engine_id) / "models"
+
+
+def uv_cache_dir(data_dir: Path) -> Path:
+    """uv's cache for engine installs, kept apart from the user's own uv cache.
+
+    uv hardlinks installed files to its cache, so a file shared with it takes no
+    extra space. With a private cache, deleting an engine can also delete the cache
+    files no other engine still uses, and so free about the engine's size.
+    """
+    return data_dir / "engines" / ".uv-cache"
 
 
 def venv_python(venv: Path) -> Path:

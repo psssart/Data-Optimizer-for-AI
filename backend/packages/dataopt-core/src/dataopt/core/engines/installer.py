@@ -44,6 +44,7 @@ from dataopt.core.engines.registry import (
     engine_home,
     managed_venv_dir,
     models_dir,
+    uv_cache_dir,
     venv_python,
 )
 from dataopt.core.fsutil import atomic_write_text
@@ -53,6 +54,8 @@ UV_ENV_VAR = "DATAOPT_UV"
 """Path to the ``uv`` executable, if not the bundled or the one on ``PATH``."""
 WHEELS_ENV_VAR = "DATAOPT_ENGINE_WHEELS"
 """Directory with adapter wheels; used instead of the source checkout when set."""
+UV_CACHE_ENV_VAR = "DATAOPT_UV_CACHE_DIR"
+"""uv cache for installs, instead of the private one in the data directory."""
 INSTALL_RECORD = "install.json"
 LOCK_FILE = ".lock"
 STALE_LOCK_SECONDS = 6 * 3600
@@ -669,6 +672,8 @@ class EngineInstaller:
         env = {
             **self.manager.environ,
             "UV_PYTHON_INSTALL_DIR": str(self.data_dir / "python"),
+            "UV_CACHE_DIR": self.manager.environ.get(UV_CACHE_ENV_VAR)
+            or str(uv_cache_dir(self.data_dir)),
             "UV_NO_PROGRESS": "1",
             "NO_COLOR": "1",
         }

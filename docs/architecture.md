@@ -145,8 +145,32 @@ PyPI package's binary, else `uv` on `PATH`):
                  uv's own CPython in <data dir>/python, never one installed on the machine
   models/        filled by the worker's `prepare`
   install.json   source, torch backend, `uv pip freeze`, models_prepared / models_error
+  size.json      last measured size, stamped with the mtimes of venv/, models/, install.json
   .lock          held during install / uninstall (stale locks of dead processes are taken over; checked with `OpenProcess` on Windows)
+<data dir>/engines/.uv-cache/   uv's cache for all engine installs (`DATAOPT_UV_CACHE_DIR` overrides)
 ```
+
+uv hardlinks installed files to its cache. With the user's global uv cache, an engine's files
+would be shared with it, so deleting the engine would free little. The private cache is shared
+only between engines, so removing an engine and then the cache files nobody else links to frees
+about the engine's size. Engines installed before the private cache keep their links to the
+global one until reinstalled.
+
+**Size.** `EngineStatus.size` carries a rough `estimate` (and `estimate_gpu` for engines that can
+add CUDA PyTorch) from the spec, shown before install. These are Linux x86-64 measurements:
+
+| Engine | CPU | With NVIDIA GPU |
+|---|---|---|
+| Docling | 2.5 GB | 7.4 GB |
+| MinerU | 4.0 GB | 9.3 GB |
+| Marker | 2.4 GB | — |
+
+The CUDA stack (CUDA PyTorch, `nvidia-*` wheels, Triton) is about 5 GB of that. Windows figures
+are still to come. Once installed, `measured` is the size of `<data dir>/engines/<id>/`, each
+hardlinked file counted once and symlinks not followed (`engines/size.py`). The walk takes a few
+seconds for a large install, so the result is kept in `size.json`. A probed status measures if
+the stamp moved, and a quick status (`probe=false`) only reads `size.json`. Engines not installed
+by the application (`DATAOPT_ENGINE_<ID>_PYTHON`, development) get no measured size.
 
 1. Create `venv.partial-*`, `uv pip install` the adapter: from the source checkout
    (editable SDK + adapter) or, when `DATAOPT_ENGINE_WHEELS` is set, from that wheel directory

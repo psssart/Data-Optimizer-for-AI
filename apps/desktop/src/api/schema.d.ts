@@ -1230,6 +1230,17 @@ export interface components {
             python: string;
             source: components["schemas"]["LocationSource"];
         };
+        /** EngineSize */
+        EngineSize: {
+            /** Estimate */
+            estimate?: number | null;
+            /** Estimate Gpu */
+            estimate_gpu?: number | null;
+            /** Measured */
+            measured?: number | null;
+            /** Measured At */
+            measured_at?: string | null;
+        };
         /**
          * EngineState
          * @enum {string}
@@ -1248,6 +1259,7 @@ export interface components {
             location?: components["schemas"]["EngineLocation"] | null;
             /** Name */
             name: string;
+            size?: components["schemas"]["EngineSize"];
             state: components["schemas"]["EngineState"];
             /** Testing */
             testing: boolean;

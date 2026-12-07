@@ -1111,6 +1111,57 @@
         "title": "EngineLocation",
         "type": "object"
       },
+      "EngineSize": {
+        "properties": {
+          "estimate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "estimate_gpu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Gpu"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          }
+        },
+        "title": "EngineSize",
+        "type": "object"
+      },
       "EngineState": {
         "enum": [
           "available",
@@ -1176,6 +1227,9 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "size": {
+            "$ref": "#/components/schemas/EngineSize"
           },
           "state": {
             "$ref": "#/components/schemas/EngineState"

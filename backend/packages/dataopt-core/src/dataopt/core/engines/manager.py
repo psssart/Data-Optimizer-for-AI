@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from dataopt.core.engines.client import (
     DEFAULT_CANCEL_GRACE,
@@ -20,9 +20,12 @@ from dataopt.core.engines.registry import (
     ENGINE_SPECS,
     EngineLocation,
     EngineSpec,
+    LocationSource,
+    engine_home,
     locate_engine,
     models_dir,
 )
+from dataopt.core.engines.size import EngineSize, cached_size, measure_home
 from dataopt.engine_sdk.engine import MODELS_DIR_ENV_VAR
 from dataopt.engine_sdk.models import Capabilities, EngineInfo
 
@@ -59,6 +62,8 @@ class EngineStatus(BaseModel):
     """The worker's, when it answered; otherwise what the engine declares."""
     error: str | None = None
     error_details: str | None = None
+    size: EngineSize = Field(default_factory=EngineSize)
+    """Estimated before install, measured after (managed installs only)."""
 
     @property
     def available(self) -> bool:
@@ -144,6 +149,13 @@ class EngineManager:
             "capabilities": spec.capabilities,
         }
         location = locate_engine(spec, self.data_dir, self.environ)
+        size = EngineSize(estimate=spec.size_estimate, estimate_gpu=spec.size_estimate_gpu)
+        if location is not None and location.source is LocationSource.MANAGED:
+            home = engine_home(self.data_dir, engine_id)
+            measured = measure_home(home) if probe else cached_size(home)
+            if measured is not None:
+                size.measured, size.measured_at = measured
+        base["size"] = size
         if location is None:
             return EngineStatus(**base, state=EngineState.NOT_INSTALLED)
         if not probe:

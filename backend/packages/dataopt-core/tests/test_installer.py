@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import shutil
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -24,6 +25,7 @@ from dataopt.core.engines import (
 from dataopt.core.engines import installer as installer_module
 from dataopt.core.engines.installer import (
     LOCK_FILE,
+    UV_CACHE_ENV_VAR,
     SourceKind,
     _process_alive,
     cuda_crash_message,
@@ -49,8 +51,22 @@ needs_uv = pytest.mark.skipif(
 )
 
 
+def _user_uv_cache() -> str | None:
+    """The developer's uv cache, so test installs do not download everything again."""
+    uv = shutil.which("uv")
+    if uv is None:
+        return None
+    out = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False)
+    return out.stdout.strip() or None
+
+
+USER_UV_CACHE = _user_uv_cache()
+
+
 def _manager(data_dir: Path, **environ: str) -> EngineManager:
     env = {k: v for k, v in os.environ.items() if not k.startswith("DATAOPT_")}
+    if USER_UV_CACHE:
+        env[UV_CACHE_ENV_VAR] = USER_UV_CACHE
     return EngineManager(data_dir, specs={"fake": FAKE}, environ={**env, **environ})
 
 
@@ -246,6 +262,7 @@ def test_install_prepare_uninstall(tmp_path: Path) -> None:
     status = manager.status("fake")
     assert status.available and status.location is not None
     assert status.location.source is LocationSource.MANAGED
+    assert status.size.measured and status.size.measured_at
 
     # A failed model download keeps the install and is recorded; prepare can retry.
     failing = EngineInstaller(_manager(tmp_path, DATAOPT_FAKE_PREPARE_FAIL="1"))
