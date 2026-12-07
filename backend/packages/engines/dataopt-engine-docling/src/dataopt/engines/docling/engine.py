@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import threading
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -73,6 +74,13 @@ MODEL_LICENSES = [
 ]
 
 _POLL_SECONDS = 0.1
+
+DOWNLOAD_RETRY_DELAYS = (5.0, 15.0, 45.0)
+"""Seconds to wait before each retry of a download step that failed on the network.
+
+The OCR models come from modelscope.cn, which Docling reads with a 30 s timeout; from far
+away that times out now and then. Finished files are skipped, so a retry resumes.
+"""
 
 
 def _docling_version() -> str:
@@ -188,12 +196,7 @@ class DoclingEngine(ConversionEngine):
             context.raise_if_cancelled()
             context.report_progress(number - 1, len(steps), f"downloading {label}")
             context.log(LogLevel.INFO, f"downloading {label}")
-            try:
-                download(target)
-            except Exception as exc:
-                raise EngineError(
-                    ErrorCode.INTERNAL, f"Cannot download the {label}: {exc}"
-                ) from exc
+            _download_with_retries(label, download, target, context)
         context.report_progress(len(steps), len(steps), "models ready")
         marker = {
             "docling": _docling_version(),
@@ -292,6 +295,34 @@ def _models_problem(docling_version: str) -> str | None:
             f"{docling_version} is installed. Run: dataopt engines prepare docling"
         )
     return None
+
+
+def _download_with_retries(label: str, download: Any, target: Path, context: TaskContext) -> None:
+    """Run one download step, retrying network errors after ``DOWNLOAD_RETRY_DELAYS``."""
+    attempts = len(DOWNLOAD_RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            download(target)
+            return
+        except OSError as exc:  # requests' and huggingface_hub's errors are OSErrors
+            if attempt == attempts:
+                raise EngineError(
+                    ErrorCode.INTERNAL,
+                    f"Cannot download the {label} after {attempts} attempts: {exc}",
+                ) from exc
+            delay = DOWNLOAD_RETRY_DELAYS[attempt - 1]
+            context.log(
+                LogLevel.WARNING,
+                f"downloading the {label} failed ({exc}); retrying in {delay:g} s"
+                f" (attempt {attempt + 1} of {attempts})",
+            )
+            deadline = time.monotonic() + delay
+            while time.monotonic() < deadline:
+                context.raise_if_cancelled()
+                time.sleep(min(_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
+            context.raise_if_cancelled()
+        except Exception as exc:
+            raise EngineError(ErrorCode.INTERNAL, f"Cannot download the {label}: {exc}") from exc
 
 
 def _download_only(flag: str) -> Any:

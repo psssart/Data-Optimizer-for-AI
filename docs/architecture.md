@@ -177,6 +177,11 @@ own environment. Its tests run from source in the main environment (options, mod
 logic); `tests/test_conversion.py` needs Docling and a prepared models directory
 (`DATAOPT_DOCLING_TEST_MODELS`) and is run with the engine's Python.
 
+`prepare` downloads four model groups: layout, TableFormer and CodeFormula from Hugging Face,
+and the RapidOCR models from modelscope.cn, which Docling reads with a 30 s timeout. A step that
+fails on the network (an `OSError`) is retried three times, after 5, 15 and 45 s. Finished files
+are skipped, so each retry resumes where the last one stopped.
+
 | Profile | PDF backend | Tables | Formulas → LaTeX | Code blocks |
 |---|---|---|---|---|
 | fast | pypdfium2 | TableFormer fast | off | off |
