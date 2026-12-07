@@ -98,6 +98,9 @@ class UvNotFound(InstallError):
     pass
 
 
+SDK_DISTRIBUTION = "dataopt-engine-sdk"
+
+
 class SourceKind(StrEnum):
     WORKSPACE = "workspace"
     """Editable install from the source checkout (development)."""
@@ -178,8 +181,16 @@ def package_source(
     suffix = f"[{','.join(extras)}]" if extras else ""
     wheels = environ.get(WHEELS_ENV_VAR)
     if wheels:
+        # Our wheels keep their version from build to build, and uv reuses a cached wheel
+        # of the same name and version; an updated application would install old code.
+        fresh = [
+            arg
+            for name in (SDK_DISTRIBUTION, spec.distribution)
+            for arg in ("--reinstall-package", name)
+        ]
         return PackageSource(
-            SourceKind.WHEELS, ["--find-links", str(Path(wheels)), spec.distribution + suffix]
+            SourceKind.WHEELS,
+            ["--find-links", str(Path(wheels)), *fresh, spec.distribution + suffix],
         )
     root = find_workspace_root()
     if root is not None:

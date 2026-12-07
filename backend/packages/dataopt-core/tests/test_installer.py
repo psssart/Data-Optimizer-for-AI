@@ -63,7 +63,15 @@ def test_package_sources(tmp_path: Path) -> None:
 
     wheels = package_source(FAKE, {"DATAOPT_ENGINE_WHEELS": str(tmp_path)})
     assert wheels.kind is SourceKind.WHEELS
-    assert wheels.args == ["--find-links", str(tmp_path), "dataopt-engine-fake"]
+    assert wheels.args == [
+        "--find-links",
+        str(tmp_path),
+        "--reinstall-package",
+        "dataopt-engine-sdk",
+        "--reinstall-package",
+        "dataopt-engine-fake",
+        "dataopt-engine-fake",
+    ]
 
     cuda = package_source(FAKE, {"DATAOPT_ENGINE_WHEELS": str(tmp_path)}, ["cuda"])
     assert cuda.args[-1] == "dataopt-engine-fake[cuda]"
