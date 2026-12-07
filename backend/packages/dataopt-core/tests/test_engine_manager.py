@@ -55,6 +55,24 @@ def test_not_installed(tmp_path: Path) -> None:
         manager.status("nope")
 
 
+def test_quick_status_starts_no_worker(tmp_path: Path) -> None:
+    manager = EngineManager(tmp_path, specs=SPECS, environ={})
+    status = manager.status("fake", probe=False)
+    assert status.state is EngineState.UNCHECKED and not status.available
+    assert status.location is not None and status.info is None
+    assert manager.status("missing", probe=False).state is EngineState.NOT_INSTALLED
+
+
+def test_statuses_keep_registry_order(tmp_path: Path) -> None:
+    manager = EngineManager(tmp_path, specs=SPECS, environ={})
+    probed = manager.statuses()
+    assert [s.id for s in probed] == list(SPECS)
+    assert [s.state for s in probed][:2] == [EngineState.AVAILABLE, EngineState.NOT_INSTALLED]
+    quick = manager.statuses(probe=False)
+    assert [s.id for s in quick] == list(SPECS)
+    assert quick[0].state is EngineState.UNCHECKED
+
+
 def test_engine_whose_parent_package_is_missing_is_not_installed(tmp_path: Path) -> None:
     # A packaged server has no ``dataopt.engines`` package at all: find_spec raises then.
     assert not module_importable("dataopt.no_such_package.engine")

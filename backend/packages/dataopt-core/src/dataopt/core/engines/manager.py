@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 from pathlib import Path
 
@@ -43,6 +44,8 @@ class EngineState(StrEnum):
     NOT_INSTALLED = "not_installed"
     BROKEN = "broken"
     """Installed, but the worker failed to start or answer."""
+    UNCHECKED = "unchecked"
+    """Installed, but its worker was not asked yet (a quick status: ``probe=False``)."""
 
 
 class EngineStatus(BaseModel):
@@ -128,8 +131,11 @@ class EngineManager:
             MODELS_DIR_ENV_VAR: str(models_dir(self.data_dir, engine_id)),
         }
 
-    def status(self, engine_id: str) -> EngineStatus:
-        """Locate the engine and ask its worker for ``EngineInfo``. Starts a process."""
+    def status(self, engine_id: str, *, probe: bool = True) -> EngineStatus:
+        """Locate the engine and ask its worker for ``EngineInfo``. Starts a process.
+
+        Without ``probe`` no process is started: an installed engine is ``UNCHECKED``.
+        """
         spec = self.spec(engine_id)
         base = {
             "id": spec.id,
@@ -140,6 +146,8 @@ class EngineManager:
         location = locate_engine(spec, self.data_dir, self.environ)
         if location is None:
             return EngineStatus(**base, state=EngineState.NOT_INSTALLED)
+        if not probe:
+            return EngineStatus(**base, state=EngineState.UNCHECKED, location=location)
         try:
             with self.open_worker(engine_id) as worker:
                 info = worker.info()
@@ -155,9 +163,10 @@ class EngineManager:
         base["capabilities"] = info.capabilities
         return EngineStatus(**base, state=state, location=location, info=info)
 
-    def statuses(self, *, include_testing: bool = True) -> list[EngineStatus]:
-        return [
-            self.status(spec.id)
-            for spec in self.specs.values()
-            if include_testing or not spec.testing
-        ]
+    def statuses(self, *, include_testing: bool = True, probe: bool = True) -> list[EngineStatus]:
+        """Every engine's status, in registry order. Workers are asked in parallel."""
+        ids = [spec.id for spec in self.specs.values() if include_testing or not spec.testing]
+        if not probe or len(ids) < 2:
+            return [self.status(engine_id, probe=probe) for engine_id in ids]
+        with ThreadPoolExecutor(max_workers=len(ids)) as pool:
+            return list(pool.map(self.status, ids))

@@ -180,6 +180,15 @@ def test_engines(client: TestClient) -> None:
     assert fake["state"] == "available" and fake["testing"]
 
 
+def test_engines_quick_list_then_one_engine(client: TestClient) -> None:
+    quick = client.get(f"{API_PREFIX}/engines", params={"include_testing": True, "probe": False})
+    fake = next(e for e in quick.json() if e["id"] == "fake")
+    assert fake["state"] == "unchecked" and fake["info"] is None
+    one = client.get(f"{API_PREFIX}/engines/fake").json()
+    assert one["state"] == "available" and one["info"]["id"] == "fake"
+    assert client.get(f"{API_PREFIX}/engines/nope").status_code == 404
+
+
 def test_engines_declare_capabilities(client: TestClient) -> None:
     listed = {e["id"]: e for e in client.get(f"{API_PREFIX}/engines").json()}
     assert {"docling", "mineru", "marker"} <= set(listed)

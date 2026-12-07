@@ -373,7 +373,8 @@ runs (Marker takes no password).
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /engines?include_testing=` | Engine statuses, licenses, capabilities, problems. |
+| `GET /engines?include_testing=&probe=` | Engine statuses, licenses, capabilities, problems. Each installed engine's worker is started to answer, in parallel; `probe=false` answers at once, with installed engines `unchecked`. |
+| `GET /engines/{id}` | One engine's status (starts its worker when installed). The UI lists engines with `probe=false`, then checks each one this way. |
 | `POST /jobs` | `{input, output, files?, options}` → 201 queued job. Engines are checked and the folder rescanned first (`unknown_engine`, `invalid_directories`, `unknown_files`, `no_files`). |
 | `GET /jobs`, `GET /jobs/stats`, `GET /jobs/{id}` | Recent jobs; history totals; one job with per-file results. |
 | `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}` | Cancel (queued: at once; running: the current conversion is stopped); remove from history (409 `job_active` while active). |

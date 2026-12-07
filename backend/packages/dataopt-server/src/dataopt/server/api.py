@@ -400,9 +400,12 @@ def create_app(config: ServerConfig) -> FastAPI:
     # --- engines ---
 
     @private.get("/engines", response_model=list[EngineStatus], tags=["engines"])
-    def engines(include_testing: bool = False) -> list[EngineStatus]:
-        """Starts each installed engine's worker briefly; can take a few seconds."""
-        return services.engines.statuses(include_testing=include_testing)
+    def engines(include_testing: bool = False, probe: bool = True) -> list[EngineStatus]:
+        """Starts each installed engine's worker briefly, in parallel; can take a few seconds.
+
+        With ``probe=false`` it answers at once: installed engines are ``unchecked``, and
+        ``/engines/{engine_id}`` checks each one."""
+        return services.engines.statuses(include_testing=include_testing, probe=probe)
 
     install_errors: dict[int | str, dict[str, Any]] = {
         404: {"model": ErrorResponse},
@@ -413,6 +416,19 @@ def create_app(config: ServerConfig) -> FastAPI:
     def engine_installs() -> list[EngineInstallRun]:
         """The latest install of each engine started since the application opened."""
         return services.installs.runs()
+
+    @private.get(
+        "/engines/{engine_id}",
+        response_model=EngineStatus,
+        tags=["engines"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def engine(engine_id: str) -> EngineStatus:
+        """One engine's status. Starts its worker briefly when it is installed."""
+        try:
+            return services.engines.status(engine_id)
+        except UnknownEngineError as exc:
+            raise ApiError(404, "unknown_engine", str(exc)) from exc
 
     @private.post(
         "/engines/{engine_id}/install",

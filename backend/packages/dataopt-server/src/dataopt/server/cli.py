@@ -657,6 +657,7 @@ _STATE_TEXT = {
     EngineState.UNAVAILABLE: "unavailable",
     EngineState.NOT_INSTALLED: "not installed",
     EngineState.BROKEN: "broken",
+    EngineState.UNCHECKED: "installed, not checked",
 }
 
 

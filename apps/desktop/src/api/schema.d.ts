@@ -121,7 +121,10 @@ export interface paths {
         };
         /**
          * Engines
-         * @description Starts each installed engine's worker briefly; can take a few seconds.
+         * @description Starts each installed engine's worker briefly, in parallel; can take a few seconds.
+         *
+         *     With ``probe=false`` it answers at once: installed engines are ``unchecked``, and
+         *     ``/engines/{engine_id}`` checks each one.
          */
         get: operations["engines_api_v1_engines_get"];
         put?: never;
@@ -144,6 +147,26 @@ export interface paths {
          * @description The latest install of each engine started since the application opened.
          */
         get: operations["engine_installs_api_v1_engines_installs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/engines/{engine_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Engine
+         * @description One engine's status. Starts its worker briefly when it is installed.
+         */
+        get: operations["engine_api_v1_engines__engine_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1199,7 +1222,7 @@ export interface components {
          * EngineState
          * @enum {string}
          */
-        EngineState: "available" | "unavailable" | "not_installed" | "broken";
+        EngineState: "available" | "unavailable" | "not_installed" | "broken" | "unchecked";
         /** EngineStatus */
         EngineStatus: {
             capabilities: components["schemas"]["Capabilities"];
@@ -2919,6 +2942,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_testing?: boolean;
+                probe?: boolean;
             };
             header?: never;
             path?: never;
@@ -3007,6 +3031,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    engine_api_v1_engines__engine_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Internal Server Error */

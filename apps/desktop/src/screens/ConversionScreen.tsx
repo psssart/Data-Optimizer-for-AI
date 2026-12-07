@@ -81,6 +81,7 @@ const STATES: Record<EngineStatus["state"], { label: string; className: string }
   unavailable: { label: "unavailable", className: "bg-amber-500 text-white" },
   not_installed: { label: "not installed", className: "bg-muted text-muted-foreground" },
   broken: { label: "broken", className: "bg-destructive text-white" },
+  unchecked: { label: "checking…", className: "bg-muted text-muted-foreground" },
 };
 
 export function ConversionScreen() {
@@ -174,7 +175,7 @@ function DefaultsForm({ client, engines }: { client: ApiClient; engines: EngineS
               )}
             </SelectContent>
           </Select>
-          {selected && selected.state !== "available" && (
+          {selected && selected.state !== "available" && selected.state !== "unchecked" && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
               This engine is {STATES[selected.state].label}; jobs will fail until it is usable.
             </p>
@@ -513,7 +514,10 @@ function EngineRow({
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{engine.name}</span>
         {info && <span className="text-xs text-muted-foreground">{info.version}</span>}
-        <Badge className={state.className}>{state.label}</Badge>
+        <Badge className={state.className}>
+          {engine.state === "unchecked" && <Loader2 className="animate-spin" />}
+          {state.label}
+        </Badge>
         {engine.testing && <Badge variant="outline">testing only</Badge>}
         <div className="ml-auto">
           {installing ? (

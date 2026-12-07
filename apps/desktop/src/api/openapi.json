@@ -1078,7 +1078,8 @@
           "available",
           "unavailable",
           "not_installed",
-          "broken"
+          "broken",
+          "unchecked"
         ],
         "title": "EngineState",
         "type": "string"
@@ -4729,7 +4730,7 @@
     },
     "/api/v1/engines": {
       "get": {
-        "description": "Starts each installed engine's worker briefly; can take a few seconds.",
+        "description": "Starts each installed engine's worker briefly, in parallel; can take a few seconds.\n\nWith ``probe=false`` it answers at once: installed engines are ``unchecked``, and\n``/engines/{engine_id}`` checks each one.",
         "operationId": "engines_api_v1_engines_get",
         "parameters": [
           {
@@ -4739,6 +4740,16 @@
             "schema": {
               "default": false,
               "title": "Include Testing",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "probe",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Probe",
               "type": "boolean"
             }
           }
@@ -4866,6 +4877,94 @@
           }
         ],
         "summary": "Engine Installs",
+        "tags": [
+          "engines"
+        ]
+      }
+    },
+    "/api/v1/engines/{engine_id}": {
+      "get": {
+        "description": "One engine's status. Starts its worker briefly when it is installed.",
+        "operationId": "engine_api_v1_engines__engine_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engine_id",
+            "required": true,
+            "schema": {
+              "title": "Engine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Engine",
         "tags": [
           "engines"
         ]
