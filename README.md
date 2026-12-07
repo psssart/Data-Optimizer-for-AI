@@ -33,6 +33,8 @@ Installers for Linux (`.deb`, `.rpm`), Windows (NSIS `.exe`, `.msi`) and macOS (
 
 The installers are not code-signed yet. On Windows, SmartScreen asks for confirmation. On macOS, open the app the first time with right-click → Open.
 
+The macOS build has not been tested on a Mac yet. If you try it, please report how it went in an issue.
+
 ### Build from source
 
 Requirements: [uv](https://docs.astral.sh/uv/), Node.js 22, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.

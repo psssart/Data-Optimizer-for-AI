@@ -73,6 +73,8 @@ The first public release: PDF → Markdown, local-first, on Linux, Windows and m
 
 ### Known limitations
 
+- **The macOS build is untested.** It is built and packaged by CI, but no one has run it on a
+  Mac yet. Please report what you find in an issue.
 - The installers are not code-signed, and the macOS build is not notarized. On Windows,
   SmartScreen asks for confirmation; on macOS, open the app the first time with right-click → Open.
 - No Intel macOS build, no AppImage and no Linux ARM build yet.
