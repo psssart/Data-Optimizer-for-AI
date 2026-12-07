@@ -1,53 +1,199 @@
-<p align="center"><img src="apps/desktop/src-tauri/icons/128x128@2x.png" alt="Data Optimizer for AI logo" width="128"></p>
+<p align="center">
+  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" alt="Data Optimizer for AI logo" width="128">
+</p>
 
-# Data Optimizer for AI
+<h1 align="center">Data Optimizer for AI</h1>
 
-**Make your data AI-ready.**
+<p align="center">
+  <strong>Turn folders of PDFs into clean Markdown for LLMs, and find out what got lost along the way.</strong>
+</p>
 
-An open-source, local-first toolkit for converting, cleaning, structuring, and optimizing data for Large Language Models (LLMs).
+<p align="center">
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/psssart/Data-Optimizer-for-AI?include_prereleases&sort=semver"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
+</p>
 
-Transform documents and files into compact, structured, AI-friendly formats while minimizing information loss.
+---
 
-### Core Features
+If you've ever pasted a converted PDF into ChatGPT or Claude, you know the problem: the text
+*looks* fine, but a formula has quietly lost its exponent, a table column has shifted by one,
+or half a page is missing. Most converters don't tell you.
 
-- **Multi-Engine Conversion** — choose between specialized document processing engines.
-- **Batch Processing** — recursively process directories while preserving the original folder structure.
-- **Smart Optimization** — reduce unnecessary content and token consumption without sacrificing important information.
-- **Loss Detection** — detect potential information loss, including changes to formulas, numbers, tables, and code.
-- **Quality Reports** — inspect conversion quality, token statistics, and detected changes.
-- **Local-First** — process files locally without requiring cloud services or API keys.
-- **Extensible Architecture** — add new formats, conversion engines, and optimization strategies.
+**Data Optimizer for AI** is a desktop app that converts whole folders of PDFs into Markdown
+with the engine of your choice (**Docling**, **MinerU** or **Marker**), then checks the result
+against the original PDF and reports anything that looks wrong: missing text, changed numbers,
+broken formulas, damaged tables and code. Everything runs locally on your machine. No account,
+no API key, no uploads.
 
-### Supported Formats
+> Less context. More knowledge. Minimal information loss.
 
-Initial focus: PDF → Markdown.
+## Features
 
-Planned: DOCX, PPTX, XLSX, HTML, EPUB, and more.
+**Conversion**
+- Converts a whole folder tree at once and mirrors its structure: `Math/Calculus.pdf` becomes
+  `Math/Calculus.md`.
+- Three interchangeable engines, installed from inside the app only when you need them. Run the
+  same PDF through two engines and keep both results side by side as `Name.md` and
+  `Name (marker).md`.
+- Profiles that map to each engine's real options: **Fast**, **Balanced**, **High Accuracy** and
+  **Mathematics**.
+- A processing queue with live progress, cancellation, and an optional fallback engine that's
+  always reported, never silent.
+- Uses your NVIDIA GPU automatically when one is available, and falls back to the CPU otherwise.
 
-### Philosophy
+**Quality assurance**
+- Every conversion is checked against the PDF's own text layer for text coverage, numbers,
+  formulas, tables and code listings.
+- Each finding links to its source page. Uncertain results are flagged for you to review, never
+  silently "fixed".
+- A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page.
+- Quality reports for a whole output folder, exportable as Markdown or JSON.
 
-Less context. More knowledge. Minimal information loss.
+**Optimization**
+- **Lossless formatting:** tidies whitespace, line endings and headings only, and verifies that
+  nothing else changed.
+- **Rule-based:** removes page headers, footers and page numbers, but only where the PDF confirms
+  them. Possible duplicates are flagged rather than deleted.
+- **AI-assisted (optional):** compresses prose through any OpenAI-compatible provider, local by
+  default. Every answer is checked for numbers, structure, math and code, and the result is
+  stored separately: it never overwrites your conversion.
 
-Built for ChatGPT, Claude, Gemini, local LLMs, and other AI-powered workflows.
-### Install
+**Token analytics**
+- Token estimates for the PDF text, the raw Markdown and the optimized Markdown, per file and per
+  folder, with an approximate tokenizer or OpenAI's `o200k_base` / `cl100k_base`.
+- Estimates are always labelled as estimates, never presented as measured API usage.
 
-Installers for Linux (`.deb`, `.rpm`), Windows (NSIS `.exe`, `.msi`) and macOS (Apple silicon `.dmg`) are attached to each [GitHub release](../../releases). They include the app and its Python backend. Conversion engines (Docling, MinerU, Marker) are installed from the app, on demand, into your user data directory. Each shows its license before installing; some (MinerU, Marker's models) restrict commercial use. The installers include `THIRD_PARTY_NOTICES.md`; see [docs/licenses.md](docs/licenses.md).
+**Safe by design**
+- Your PDFs are never modified, moved or deleted.
+- Existing Markdown is never overwritten unless you ask for it.
+- The engine's raw output is always kept, apart from your output folder, so an optimization can
+  always be traced back.
 
-The installers are not code-signed yet. On Windows, SmartScreen asks for confirmation. On macOS, open the app the first time with right-click → Open.
+## Installation
 
-The macOS build has not been tested on a Mac yet. If you try it, please report how it went in an issue.
+Download the installer for your system from the [latest release](../../releases/latest):
 
-### Build from source
+| System | Installer | Status |
+|---|---|---|
+| Windows (x64) | `.exe` (recommended) or `.msi` | Tested |
+| Linux (x64, glibc 2.35+, e.g. Ubuntu 22.04+) | `.deb` or `.rpm` | Built by CI |
+| macOS (Apple silicon) | `.dmg` | **Not yet tested on a Mac** |
 
-Requirements: [uv](https://docs.astral.sh/uv/), Node.js 22, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
+The installers aren't code-signed yet:
+
+- **Windows:** SmartScreen will warn you. Click **More info**, then **Run anyway**.
+- **macOS:** open the app the first time with right-click → **Open**. If you try the macOS build,
+  please [open an issue](../../issues) and tell us how it went.
+
+The installer contains the app and its Python backend. The conversion engines are downloaded
+separately, from **Conversion Settings** in the app, when you first need them.
+
+### Requirements
+
+- **Disk space:** each engine takes roughly 2.5–4 GB on CPU, or 7–9 GB with GPU support,
+  including its models.
+- **GPU (optional):** an NVIDIA GPU with CUDA makes conversion much faster. Docling is usable on a
+  CPU; MinerU and Marker are slow without a GPU.
+- **Internet:** only to download engines, models and tokenizers. Conversion itself works offline.
+
+## Quick start
+
+1. Open the app, go to **Conversion Settings** and install an engine. **Docling** is a good first
+   choice if you don't have a GPU.
+2. On the **Convert** screen, pick (or drag in) a folder of PDFs and an output folder.
+3. Choose a profile and, if you like, an optimization mode, then start the conversion.
+4. Open any finished file in **Preview** to compare it with the PDF, or check the
+   **Quality Report** to see which files need a closer look.
+
+## Choosing an engine
+
+Engines differ from document to document, so the app doesn't pick a winner for you. Try two on
+a few of your own PDFs and compare them in Preview, or run the reproducible
+[benchmark](benchmarks/README.md) included in the repository.
+
+| Engine | Hardware | License |
+|---|---|---|
+| [Docling](https://github.com/docling-project/docling) | Works well on a CPU; faster with a GPU | MIT; models Apache-2.0 / CDLA-Permissive-2.0 |
+| [MinerU](https://github.com/opendatalab/MinerU) | Slow on a CPU; a GPU is recommended | Apache-2.0 with additional terms for very large commercial use |
+| [Marker](https://github.com/datalab-to/marker) | Slow on a CPU; a GPU is recommended | Apache-2.0; model weights free for research, personal use and smaller organizations |
+
+The app shows each engine's license before installing it. If you use the app commercially, read
+the MinerU and Marker terms first. Details are in [docs/licenses.md](docs/licenses.md).
+
+## Command line
+
+Everything the app does is also available from the `dataopt` CLI, which is handy for scripts
+and batch jobs. From `backend/` in a source checkout:
 
 ```sh
-# Development: hot reload, the backend runs from the source tree
+uv run dataopt engines install docling
+uv run dataopt convert ~/Papers ~/Papers_MD --engine docling --profile balanced --optimize rules
+uv run dataopt quality ~/Papers_MD -o quality-report.md
+uv run dataopt tokenizers download o200k_base
+uv run dataopt tokens ~/Papers_MD --tokenizer o200k_base
+```
+
+See the [CLI reference](docs/architecture.md#cli) for every command and option.
+
+## Where your data goes
+
+Your output folder contains only the final Markdown files. Everything else (raw engine output,
+quality data, optimization records and job history) is kept in the app's data folder:
+
+- **Windows:** `%LOCALAPPDATA%\data-optimizer-for-ai`
+- **Linux:** `~/.local/share/data-optimizer-for-ai`
+- **macOS:** `~/Library/Application Support/data-optimizer-for-ai`
+
+Nothing leaves your computer unless you set up a remote AI provider yourself, and that requires
+an explicit opt-in.
+
+## Building from source
+
+You'll need [uv](https://docs.astral.sh/uv/), Node.js 22, Rust (stable) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
+
+```sh
+# Development, with hot reload; the backend runs from the source tree
 cd apps/desktop && npm ci && npm run tauri dev
 
-# Installers: bundle the Python backend, then build
+# Release installers: bundle the Python backend, then build
 python3 packaging/build_backend.py
 cd apps/desktop && npm ci && npm run tauri -- build --config src-tauri/tauri.release.conf.json
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the design, the packaging details and the checks CI runs.
+The project is a Tauri 2 + React desktop app talking to a local Python (FastAPI) backend. Each
+engine runs in its own isolated environment behind a common adapter interface, so adding a new
+engine doesn't touch the rest of the app. [docs/architecture.md](docs/architecture.md) covers
+the design, the processing pipeline, the quality checks and the packaging.
+
+```
+apps/desktop/   desktop app (Tauri 2, React, TypeScript, Tailwind, shadcn/ui)
+backend/        Python backend: core pipeline, engine SDK, server and CLI, engine adapters
+benchmarks/     reproducible engine benchmark with ground-truth documents
+docs/           architecture and license documentation
+packaging/      release build scripts
+```
+
+## Roadmap
+
+Version 0.1 focuses on **PDF → Markdown**. Planned next:
+
+- More input formats: DOCX, PPTX, XLSX, HTML, EPUB
+- Signed installers, Intel macOS and Linux ARM builds
+- Linking extracted images from the exported Markdown
+- More AI-assisted tasks, such as semantic deduplication
+
+See the [changelog](CHANGELOG.md) for what's in each release.
+
+## Contributing
+
+Bug reports, test results (especially from macOS) and ideas are very welcome. Please
+[open an issue](../../issues). If you're reporting a conversion problem, include the engine,
+the profile and, if you can share it, the PDF.
+
+## License
+
+Data Optimizer for AI is released under the [MIT License](LICENSE). The conversion engines and
+their models are separate downloads under their own licenses; see
+[docs/licenses.md](docs/licenses.md).
