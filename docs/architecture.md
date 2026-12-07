@@ -341,7 +341,7 @@ runs (Marker takes no password).
 | # | Stage | Notes |
 |---|---|---|
 | 1–2 | scan, manifest | `dataopt.core.scanner` |
-| – | prepare | case-collision → failed; existing output → skipped (unless overwrite) |
+| – | prepare | case-collision → failed; existing output → another engine's copy or skipped, see Existing output |
 | 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted PDFs fail here |
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
@@ -762,6 +762,7 @@ or `DATAOPT_DATA_DIR`), keyed by a hash of the folder's resolved path:
                                   ai/<task>.md       AI task result, never exported (see AI-assisted optimization)
                                   ai/<task>.json     its record: provider, checks per paragraph, usage
                                   images/ assets/ extracted images (engine-specific name)
+<data>/outputs/<key>/variants/<engine>/<rel.pdf>/   the same, for a `Name (engine).md` copy
 <data>/outputs/<key>/reports/<job_id>.json    job report (per-file results, summary)
 <data>/outputs/<key>/tmp/                     staging, removed after each file and job
 <data>/tokenizers/<id>.tiktoken               downloaded tokenizer vocabularies (SHA-256 pinned)
@@ -773,6 +774,32 @@ are future Settings features). Folders converted by earlier builds kept this dat
 `<output>/.dataopt/`; it is not migrated and can be deleted.
 
 The raw directory keeps the `.pdf` suffix so `Calculus.pdf` never clashes with a folder `Calculus/`.
+
+### Existing output
+
+A file whose Markdown already exists is not skipped just because it exists: converting it with
+another engine keeps both, as `Name.md` and `Name (engine).md` (lowercase engine id), so engines
+can be compared side by side. Which engine made `Name.md` comes from the workspace's `run.json`
+(`dataopt.core.pipeline.stages.choose_output`); a copy's raw output lives under
+`variants/<engine>/`, so neither conversion replaces the other's. A result is identified by its
+source path plus `variant` (the engine of a copy, `null` for `Name.md`); every results, quality,
+token and AI endpoint takes an optional `variant` query parameter.
+
+| Situation (Overwrite off) | Result |
+|---|---|
+| `Name (engine).md` exists and the app made it | skipped, `output_exists` |
+| `Name.md` absent | `Name.md` |
+| `Name.md` made by this engine | skipped, `output_exists` |
+| `Name.md` with no record of its engine (made by hand, or by an earlier build) | skipped, `output_exists_unknown_engine` |
+| `Name.md` by another engine, `Name (engine).md` is another PDF's output | skipped, `variant_name_taken` |
+| `Name.md` by another engine, `Name (engine).md` exists with no record | skipped, `variant_exists_unknown_engine` |
+| `Name.md` by another engine | `Name (engine).md` |
+
+With Overwrite on, the engine's own `Name (engine).md` is replaced when the app made it, else
+`Name.md`. Files the app has no record of are never replaced unless Overwrite is on, and a
+`Name (engine).md` with no record never at all. The choice is made again with the engine that
+actually ran, so a fallback is named after itself; when its target already exists the file is
+skipped with a `fallback_output_exists` warning.
 Known gap: exported Markdown does not link extracted assets yet (`assets_not_exported` warning).
 
 ## CLI

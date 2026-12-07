@@ -23,6 +23,7 @@ import {
   type JobFileStatus,
   type JobStatus,
 } from "@/api/client";
+import { resultLabel } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { QualityBadge } from "@/components/QualityBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,7 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
-import { isActive, processedFiles } from "@/jobs/state";
+import { isActive, processedFiles, skipText } from "@/jobs/state";
 import { baseName, formatDuration, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,13 @@ const JOB_STATUS: Record<JobStatus, { label: string; className: string }> = {
 };
 
 /** The jobs, newest first: shown beside the files on the Convert screen. */
-export function QueuePanel({ onPreview }: { onPreview: (output: string, file: string) => void }) {
+type PreviewFile = (file: string, variant?: string | null) => void;
+
+export function QueuePanel({
+  onPreview,
+}: {
+  onPreview: (output: string, file: string, variant?: string | null) => void;
+}) {
   const { client } = useBackend();
   const { jobs, seq, connection, connectionError } = useJobs();
   const waiting = jobs.some((j) => j.status === "queued");
@@ -86,7 +93,7 @@ function JobCard({
 }: {
   job: Job;
   client: ApiClient;
-  onPreview: (output: string, file: string) => void;
+  onPreview: (output: string, file: string, variant?: string | null) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -241,7 +248,7 @@ function JobCard({
           <JobFiles
             job={job}
             client={client}
-            onPreview={(file) => onPreview(job.output_root, file)}
+            onPreview={(file, variant) => onPreview(job.output_root, file, variant)}
           />
         )}
       </CardContent>
@@ -275,7 +282,7 @@ function JobFiles({
 }: {
   job: Job;
   client: ApiClient;
-  onPreview: (file: string) => void;
+  onPreview: PreviewFile;
 }) {
   const [files, setFiles] = useState<JobFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -315,7 +322,7 @@ function JobFiles({
   );
 }
 
-function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string) => void }) {
+function FileRow({ file, onPreview }: { file: JobFile; onPreview: PreviewFile }) {
   const result = file.result;
   const warnings = (result?.warnings.length ?? 0) + (result?.engine_warnings.length ?? 0);
   const details = [
@@ -328,8 +335,11 @@ function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string)
     <li className="grid min-w-0 gap-0.5 rounded px-1 py-0.5 hover:bg-muted">
       <div className="flex min-w-0 items-center gap-2">
         {FILE_ICONS[file.status]}
-        <span className="min-w-0 flex-1 truncate font-mono" title={file.relative_path}>
-          {file.relative_path}
+        <span
+          className="min-w-0 flex-1 truncate font-mono"
+          title={result?.variant ? result.output_relative_path : file.relative_path}
+        >
+          {resultLabel(file.relative_path, result?.variant)}
         </span>
         {file.status === "converted" && (
           <Button
@@ -338,7 +348,7 @@ function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string)
             className="size-5 shrink-0"
             title="Preview"
             aria-label={`Preview ${file.relative_path}`}
-            onClick={() => onPreview(file.relative_path)}
+            onClick={() => onPreview(file.relative_path, result?.variant)}
           >
             <Columns2 className="size-3.5" />
           </Button>
@@ -361,7 +371,9 @@ function FileRow({ file, onPreview }: { file: JobFile; onPreview: (file: string)
         </div>
       )}
       {result?.skip_reason && (
-        <p className="pl-6 break-words text-muted-foreground">Skipped: {result.skip_reason}</p>
+        <p className="pl-6 break-words text-muted-foreground">
+          Skipped: {skipText(result.skip_reason)}
+        </p>
       )}
       {result?.error && (
         <details className="pl-6 break-words text-destructive">

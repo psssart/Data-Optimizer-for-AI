@@ -42,6 +42,8 @@ class AIRun(BaseModel):
     """Output folder of the conversion."""
     file: str
     """Source PDF relative to the input folder (POSIX)."""
+    variant: str | None = None
+    """The engine id of a ``Name (engine).md`` result; ``None`` for ``Name.md``."""
     task: str
     provider: str
     state: AIRunState
@@ -102,6 +104,7 @@ class AIRunManager:
         output: str,
         file: str,
         task: AITask,
+        variant: str | None = None,
         provider: LLMProvider,
         provider_id: str,
         min_chars: int = 200,
@@ -111,9 +114,10 @@ class AIRunManager:
             if self._closed:
                 raise RuntimeError("The AI run manager is closed.")
             for run in self._runs.values():
-                if run.state.active and (run.output, run.file, run.task) == (
+                if run.state.active and (run.output, run.file, run.variant, run.task) == (
                     output,
                     file,
+                    variant,
                     task_id,
                 ):
                     raise AIRunConflict(f"{task_id} is already running for {file}.")
@@ -121,6 +125,7 @@ class AIRunManager:
                 id=uuid.uuid4().hex,
                 output=output,
                 file=file,
+                variant=variant,
                 task=task_id,
                 provider=provider_id,
                 state=AIRunState.QUEUED,
@@ -143,13 +148,16 @@ class AIRunManager:
                 raise AIRunNotFound(run_id)
             return run.model_copy()
 
-    def list(self, output: str | None = None, file: str | None = None) -> list[AIRun]:
-        """Newest first."""
+    def list(
+        self, output: str | None = None, file: str | None = None, variant: str | None = None
+    ) -> list[AIRun]:
+        """Newest first. With ``file``, only the runs on its result named by ``variant``."""
         with self._lock:
             runs = [
                 r.model_copy()
                 for r in reversed(self._runs.values())
-                if (output is None or r.output == output) and (file is None or r.file == file)
+                if (output is None or r.output == output)
+                and (file is None or (r.file, r.variant) == (file, variant))
             ]
         return runs
 

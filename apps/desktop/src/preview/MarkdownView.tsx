@@ -21,6 +21,7 @@ interface AssetSource {
   client: ApiClient;
   output: string;
   file: string;
+  variant?: string | null;
 }
 
 /**
@@ -175,7 +176,9 @@ function AssetImage({
     setFailed(false);
     source.client
       .GET("/api/v1/results/asset", {
-        params: { query: { output: source.output, file: source.file, path } },
+        params: {
+          query: { output: source.output, file: source.file, variant: source.variant, path },
+        },
         parseAs: "blob",
       })
       .then(({ data, response }) => {
@@ -192,7 +195,7 @@ function AssetImage({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [path, source.client, source.output, source.file]);
+  }, [path, source.client, source.output, source.file, source.variant]);
 
   if (!path || failed) {
     return (

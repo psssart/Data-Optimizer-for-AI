@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -505,6 +506,37 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
     assert (raw_dir / "quality.json").is_file()
     response = client.post(f"{API_PREFIX}/results/quality", params={**query, "file": "No.pdf"})
     assert response.status_code == 404
+
+
+def test_results_of_another_engine(client: TestClient, pdf_tree: Path) -> None:
+    """A result stored under ``variants/<engine>`` (as ``Name (engine).md``)."""
+    output = pdf_tree.parent / "out"
+    assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"
+    listed = client.get(f"{API_PREFIX}/results", params={"output": str(output)}).json()
+    raw_dir = Path(listed[0]["raw_dir"])
+    variant_dir = raw_dir.parent.parent / "variants" / "fake-alt" / "Lecture1.pdf"
+    shutil.copytree(raw_dir, variant_dir)
+    run = json.loads((variant_dir / "run.json").read_text())
+    (variant_dir / "run.json").write_text(json.dumps({**run, "engine_id": "fake-alt"}))
+    shutil.copy(output / "Lecture1.md", output / "Lecture1 (fake-alt).md")
+
+    listed = client.get(f"{API_PREFIX}/results", params={"output": str(output)}).json()
+    assert [(r["relative_path"], r["variant"]) for r in listed] == [
+        ("Lecture1.pdf", None),
+        ("Lecture1.pdf", "fake-alt"),
+        ("Math/Calculus.pdf", None),
+    ]
+    assert listed[1]["output_relative_path"] == "Lecture1 (fake-alt).md"
+    query = {"output": str(output), "file": "Lecture1.pdf", "variant": "fake-alt"}
+    detail = client.get(f"{API_PREFIX}/results/file", params=query).json()
+    assert detail["variant"] == "fake-alt" and detail["engine_id"] == "fake-alt"
+    assert detail["export_state"] == "same"
+    assert client.get(f"{API_PREFIX}/results/quality", params=query).status_code == 200
+    assert client.get(f"{API_PREFIX}/results/source", params=query).status_code == 200
+    bad = client.get(f"{API_PREFIX}/results/file", params={**query, "variant": "../x"})
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_path"
+    none = client.get(f"{API_PREFIX}/results/file", params={**query, "variant": "other"})
+    assert none.status_code == 404
 
 
 def test_quality_report(client: TestClient, pdf_tree: Path, tmp_path: Path) -> None:

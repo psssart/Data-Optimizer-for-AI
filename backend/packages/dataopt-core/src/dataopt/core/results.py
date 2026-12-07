@@ -39,7 +39,7 @@ from dataopt.core.pipeline.stages import DOCUMENT_JSON, RAW_MARKDOWN, RUN_JSON
 from dataopt.core.qa import QaInputError, QualityReport, QualitySummary, check_raw_dir, read_report
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.segments import MarkdownSegment, PageMapping, segment_markdown
-from dataopt.core.workspace import Workspace, workspace_for
+from dataopt.core.workspace import Workspace, valid_variant, workspace_for
 from dataopt.engine_sdk.models import Block, EngineWarning
 
 _JOB_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
@@ -77,6 +77,9 @@ class ResultSummary(BaseModel):
 
     relative_path: str
     """Source path relative to the input root (POSIX), e.g. ``Math/Calculus.pdf``."""
+    variant: str | None = None
+    """The engine id of ``Name (engine).md``, a conversion kept next to another engine's;
+    ``None`` for ``Name.md``. A result is named by its source path and variant."""
     output_relative_path: str
     raw_dir: str
     """Absolute path of the raw output directory, in the app data directory."""
@@ -142,15 +145,23 @@ def _workspace(data_dir: Path, output_root: Path) -> Workspace:
     return workspace_for(data_dir, root)
 
 
-def _raw_dir(workspace: Workspace, relative: PurePosixPath) -> Path:
-    base = workspace.raw_root.resolve()
+def checked_variant(variant: str | None) -> str | None:
+    if variant is not None and not valid_variant(variant):
+        raise ResultError("invalid_path", f"Not an engine id: {variant!r}")
+    return variant
+
+
+def _raw_dir(workspace: Workspace, relative: PurePosixPath, variant: str | None = None) -> Path:
+    variant = checked_variant(variant)
+    root = workspace.raw_root if variant is None else workspace.variants_root / variant
+    base = root.resolve()
     path = base.joinpath(*relative.parts)
     try:
         resolved = path.resolve(strict=True)
     except OSError as exc:
         raise ResultError(
             "result_not_found",
-            f"{relative} has not been converted into {workspace.output_root}.",
+            f"{_name(relative, variant)} has not been converted into {workspace.output_root}.",
         ) from exc
     if not resolved.is_relative_to(base) or resolved == base:
         raise ResultError("invalid_path", f"{relative} points outside the results folder.")
@@ -174,7 +185,23 @@ def results_with_reports(
 ) -> list[tuple[ResultSummary, QualityReport | None]]:
     """:func:`list_results` with each file's full quality report (``None``: never checked)."""
     workspace = _workspace(data_dir, output_root)
-    base = workspace.raw_root
+    roots: list[tuple[Path, str | None]] = [(workspace.raw_root, None)]
+    if workspace.variants_root.is_dir():
+        roots += [
+            (path, path.name)
+            for path in sorted(workspace.variants_root.iterdir())
+            if path.is_dir() and valid_variant(path.name)
+        ]
+    results: list[tuple[ResultSummary, QualityReport | None]] = []
+    for base, variant in roots:
+        results += _walk_results(base, variant)
+    results.sort(key=lambda r: (r[0].relative_path, r[0].variant or ""))
+    return results
+
+
+def _walk_results(
+    base: Path, variant: str | None
+) -> list[tuple[ResultSummary, QualityReport | None]]:
     if not base.is_dir():
         return []
     results: list[tuple[ResultSummary, QualityReport | None]] = []
@@ -190,9 +217,13 @@ def results_with_reports(
         except ResultError:
             continue
         quality = read_report(Path(directory))
-        results.append((_summary(relative, record, Path(directory), quality), quality))
-    results.sort(key=lambda r: r[0].relative_path)
+        summary = _summary(relative, record, Path(directory), quality, variant=variant)
+        results.append((summary, quality))
     return results
+
+
+def _name(relative: PurePosixPath, variant: str | None) -> str:
+    return str(relative) if variant is None else f"{relative} ({variant})"
 
 
 def _read_run(raw_dir: Path) -> RunRecord:
@@ -208,6 +239,8 @@ def _summary(
     raw_dir: Path,
     quality: QualityReport | None = None,
     optimization: OptimizationRecord | None = None,
+    *,
+    variant: str | None = None,
 ) -> ResultSummary:
     profile = record.options.get("convert", {}).get("profile")
     if quality is None:
@@ -216,7 +249,8 @@ def _summary(
         optimization = read_optimization(raw_dir)
     return ResultSummary(
         relative_path=str(relative),
-        output_relative_path=output_relative_path(str(relative)),
+        variant=variant,
+        output_relative_path=output_relative_path(str(relative), variant),
         raw_dir=str(raw_dir),
         job_id=record.job_id,
         converted_at=record.converted_at,
@@ -236,11 +270,13 @@ def _summary(
 # --- one result -----------------------------------------------------------------------
 
 
-def load_result(data_dir: Path, output_root: Path, relative_path: str) -> ResultDetail:
+def load_result(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> ResultDetail:
     """The raw Markdown of one converted file, split by source page, with its provenance."""
     workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
-    raw_dir = _raw_dir(workspace, relative)
+    raw_dir = _raw_dir(workspace, relative, variant)
     record = _read_run(raw_dir)
     try:
         markdown = (raw_dir / RAW_MARKDOWN).read_text(encoding="utf-8")
@@ -253,9 +289,9 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
     quality = read_report(raw_dir)
     optimization = read_optimization(raw_dir)
     optimized = read_optimized(raw_dir, optimization)
-    summary = _summary(relative, record, raw_dir, quality, optimization)
+    summary = _summary(relative, record, raw_dir, quality, optimization, variant=variant)
     report = _read_report(workspace, record.job_id)
-    file_result = _file_result(report, summary.relative_path)
+    file_result = _file_result(report, summary.relative_path, variant)
     source = _source_path(report, relative)
     segments, mapping = segment_markdown(markdown, blocks)
     return ResultDetail(
@@ -278,22 +314,26 @@ def load_result(data_dir: Path, output_root: Path, relative_path: str) -> Result
     )
 
 
-def result_dir(data_dir: Path, output_root: Path, relative_path: str) -> Path:
+def result_dir(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> Path:
     """The raw directory of one converted file (with a readable ``run.json``)."""
     workspace = _workspace(data_dir, output_root)
-    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path), variant)
     _read_run(raw_dir)
     return raw_dir
 
 
-def check_result(data_dir: Path, output_root: Path, relative_path: str) -> QualityReport:
+def check_result(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> QualityReport:
     """Run the quality checks again on a stored conversion (and store the new report).
 
     Checks only read the stored raw output, so this works for results converted before
     the checks existed or changed, without the engine or the PDF.
     """
     workspace = _workspace(data_dir, output_root)
-    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path), variant)
     _read_run(raw_dir)
     try:
         return check_raw_dir(raw_dir)
@@ -301,23 +341,27 @@ def check_result(data_dir: Path, output_root: Path, relative_path: str) -> Quali
         raise ResultError("result_invalid", str(exc)) from exc
 
 
-def stored_report(data_dir: Path, output_root: Path, relative_path: str) -> QualityReport:
+def stored_report(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> QualityReport:
     """The stored quality report of a converted file, without checking it again."""
     workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
-    raw_dir = _raw_dir(workspace, relative)
+    raw_dir = _raw_dir(workspace, relative, variant)
     _read_run(raw_dir)
     report = read_report(raw_dir)
     if report is None:
-        raise ResultError("not_checked", f"{relative} has not been checked yet.")
+        raise ResultError("not_checked", f"{_name(relative, variant)} has not been checked yet.")
     return report
 
 
-def source_pdf(data_dir: Path, output_root: Path, relative_path: str) -> Path:
+def source_pdf(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> Path:
     """The source PDF of a converted file, as recorded by its job report."""
     workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
-    record = _read_run(_raw_dir(workspace, relative))
+    record = _read_run(_raw_dir(workspace, relative, variant))
     source = _source_path(_read_report(workspace, record.job_id), relative)
     if source is None:
         raise ResultError(
@@ -340,11 +384,11 @@ IMAGE_TYPES: dict[str, str] = {
 
 
 def result_asset(
-    data_dir: Path, output_root: Path, relative_path: str, asset: str
+    data_dir: Path, output_root: Path, relative_path: str, asset: str, variant: str | None = None
 ) -> tuple[Path, str]:
     """An image the raw Markdown links to, relative to its raw directory, and its type."""
     workspace = _workspace(data_dir, output_root)
-    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path))
+    raw_dir = _raw_dir(workspace, checked_relative_path(relative_path), variant)
     asset_path = checked_relative_path(asset)
     media_type = IMAGE_TYPES.get(asset_path.suffix.lower())
     if media_type is None:
@@ -370,10 +414,15 @@ def _read_report(workspace: Workspace, job_id: str) -> JobReport | None:
         return None
 
 
-def _file_result(report: JobReport | None, relative_path: str) -> FileResult | None:
+def _file_result(
+    report: JobReport | None, relative_path: str, variant: str | None
+) -> FileResult | None:
     if report is None:
         return None
-    return next((f for f in report.files if f.relative_path == relative_path), None)
+    return next(
+        (f for f in report.files if (f.relative_path, f.variant) == (relative_path, variant)),
+        None,
+    )
 
 
 def _source_path(report: JobReport | None, relative: PurePosixPath) -> Path | None:

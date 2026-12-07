@@ -36,7 +36,8 @@ export interface paths {
         };
         /**
          * Ai Runs
-         * @description Runs since the backend started, newest first (optionally of one file).
+         * @description Runs since the backend started, newest first (optionally of one file: its
+         *     ``Name.md``, or with ``variant`` its ``Name (engine).md``).
          */
         get: operations["ai_runs_api_v1_ai_runs_get"];
         put?: never;
@@ -734,6 +735,8 @@ export interface components {
             path: string;
             /** Task */
             task: string;
+            /** Variant */
+            variant?: string | null;
         };
         /** AIRecord */
         AIRecord: {
@@ -839,6 +842,8 @@ export interface components {
             task: string;
             /** Total */
             total?: number | null;
+            /** Variant */
+            variant?: string | null;
         };
         /** AIRunRequest */
         AIRunRequest: {
@@ -858,6 +863,8 @@ export interface components {
             provider?: string | null;
             /** Task */
             task: string;
+            /** Variant */
+            variant?: string | null;
         };
         /**
          * AIRunState
@@ -1335,6 +1342,8 @@ export interface components {
             /** Relative Path */
             relative_path: string;
             status: components["schemas"]["CheckStatus"] | null;
+            /** Variant */
+            variant?: string | null;
         };
         /** FileResult */
         FileResult: {
@@ -1378,6 +1387,8 @@ export interface components {
             status: components["schemas"]["FileStatus"];
             text_layer?: components["schemas"]["TextLayer"] | null;
             tokens?: components["schemas"]["TokenCounts"] | null;
+            /** Variant */
+            variant?: string | null;
             /**
              * Warnings
              * @default []
@@ -1400,6 +1411,8 @@ export interface components {
             page_count: number;
             /** Relative Path */
             relative_path: string;
+            /** Variant */
+            variant?: string | null;
         };
         /** FileUpdatedEvent */
         FileUpdatedEvent: {
@@ -2251,6 +2264,8 @@ export interface components {
             /** Source Size Bytes */
             source_size_bytes: number | null;
             source_state: components["schemas"]["SourceState"];
+            /** Variant */
+            variant?: string | null;
         };
         /**
          * ResultSummary
@@ -2291,6 +2306,8 @@ export interface components {
             source_modified_at: string;
             /** Source Size Bytes */
             source_size_bytes: number | null;
+            /** Variant */
+            variant?: string | null;
         };
         /**
          * RunStatus
@@ -2630,6 +2647,8 @@ export interface operations {
             query?: {
                 output?: string | null;
                 file?: string | null;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -3947,6 +3966,8 @@ export interface operations {
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
                 path: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4020,6 +4041,8 @@ export interface operations {
                 output: string;
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4091,6 +4114,8 @@ export interface operations {
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
                 task: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4232,6 +4257,8 @@ export interface operations {
                 file: string;
                 /** @description Tokenizer id; the one in the settings when omitted. */
                 tokenizer?: string | null;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4311,6 +4338,8 @@ export interface operations {
                 output: string;
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4381,6 +4410,8 @@ export interface operations {
                 output: string;
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;
@@ -4659,6 +4690,8 @@ export interface operations {
                 output: string;
                 /** @description Source PDF relative to the input folder (POSIX). */
                 file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
             };
             header?: never;
             path?: never;

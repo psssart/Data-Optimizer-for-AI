@@ -343,7 +343,11 @@ class JobQueue:
             elif isinstance(event, FileFinished):
                 result = event.result
                 file = active.files[event.index].model_copy(
-                    update={"status": JobFileStatus(result.status.value), "result": result}
+                    update={
+                        "status": JobFileStatus(result.status.value),
+                        "output_relative_path": result.output_relative_path,
+                        "result": result,
+                    }
                 )
                 self._set_file(active, file)
                 still_current = active.job.current

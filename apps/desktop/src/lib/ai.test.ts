@@ -81,5 +81,8 @@ describe("ai", () => {
     expect(defaultAIPath("C:\\out", "Math/Calc.PDF", "compress")).toBe(
       "C:\\out\\Math\\Calc.compress.md",
     );
+    expect(defaultAIPath("/out", "Lecture1.pdf", "compress", "marker")).toBe(
+      "/out/Lecture1 (marker).compress.md",
+    );
   });
 });

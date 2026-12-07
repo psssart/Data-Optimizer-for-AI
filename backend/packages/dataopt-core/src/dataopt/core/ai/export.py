@@ -16,6 +16,7 @@ def export_ai_result(
     relative_path: str,
     task: AITask,
     destination: Path,
+    variant: str | None = None,
 ) -> Path:
     """Write the stored result of ``task`` on one converted file to ``destination``.
 
@@ -23,7 +24,7 @@ def export_ai_result(
     one of the folder's converted Markdown files: the export of a conversion is only ever
     written by a conversion. A stale result is saved as it is; the caller says so.
     """
-    raw_dir = result_dir(data_dir, output_root, relative_path)
+    raw_dir = result_dir(data_dir, output_root, relative_path, variant)
     found = read_ai_result(raw_dir, task)
     if found is None:
         raise ResultError("no_ai_result", f"No {task.info().id} result for {relative_path}.")

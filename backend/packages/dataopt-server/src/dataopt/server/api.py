@@ -217,6 +217,8 @@ class ReportExportResponse(BaseModel):
 class AIRunRequest(BaseModel):
     output: Path
     file: str
+    variant: str | None = None
+    """The engine id of a ``Name (engine).md`` result; ``None`` for ``Name.md``."""
     task: str
     provider: str | None = None
     """A configured provider id; the default provider when omitted."""
@@ -227,6 +229,7 @@ class AIRunRequest(BaseModel):
 class AIExportRequest(BaseModel):
     output: Path
     file: str
+    variant: str | None = None
     task: str
     path: Path
     """Absolute ``.md`` destination chosen by the user."""
@@ -667,6 +670,13 @@ def create_app(config: ServerConfig) -> FastAPI:
     FileParam = Annotated[
         str, Query(min_length=1, description="Source PDF relative to the input folder (POSIX).")
     ]
+    VariantParam = Annotated[
+        str | None,
+        Query(
+            description="Engine id of a ``Name (engine).md`` result, a conversion kept next "
+            "to another engine's; omitted for ``Name.md``."
+        ),
+    ]
     result_errors: dict[int | str, dict[str, Any]] = {
         404: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
@@ -685,10 +695,10 @@ def create_app(config: ServerConfig) -> FastAPI:
     @private.get(
         "/results/file", response_model=ResultDetail, tags=["results"], responses=result_errors
     )
-    def result(output: OutputParam, file: FileParam) -> ResultDetail:
+    def result(output: OutputParam, file: FileParam, variant: VariantParam = None) -> ResultDetail:
         """Raw Markdown split by source page, provenance, warnings, source state."""
         try:
-            return load_result(services.data_dir, output, file)
+            return load_result(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
 
@@ -698,13 +708,15 @@ def create_app(config: ServerConfig) -> FastAPI:
         tags=["results"],
         responses=result_errors,
     )
-    def recheck_result(output: OutputParam, file: FileParam) -> QualityReport:
+    def recheck_result(
+        output: OutputParam, file: FileParam, variant: VariantParam = None
+    ) -> QualityReport:
         """Run the quality checks again on a converted file and store the new report.
 
         Checks read only the stored raw output: no engine runs and the PDF is not opened.
         """
         try:
-            return check_result(services.data_dir, output, file)
+            return check_result(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
 
@@ -714,10 +726,12 @@ def create_app(config: ServerConfig) -> FastAPI:
         tags=["results"],
         responses=result_errors,
     )
-    def result_quality(output: OutputParam, file: FileParam) -> QualityReport:
+    def result_quality(
+        output: OutputParam, file: FileParam, variant: VariantParam = None
+    ) -> QualityReport:
         """The stored quality report of a converted file (404 ``not_checked`` when none)."""
         try:
-            return stored_report(services.data_dir, output, file)
+            return stored_report(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
 
@@ -821,6 +835,7 @@ def create_app(config: ServerConfig) -> FastAPI:
         file: FileParam,
         settings: Annotated[Settings, Depends(current_settings)],
         tokenizer: TokenizerParam = None,
+        variant: VariantParam = None,
     ) -> TokenCounts:
         """Estimated tokens of one converted file (not API usage)."""
         try:
@@ -830,6 +845,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 file,
                 services.tokenizers,
                 tokenizer or settings.tokens.tokenizer,
+                variant,
             )
         except TokenizerError as exc:
             raise _tokenizer_error(exc) from exc
@@ -858,12 +874,14 @@ def create_app(config: ServerConfig) -> FastAPI:
         tags=["results", "ai"],
         responses=result_errors,
     )
-    def result_file_ai(output: OutputParam, file: FileParam, task: str) -> AIResult:
+    def result_file_ai(
+        output: OutputParam, file: FileParam, task: str, variant: VariantParam = None
+    ) -> AIResult:
         """The stored result of an AI task on one converted file (never exported)."""
         if task not in TASKS:
             raise ApiError(404, "unknown_task", f"Unknown AI task: {task}")
         try:
-            raw_dir = result_dir(services.data_dir, output, file)
+            raw_dir = result_dir(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
         found = read_ai_result(raw_dir, TASKS[task])
@@ -896,7 +914,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 )
             raise ApiError(404, "unknown_provider", f"No provider {request.provider!r}.")
         try:
-            raw_dir = result_dir(services.data_dir, request.output, request.file)
+            raw_dir = result_dir(services.data_dir, request.output, request.file, request.variant)
             provider = open_provider(config)
         except ResultError as exc:
             raise _result_error(exc) from exc
@@ -907,6 +925,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 raw_dir=raw_dir,
                 output=str(request.output),
                 file=request.file,
+                variant=request.variant,
                 task=TASKS[request.task],
                 provider=provider,
                 provider_id=config.id,
@@ -919,9 +938,11 @@ def create_app(config: ServerConfig) -> FastAPI:
     def ai_runs(
         output: Annotated[Path | None, Query()] = None,
         file: Annotated[str | None, Query()] = None,
+        variant: VariantParam = None,
     ) -> list[AIRun]:
-        """Runs since the backend started, newest first (optionally of one file)."""
-        return services.ai_runs.list(None if output is None else str(output), file)
+        """Runs since the backend started, newest first (optionally of one file: its
+        ``Name.md``, or with ``variant`` its ``Name (engine).md``)."""
+        return services.ai_runs.list(None if output is None else str(output), file, variant)
 
     @private.get(
         "/ai/runs/{run_id}",
@@ -960,7 +981,12 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise ApiError(404, "unknown_task", f"Unknown AI task: {request.task}")
         try:
             path = export_ai_result(
-                services.data_dir, request.output, request.file, TASKS[request.task], request.path
+                services.data_dir,
+                request.output,
+                request.file,
+                TASKS[request.task],
+                request.path,
+                request.variant,
             )
         except ResultError as exc:
             raise _result_error(exc) from exc
@@ -977,10 +1003,12 @@ def create_app(config: ServerConfig) -> FastAPI:
             200: {"content": {"application/pdf": binary}},
         },
     )
-    def result_source(output: OutputParam, file: FileParam) -> FileResponse:
+    def result_source(
+        output: OutputParam, file: FileParam, variant: VariantParam = None
+    ) -> FileResponse:
         """The source PDF of a converted file. Only the path recorded by its job is served."""
         try:
-            path = source_pdf(services.data_dir, output, file)
+            path = source_pdf(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return FileResponse(
@@ -997,11 +1025,14 @@ def create_app(config: ServerConfig) -> FastAPI:
         },
     )
     def result_asset_file(
-        output: OutputParam, file: FileParam, path: Annotated[str, Query(min_length=1)]
+        output: OutputParam,
+        file: FileParam,
+        path: Annotated[str, Query(min_length=1)],
+        variant: VariantParam = None,
     ) -> FileResponse:
         """An image linked from a result's raw Markdown, relative to its raw directory."""
         try:
-            asset, media_type = result_asset(services.data_dir, output, file, path)
+            asset, media_type = result_asset(services.data_dir, output, file, path, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
         return FileResponse(asset, media_type=media_type, headers={"Cache-Control": "no-store"})

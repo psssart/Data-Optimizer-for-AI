@@ -23,6 +23,7 @@ import {
   type FolderQualityReport,
   type QualityReport,
 } from "@/api/client";
+import { resultKey, resultLabel } from "@/api/useResults";
 import { useTokenizers } from "@/api/useTokenizers";
 import { useBackend } from "@/backend/BackendContext";
 import { FindingsList } from "@/components/FindingsList";
@@ -125,7 +126,7 @@ export function QualityScreen({
 }: {
   output: string;
   onOutputChange: (output: string) => void;
-  onOpen: (output: string, file: string, page?: number) => void;
+  onOpen: (output: string, file: string, variant?: string | null, page?: number) => void;
 }) {
   const { client } = useBackend();
   const [draft, setDraft] = useState(output);
@@ -187,19 +188,21 @@ export function QualityScreen({
     if (!client || !folder || stale.length === 0) return;
     cancelRef.current = false;
     setRunning(true);
-    const queue = stale.map((file) => file.relative_path);
+    const queue = stale.map((file) => ({ file: file.relative_path, variant: file.variant }));
     const progress: RecheckProgress = { done: 0, total: queue.length, current: null, failures: [] };
     setRecheck({ ...progress });
-    for (const file of queue) {
+    for (const { file, variant } of queue) {
       if (cancelRef.current) break;
-      progress.current = file;
+      progress.current = resultLabel(file, variant);
       setRecheck({ ...progress });
       try {
         await call(
-          client.POST("/api/v1/results/quality", { params: { query: { output: folder, file } } }),
+          client.POST("/api/v1/results/quality", {
+            params: { query: { output: folder, file, variant } },
+          }),
         );
       } catch (exc) {
-        progress.failures.push(`${file}: ${describeError(exc)}`);
+        progress.failures.push(`${resultLabel(file, variant)}: ${describeError(exc)}`);
       }
       progress.done += 1;
       setRecheck({ ...progress });
@@ -413,29 +416,36 @@ export function QualityScreen({
                   </tr>
                 </thead>
                 <tbody>
-                  {files.map((file) => (
-                    <Fragment key={file.relative_path}>
-                      <FileRow
-                        file={file}
-                        checks={report.checks}
-                        open={expanded.has(file.relative_path)}
-                        onToggle={() => toggle(file.relative_path)}
-                        onPreview={() => folder && onOpen(folder, file.relative_path)}
-                      />
-                      {expanded.has(file.relative_path) && client && folder && (
-                        <tr className="border-t bg-muted/20">
-                          <td colSpan={5} className="px-3 py-2">
-                            <FileFindings
-                              client={client}
-                              output={folder}
-                              file={file}
-                              onPage={(page) => onOpen(folder, file.relative_path, page)}
-                            />
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  ))}
+                  {files.map((file) => {
+                    const key = resultKey(file.relative_path, file.variant);
+                    return (
+                      <Fragment key={key}>
+                        <FileRow
+                          file={file}
+                          checks={report.checks}
+                          open={expanded.has(key)}
+                          onToggle={() => toggle(key)}
+                          onPreview={() =>
+                            folder && onOpen(folder, file.relative_path, file.variant)
+                          }
+                        />
+                        {expanded.has(key) && client && folder && (
+                          <tr className="border-t bg-muted/20">
+                            <td colSpan={5} className="px-3 py-2">
+                              <FileFindings
+                                client={client}
+                                output={folder}
+                                file={file}
+                                onPage={(page) =>
+                                  onOpen(folder, file.relative_path, file.variant, page)
+                                }
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                   {files.length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
@@ -658,7 +668,7 @@ function FileRow({
               !expandable && "invisible",
             )}
           />
-          <span className="break-all">{file.relative_path}</span>
+          <span className="break-all">{resultLabel(file.relative_path, file.variant)}</span>
         </button>
         <div className="mt-0.5 pl-[18px] text-xs text-muted-foreground">
           {plural(file.page_count, "page")} · {file.engine_id}
@@ -730,7 +740,7 @@ function FileFindings({
     let cancelled = false;
     call(
       client.GET("/api/v1/results/quality", {
-        params: { query: { output, file: file.relative_path } },
+        params: { query: { output, file: file.relative_path, variant: file.variant } },
       }),
     ).then(
       (next) => !cancelled && setReport(next),
@@ -739,7 +749,7 @@ function FileFindings({
     return () => {
       cancelled = true;
     };
-  }, [client, output, file.relative_path, file.qa_version]);
+  }, [client, output, file.relative_path, file.variant, file.qa_version]);
 
   if (error)
     return (

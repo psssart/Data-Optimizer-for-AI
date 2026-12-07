@@ -39,8 +39,9 @@ from dataopt.core.pipeline.models import (
     Stage,
 )
 from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
+from dataopt.core.scanner import output_relative_path
 from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
-from dataopt.core.workspace import Workspace
+from dataopt.core.workspace import Workspace, valid_variant
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
     ConvertedDocument,
@@ -76,7 +77,11 @@ def new_staging_dir(workspace: Workspace) -> Path:
 
 
 def precheck_entry(
-    manifest: Manifest, entry: ManifestEntry, existing_output: ExistingOutput
+    manifest: Manifest,
+    entry: ManifestEntry,
+    existing_output: ExistingOutput,
+    workspace: Workspace,
+    engine_id: str,
 ) -> tuple[FileStatus, FileError | None, str | None] | None:
     """Decide whether an entry needs no conversion. ``None`` means: convert it."""
     if EntryIssue.OUTPUT_COLLISION in entry.issues:
@@ -90,9 +95,97 @@ def precheck_entry(
             ),
             None,
         )
-    if existing_output is ExistingOutput.SKIP and manifest.output_path(entry).exists():
-        return FileStatus.SKIPPED, None, "output_exists"
+    target = choose_output(manifest, workspace, entry, engine_id, existing_output)
+    if isinstance(target, str):
+        return FileStatus.SKIPPED, None, target
     return None
+
+
+@dataclass(frozen=True)
+class OutputTarget:
+    """Where the Markdown of one conversion goes."""
+
+    output_relative_path: str
+    variant: str | None = None
+    """The engine id of ``Name (engine).md``; ``None`` for ``Name.md``."""
+
+
+SKIP_REASONS: dict[str, str] = {
+    "output_exists": "The Markdown of this engine already exists.",
+    "output_exists_unknown_engine": "The Markdown already exists and the app has no record "
+    "of the engine that made it.",
+    "variant_exists_unknown_engine": "The Markdown already exists, made by another engine, "
+    "and so does a file with the name for this engine's copy, which the app has no record "
+    "of.",
+    "variant_name_taken": "The Markdown already exists, made by another engine, and the name "
+    "for this engine's copy belongs to another PDF.",
+}
+"""Why a file was skipped, by ``skip_reason``."""
+
+
+def recorded_engine(
+    workspace: Workspace, relative_path: str, variant: str | None = None
+) -> str | None:
+    """The engine of the stored conversion of a file, from its ``run.json``."""
+    try:
+        record = RunRecord.model_validate_json(
+            (workspace.raw_dir(relative_path, variant) / RUN_JSON).read_bytes()
+        )
+    except (OSError, ValueError):
+        return None
+    return record.engine_id
+
+
+def choose_output(
+    manifest: Manifest,
+    workspace: Workspace,
+    entry: ManifestEntry,
+    engine_id: str,
+    existing_output: ExistingOutput,
+) -> OutputTarget | str:
+    """The output of a conversion by ``engine_id``, or why there is none (a skip reason).
+
+    ``Name.md`` unless it exists. An existing one is overwritten only when asked to; a
+    conversion by another engine goes to ``Name (engine).md``, next to it. Which engine
+    made ``Name.md`` is read from the app's record of it: without one, the file is
+    skipped, as nothing says that this engine's result would differ. An earlier
+    ``Name (engine).md`` of the same engine is reused (overwritten or skipped).
+    """
+    base = OutputTarget(entry.output_relative_path)
+    variant_rel = output_relative_path(entry.relative_path, engine_id)
+    taken = valid_variant(engine_id) and _is_other_output(manifest, entry, variant_rel)
+    usable = valid_variant(engine_id) and not taken
+    variant = OutputTarget(variant_rel, engine_id) if usable else None
+    variant_path = manifest.output_root.joinpath(*variant_rel.split("/"))
+
+    if (
+        variant is not None
+        and variant_path.exists()
+        and recorded_engine(workspace, entry.relative_path, engine_id)
+    ):
+        return variant if existing_output is ExistingOutput.OVERWRITE else "output_exists"
+    if existing_output is ExistingOutput.OVERWRITE or not manifest.output_path(entry).exists():
+        return base
+    made_by = recorded_engine(workspace, entry.relative_path)
+    if made_by is None:
+        return "output_exists_unknown_engine"
+    if made_by == engine_id:
+        return "output_exists"
+    if variant is None:
+        return "variant_name_taken"
+    if variant_path.exists():
+        return "variant_exists_unknown_engine"
+    return variant
+
+
+def _is_other_output(manifest: Manifest, entry: ManifestEntry, output_rel: str) -> bool:
+    """Another PDF of the input folder maps to this output path (any letter case)."""
+    wanted = output_rel.casefold()
+    return any(
+        e.output_relative_path.casefold() == wanted
+        for e in manifest.entries
+        if e.relative_path != entry.relative_path
+    )
 
 
 # --- stage 3: inspect -----------------------------------------------------------------

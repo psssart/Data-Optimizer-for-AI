@@ -39,6 +39,7 @@ export function AIPanel({
   client,
   output,
   file,
+  variant = null,
   version,
   onPage,
   onOpenSettings,
@@ -46,6 +47,8 @@ export function AIPanel({
   client: ApiClient;
   output: string;
   file: string;
+  /** The engine of a `Name (engine).md` result. */
+  variant?: string | null;
   /** Changes when the file was converted again. */
   version: string;
   onPage: (page: number) => void;
@@ -59,11 +62,12 @@ export function AIPanel({
     file,
     AI_TASK,
     version,
+    variant,
   );
   const [provider, setProvider] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
-  useEffect(() => setNotice(null), [output, file]);
+  useEffect(() => setNotice(null), [output, file, variant]);
   useEffect(() => {
     if (!providers || (provider && providers.some((p) => p.config.id === provider))) return;
     const preferred =
@@ -90,14 +94,14 @@ export function AIPanel({
     setNotice(null);
     const path = await save({
       title: "Save the AI result",
-      defaultPath: defaultAIPath(output, file, AI_TASK),
+      defaultPath: defaultAIPath(output, file, AI_TASK, variant),
       filters: [{ name: "Markdown", extensions: ["md"] }],
     });
     if (!path) return;
     try {
       const saved = await call(
         client.POST("/api/v1/results/file/ai/export", {
-          body: { output, file, task: AI_TASK, path },
+          body: { output, file, variant, task: AI_TASK, path },
         }),
       );
       setNotice({ text: `Saved to ${saved.path}` });

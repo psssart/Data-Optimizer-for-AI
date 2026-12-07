@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Job, JobStatus } from "@/api/client";
 
-import { applyEvent, applyList, initialJobsState, processedFiles } from "./state";
+import { applyEvent, applyList, initialJobsState, processedFiles, skipText } from "./state";
 
 function job(id: string, status: JobStatus = "queued"): Job {
   return {
@@ -86,5 +86,13 @@ describe("applyEvent", () => {
     const j = job("a");
     j.summary = { ...j.summary, converted: 3, failed: 1, skipped: 2, cancelled: 1 };
     expect(processedFiles(j)).toBe(7);
+  });
+});
+
+describe("skipText", () => {
+  it("explains known reasons and passes others through", () => {
+    expect(skipText("output_exists")).toContain("Overwrite");
+    expect(skipText("variant_name_taken")).toContain("another PDF");
+    expect(skipText("something new")).toBe("something new");
   });
 });

@@ -99,7 +99,9 @@ interface Selection {
 /** What earlier jobs already converted into the output folder. */
 interface Outputs {
   results: ReadonlyMap<string, ResultSummary> | null;
-  onPreview: (file: string) => void;
+  /** Conversions by other engines kept as `Name (engine).md`, by source path. */
+  variants: ReadonlyMap<string, ResultSummary[]>;
+  onPreview: (file: string, variant?: string | null) => void;
   /** Converts one file; absent until the settings are loaded. */
   onConvert?: (file: string) => void;
 }
@@ -111,11 +113,19 @@ export function FileExplorer({
 }: {
   state: ExplorerState;
   onOpenConversionSettings: () => void;
-  onPreview: (output: string, file: string) => void;
+  onPreview: (output: string, file: string, variant?: string | null) => void;
 }) {
   const { client } = useBackend();
   const { input, setInput, output, setOutput, manifest, setManifest } = state;
   const { results } = useResults(client, manifest?.output_root ?? null);
+  const variants = useMemo(() => {
+    const byFile = new Map<string, ResultSummary[]>();
+    for (const result of results?.values() ?? []) {
+      if (!result.variant) continue;
+      byFile.set(result.relative_path, [...(byFile.get(result.relative_path) ?? []), result]);
+    }
+    return byFile;
+  }, [results]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const converter = useConverter(client, manifest, state.scanInput);
@@ -277,7 +287,8 @@ export function FileExplorer({
               manifest={manifest}
               outputs={{
                 results,
-                onPreview: (file) => onPreview(manifest.output_root, file),
+                variants,
+                onPreview: (file, variant) => onPreview(manifest.output_root, file, variant),
                 onConvert: canConvert ? (file) => converter.submit([file]) : undefined,
               }}
               selection={{
@@ -674,6 +685,27 @@ function FileRow({
           </Badge>
         ))}
       {result?.quality && <QualityBadge status={result.quality.status} />}
+      {outputs.variants.get(entry.relative_path)?.map((variant) => (
+        <button
+          key={variant.variant}
+          type="button"
+          onClick={() => outputs.onPreview(entry.relative_path, variant.variant)}
+          title={
+            `${variant.output_relative_path}, converted ` +
+            `${new Date(variant.converted_at).toLocaleString()}` +
+            (freshness(variant, entry) === "current" ? "" : ". The PDF changed since.") +
+            " Click to preview."
+          }
+          className={cn(
+            "shrink-0 cursor-pointer rounded-md border px-1.5 text-xs leading-5 hover:bg-background",
+            freshness(variant, entry) === "current"
+              ? "text-muted-foreground hover:text-foreground"
+              : "text-amber-600 dark:text-amber-400",
+          )}
+        >
+          + {variant.variant}
+        </button>
+      ))}
       {result && (
         <Button
           variant="ghost"

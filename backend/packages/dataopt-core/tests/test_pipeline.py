@@ -25,6 +25,7 @@ from dataopt.core.pipeline import (
     Stage,
     run_job,
 )
+from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import PageSpec, build_pdf
 from dataopt.core.workspace import output_key, workspace_for
@@ -179,6 +180,118 @@ def test_skip_then_overwrite(university: Path, manager: EngineManager) -> None:
     redone = run_job(_scan(university), overwrite, manager)
     assert redone.summary.converted == 3
     assert target.read_text().startswith("# Lecture 1")
+
+
+def _lecture(manifest: Manifest) -> list[Any]:
+    return [e for e in manifest.entries if e.relative_path == "Lecture1.pdf"]
+
+
+def _overwrite(engine: str = "fake") -> JobOptions:
+    return _options(engine).model_copy(update={"existing_output": ExistingOutput.OVERWRITE})
+
+
+def test_other_engine_writes_a_variant(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    run_job(manifest, _options(), manager, entries=_lecture(manifest))
+    base = manifest.output_root / "Lecture1.md"
+    base.write_text("kept")
+
+    report = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED
+    assert result.variant == "fake-alt"
+    assert result.output_relative_path == "Lecture1 (fake-alt).md"
+    assert base.read_text() == "kept"
+    assert (manifest.output_root / "Lecture1 (fake-alt).md").read_text().startswith("# Lecture 1")
+    workspace = workspace_for(manager.data_dir, manifest.output_root)
+    assert result.raw_dir is not None
+    assert Path(result.raw_dir).is_relative_to(workspace.variants_root / "fake-alt")
+    assert (
+        json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text())["engine_id"]
+        == "fake"
+    )
+
+    again = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
+    assert again.files[0].skip_reason == "output_exists"
+
+    variant = manifest.output_root / "Lecture1 (fake-alt).md"
+    variant.write_text("edited")
+    redone = run_job(manifest, _overwrite("fake-alt"), manager, entries=_lecture(manifest))
+    assert redone.files[0].variant == "fake-alt"
+    assert variant.read_text().startswith("# Lecture 1")
+    assert base.read_text() == "kept"
+
+    summaries = list_results(manager.data_dir, manifest.output_root)
+    assert [(s.relative_path, s.variant) for s in summaries] == [
+        ("Lecture1.pdf", None),
+        ("Lecture1.pdf", "fake-alt"),
+    ]
+    detail = load_result(manager.data_dir, manifest.output_root, "Lecture1.pdf", "fake-alt")
+    assert detail.variant == "fake-alt"
+    assert detail.output_relative_path == "Lecture1 (fake-alt).md"
+
+
+def test_overwrite_without_a_variant_replaces_the_base(
+    university: Path, manager: EngineManager
+) -> None:
+    manifest = _scan(university)
+    run_job(manifest, _options(), manager, entries=_lecture(manifest))
+    report = run_job(manifest, _overwrite("fake-alt"), manager, entries=_lecture(manifest))
+    assert report.files[0].variant is None
+    assert not (manifest.output_root / "Lecture1 (fake-alt).md").exists()
+    workspace = workspace_for(manager.data_dir, manifest.output_root)
+    run = json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text())
+    assert run["engine_id"] == "fake-alt"
+
+
+def test_output_of_unknown_origin_is_skipped(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    manifest.output_root.mkdir(parents=True)
+    (manifest.output_root / "Lecture1.md").write_text("made by hand")
+    report = run_job(manifest, _options(), manager, entries=_lecture(manifest))
+    assert report.files[0].skip_reason == "output_exists_unknown_engine"
+    assert not (manifest.output_root / "Lecture1 (fake).md").exists()
+
+
+def test_hand_made_variant_is_not_overwritten(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    run_job(manifest, _options(), manager, entries=_lecture(manifest))
+    hand = manifest.output_root / "Lecture1 (fake-alt).md"
+    hand.write_text("mine")
+    report = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
+    assert report.files[0].skip_reason == "variant_exists_unknown_engine"
+    assert hand.read_text() == "mine"
+
+
+def test_variant_name_of_another_source_is_not_used(
+    university: Path, manager: EngineManager
+) -> None:
+    (university / "Lecture1 (fake-alt).pdf").write_bytes(build_pdf([["Other", TEXT]]))
+    manifest = _scan(university)
+    run_job(manifest, _options(), manager)
+    report = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
+    assert report.files[0].skip_reason == "variant_name_taken"
+    assert (manifest.output_root / "Lecture1 (fake-alt).md").read_text().startswith("Other")
+
+
+def test_fallback_output_is_named_after_the_engine_that_ran(
+    university: Path, manager: EngineManager
+) -> None:
+    manifest = _scan(university)
+    run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
+    options = JobOptions(
+        engine="fake",
+        fallback_engines=["fake-alt"],
+        convert=ConvertOptions(engine_options={"fail_engines": ["fake"]}),
+    )
+    report = run_job(manifest, options, manager, entries=_lecture(manifest))
+    result = report.files[0]
+    assert result.status is FileStatus.SKIPPED
+    assert result.skip_reason == "output_exists"
+    assert result.engine_id == "fake-alt" and result.fallback_used
+    assert "fallback_output_exists" in [w.code for w in result.warnings]
+    assert not (manifest.output_root / "Lecture1 (fake).md").exists()
+    assert not (manifest.output_root / "Lecture1 (fake-alt).md").exists()
 
 
 def test_one_bad_file_does_not_stop_the_job(university: Path, manager: EngineManager) -> None:

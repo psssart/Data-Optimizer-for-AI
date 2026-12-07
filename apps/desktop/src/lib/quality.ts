@@ -28,7 +28,8 @@ export function sortWorstFirst(files: readonly FileQuality[]): FileQuality[] {
     (a, b) =>
       rank(a.status) - rank(b.status) ||
       findingsOf(b) - findingsOf(a) ||
-      a.relative_path.localeCompare(b.relative_path),
+      a.relative_path.localeCompare(b.relative_path) ||
+      (a.variant ?? "").localeCompare(b.variant ?? ""),
   );
 }
 

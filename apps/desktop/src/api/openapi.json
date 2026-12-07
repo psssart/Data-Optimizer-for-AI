@@ -20,6 +20,17 @@
           "task": {
             "title": "Task",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -240,6 +251,17 @@
               }
             ],
             "title": "Total"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -286,6 +308,17 @@
           "task": {
             "title": "Task",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -1356,6 +1389,17 @@
                 "type": "null"
               }
             ]
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -1515,6 +1559,17 @@
               }
             ]
           },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
           "warnings": {
             "default": [],
             "items": {
@@ -1576,6 +1631,17 @@
           "relative_path": {
             "title": "Relative Path",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -3504,6 +3570,17 @@
           },
           "source_state": {
             "$ref": "#/components/schemas/SourceState"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -3625,6 +3702,17 @@
               }
             ],
             "title": "Source Size Bytes"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -4298,7 +4386,7 @@
     },
     "/api/v1/ai/runs": {
       "get": {
-        "description": "Runs since the backend started, newest first (optionally of one file).",
+        "description": "Runs since the backend started, newest first (optionally of one file: its\n``Name.md``, or with ``variant`` its ``Name (engine).md``).",
         "operationId": "ai_runs_api_v1_ai_runs_get",
         "parameters": [
           {
@@ -4332,6 +4420,24 @@
                 }
               ],
               "title": "File"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
             }
           }
         ],
@@ -6064,6 +6170,24 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
           }
         ],
         "responses": {
@@ -6186,6 +6310,24 @@
               "title": "File",
               "type": "string"
             }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
           }
         ],
         "responses": {
@@ -6297,6 +6439,24 @@
             "schema": {
               "title": "Task",
               "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
             }
           }
         ],
@@ -6508,6 +6668,24 @@
               "description": "Tokenizer id; the one in the settings when omitted.",
               "title": "Tokenizer"
             }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
           }
         ],
         "responses": {
@@ -6622,6 +6800,24 @@
               "title": "File",
               "type": "string"
             }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
           }
         ],
         "responses": {
@@ -6722,6 +6918,24 @@
               "minLength": 1,
               "title": "File",
               "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
             }
           }
         ],
@@ -7117,6 +7331,24 @@
               "minLength": 1,
               "title": "File",
               "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
             }
           }
         ],

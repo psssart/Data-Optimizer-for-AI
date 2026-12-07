@@ -20,10 +20,13 @@ export default function App() {
   const explorer = useExplorerState();
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
 
-  const openPreview = useCallback((output: string, file: string, page?: number) => {
-    setPreviewTarget({ output, file, page });
-    setScreen("preview");
-  }, []);
+  const openPreview = useCallback(
+    (output: string, file: string, variant?: string | null, page?: number) => {
+      setPreviewTarget({ output, file, variant, page });
+      setScreen("preview");
+    },
+    [],
+  );
   const defaultOutput = explorer.manifest?.output_root ?? explorer.output;
   // The folder the report was last shown for, else the one previewed or scanned.
   const [qualityOutput, setQualityOutput] = useState<string | null>(null);

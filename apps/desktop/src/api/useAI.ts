@@ -47,6 +47,8 @@ export function useAITask(
   file: string,
   task: string,
   version?: string,
+  /** The engine of a `Name (engine).md` result. */
+  variant: string | null = null,
 ) {
   /** `undefined` while loading, `null` when the task has not been run on the file. */
   const [result, setResult] = useState<AIResult | null | undefined>(undefined);
@@ -54,17 +56,24 @@ export function useAITask(
   const [run, setRun] = useState<AIRun | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const current = useRef({ output, file, task });
-  current.current = { output, file, task };
+  const current = useRef({ output, file, task, variant });
+  current.current = { output, file, task, variant };
 
   const loadResult = useCallback(async () => {
     if (!client) return;
-    const query = { output, file, task };
+    const query = { output, file, variant, task };
     const { data, error, response } = await client
       .GET("/api/v1/results/file/ai", { params: { query } })
       .catch((exc: unknown) => ({ data: undefined, error: exc, response: null }));
     const same = current.current;
-    if (same.output !== output || same.file !== file || same.task !== task) return;
+    if (
+      same.output !== output ||
+      same.file !== file ||
+      same.task !== task ||
+      same.variant !== variant
+    ) {
+      return;
+    }
     if (data) {
       setResult(data);
       setResultError(null);
@@ -75,7 +84,7 @@ export function useAITask(
       setResult(null);
       setResultError(describeError(error ?? `HTTP ${response?.status}`));
     }
-  }, [client, output, file, task]);
+  }, [client, output, file, task, variant]);
 
   // The result, and the latest run of this task for the file (one may still be running
   // after the user looked at another file).
@@ -87,14 +96,14 @@ export function useAITask(
     if (!client) return;
     void loadResult();
     let cancelled = false;
-    call(client.GET("/api/v1/ai/runs", { params: { query: { output, file } } })).then(
+    call(client.GET("/api/v1/ai/runs", { params: { query: { output, file, variant } } })).then(
       (runs) => !cancelled && setRun(runs.find((r) => r.task === task) ?? null),
       () => undefined,
     );
     return () => {
       cancelled = true;
     };
-  }, [client, output, file, task, version, loadResult]);
+  }, [client, output, file, variant, task, version, loadResult]);
 
   const runId = run?.id;
   const active = run ? isActive(run.state) : false;
@@ -126,7 +135,7 @@ export function useAITask(
         setRun(
           await call(
             client.POST("/api/v1/ai/runs", {
-              body: { output, file, task, provider, min_chars: 200 },
+              body: { output, file, variant, task, provider, min_chars: 200 },
             }),
           ),
         );
@@ -136,7 +145,7 @@ export function useAITask(
         setStarting(false);
       }
     },
-    [client, output, file, task],
+    [client, output, file, variant, task],
   );
 
   const cancel = useCallback(async () => {

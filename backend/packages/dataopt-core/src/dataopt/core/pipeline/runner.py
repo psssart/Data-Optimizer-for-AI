@@ -35,10 +35,12 @@ from dataopt.core.pipeline.models import (
     Stage,
 )
 from dataopt.core.pipeline.stages import (
+    SKIP_REASONS,
     EnginePlan,
     UnsafeOutputPathError,
     check_assets,
     check_quality,
+    choose_output,
     convert_with_fallback,
     count_output,
     export_markdown,
@@ -234,7 +236,9 @@ def _process(
 ) -> FileResult:
     manifest, options = job.manifest, job.options
 
-    precheck = precheck_entry(manifest, entry, options.existing_output)
+    precheck = precheck_entry(
+        manifest, entry, options.existing_output, job.workspace, job.plan.primary
+    )
     if precheck is not None:
         status, error, skip_reason = precheck
         return result_for(entry, status, started, error=error, skip_reason=skip_reason)
@@ -287,6 +291,29 @@ def _process(
             )
 
         fallback_used = engine_id != job.plan.primary
+        target = choose_output(manifest, job.workspace, entry, engine_id, options.existing_output)
+        if isinstance(target, str):
+            # Only a fallback engine can get here: the requested one was checked first.
+            note = PipelineWarning(
+                code="fallback_output_exists",
+                message=f"Converted with fallback engine {engine_id!r}, but nothing was "
+                f"written: {SKIP_REASONS.get(target, target)}",
+            )
+            return result_for(
+                entry,
+                FileStatus.SKIPPED,
+                started,
+                attempts=attempts,
+                engine_id=engine_id,
+                fallback_used=True,
+                skip_reason=target,
+                warnings=[note],
+                **known,
+            )
+        placed: dict[str, object] = {
+            "output_relative_path": target.output_relative_path,
+            "variant": target.variant,
+        }
         warnings = check_assets(document, staging)
         if fallback_used:
             first = attempts[0].error
@@ -298,7 +325,7 @@ def _process(
                     f"{job.plan.primary!r} failed ({reason}).",
                 )
             )
-        raw_dir = job.workspace.raw_dir(entry.relative_path)
+        raw_dir = job.workspace.raw_dir(entry.relative_path, target.variant)
         if document.assets:
             warnings.append(
                 PipelineWarning(
@@ -336,6 +363,7 @@ def _process(
             "engine_warnings": document.warnings,
             "warnings": warnings,
             **known,
+            **placed,
         }
 
         stage[0] = Stage.SAVE_RAW
@@ -369,7 +397,7 @@ def _process(
         try:
             export_markdown(
                 manifest.output_root,
-                manifest.output_path(entry),
+                manifest.output_root.joinpath(*target.output_relative_path.split("/")),
                 document.markdown if optimized is None else optimized,
             )
         except (OSError, UnsafeOutputPathError) as exc:

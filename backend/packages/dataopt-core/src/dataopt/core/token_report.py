@@ -36,6 +36,8 @@ ESTIMATE_NOTE = (
 
 class FileTokens(BaseModel):
     relative_path: str
+    variant: str | None = None
+    """The engine id of ``Name (engine).md``; ``None`` for ``Name.md``."""
     output_relative_path: str
     page_count: int
     counts: TokenCounts | None
@@ -79,6 +81,7 @@ def _file(summary: ResultSummary, tokenizer: Tokenizer) -> FileTokens:
         error = f"{type(exc).__name__}: {exc}"
     return FileTokens(
         relative_path=summary.relative_path,
+        variant=summary.variant,
         output_relative_path=summary.output_relative_path,
         page_count=summary.page_count,
         counts=counts,
@@ -149,9 +152,10 @@ def file_tokens(
     relative_path: str,
     tokenizers: TokenizerManager,
     tokenizer_id: str,
+    variant: str | None = None,
 ) -> TokenCounts:
     """Token estimates of one converted file (``ResultError(result_invalid)`` if unreadable)."""
-    raw_dir = result_dir(data_dir, output_root, relative_path)
+    raw_dir = result_dir(data_dir, output_root, relative_path, variant)
     tokenizer = tokenizers.get(tokenizer_id)
     try:
         return count_tokens(raw_dir, tokenizer)
@@ -203,7 +207,10 @@ def markdown_section(report: FolderTokenReport) -> list[str]:
         "|---|---:|---:|---:|---:|",
     ]
     for file in report.files:
-        name = file.relative_path.replace("|", "\\|")
+        label = (
+            file.relative_path if file.variant is None else f"{file.relative_path} ({file.variant})"
+        )
+        name = label.replace("|", "\\|")
         c = file.counts
         if c is None:
             lines.append(f"| {name} | — | — | — | not counted |")

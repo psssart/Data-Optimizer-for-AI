@@ -65,3 +65,21 @@ export function processedFiles(job: Job): number {
   const s = job.summary;
   return s.converted + s.skipped + s.failed + s.cancelled;
 }
+
+/** Why a file was skipped, by the job's `skip_reason`. */
+export const SKIP_REASONS: Record<string, string> = {
+  output_exists: "this engine's Markdown is already there. Turn on Overwrite to convert it again.",
+  output_exists_unknown_engine:
+    "the Markdown is already there and the app has no record of which engine made it. " +
+    "Turn on Overwrite to replace it.",
+  variant_exists_unknown_engine:
+    "the Markdown is already there from another engine, and so is a file with this " +
+    "engine's name for its copy, which the app did not write.",
+  variant_name_taken:
+    "the Markdown is already there from another engine, and the name for this engine's " +
+    "copy belongs to another PDF.",
+};
+
+export function skipText(reason: string): string {
+  return SKIP_REASONS[reason] ?? reason;
+}

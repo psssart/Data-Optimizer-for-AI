@@ -33,6 +33,8 @@ class FileQuality(BaseModel):
     """One converted file in the folder report."""
 
     relative_path: str
+    variant: str | None = None
+    """The engine id of ``Name (engine).md``; ``None`` for ``Name.md``."""
     output_relative_path: str
     engine_id: str
     page_count: int
@@ -89,6 +91,7 @@ def folder_quality(data_dir: Path, output_root: Path) -> FolderQualityReport:
 def _file(summary: ResultSummary, report: QualityReport | None) -> FileQuality:
     return FileQuality(
         relative_path=summary.relative_path,
+        variant=summary.variant,
         output_relative_path=summary.output_relative_path,
         engine_id=summary.engine_id,
         page_count=summary.page_count,
@@ -159,7 +162,7 @@ def render_markdown(
 ) -> str:
     """The folder report as Markdown, with every finding of the files that have any."""
     results = results_with_reports(data_dir, output_root)
-    reports = {summary.relative_path: r for summary, r in results if r is not None}
+    reports = {summary.output_relative_path: r for summary, r in results if r is not None}
     folder = _build(output_root, results).model_copy(update={"tokens": tokens})
     return markdown_report(folder, reports)
 
@@ -202,13 +205,18 @@ def export_report(
     if suffix == ".json":
         text = folder.model_dump_json(indent=2) + "\n"
     else:
-        reports = {summary.relative_path: r for summary, r in results if r is not None}
+        reports = {summary.output_relative_path: r for summary, r in results if r is not None}
         text = markdown_report(folder, reports)
     try:
         atomic_write_text(destination, text)
     except OSError as exc:
         raise ResultError("invalid_destination", f"Cannot write {destination}: {exc}") from exc
     return destination
+
+
+def _label(file: FileQuality) -> str:
+    """The source path, with the engine of a ``Name (engine).md`` copy."""
+    return file.relative_path if file.variant is None else f"{file.relative_path} ({file.variant})"
 
 
 def _cell(text: str) -> str:
@@ -278,7 +286,7 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         status = _status(file.status) + (" (outdated)" if file.outdated else "")
         checks = " | ".join(_status(file.checks.get(c)) for c in titles)
         lines.append(
-            f"| {_cell(file.relative_path)} | {status} | {checks} | {sum(file.findings.values())} |"
+            f"| {_cell(_label(file))} | {status} | {checks} | {sum(file.findings.values())} |"
         )
     lines.append("")
     if folder.tokens is not None:
@@ -286,15 +294,15 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
 
     severity = {s: i for i, s in enumerate(STATUS_ORDER)}
     flagged = sorted(
-        (f for f in folder.files if f.relative_path in reports and any(f.findings.values())),
-        key=lambda f: (severity[f.status] if f.status else 0, f.relative_path),
+        (f for f in folder.files if f.output_relative_path in reports and any(f.findings.values())),
+        key=lambda f: (severity[f.status] if f.status else 0, f.relative_path, f.variant or ""),
     )
     if flagged:
         lines += ["## Findings", ""]
     for file in flagged:
-        report = reports[file.relative_path]
+        report = reports[file.output_relative_path]
         lines += [
-            f"### {file.relative_path} ({_status(file.status)})",
+            f"### {_label(file)} ({_status(file.status)})",
             "",
             f"Markdown: {_code(file.output_relative_path)}, {file.page_count} pages, "
             f"engine {file.engine_id}, checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",

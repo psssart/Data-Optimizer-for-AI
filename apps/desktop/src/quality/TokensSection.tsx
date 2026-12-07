@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { call, type ApiClient, type FolderTokenReport, type TokenizerStatus } from "@/api/client";
+import { resultKey, resultLabel } from "@/api/useResults";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -150,9 +151,9 @@ export function TokensSection({
                     {report.files.map((file) => {
                       const c = file.counts;
                       return (
-                        <tr key={file.relative_path} className="border-t">
+                        <tr key={resultKey(file.relative_path, file.variant)} className="border-t">
                           <td className="px-3 py-1.5 font-mono text-xs break-all">
-                            {file.relative_path}
+                            {resultLabel(file.relative_path, file.variant)}
                           </td>
                           {c ? (
                             <>

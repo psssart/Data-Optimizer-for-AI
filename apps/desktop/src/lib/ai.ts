@@ -137,8 +137,13 @@ export const PARAGRAPH_STATUS: Record<ParagraphStatus, string> = {
 };
 
 /** Suggested path for saving a result: next to the converted Markdown, never over it. */
-export function defaultAIPath(output: string, file: string, task: string): string {
-  const base = file.replace(/\.pdf$/i, "");
+export function defaultAIPath(
+  output: string,
+  file: string,
+  task: string,
+  variant?: string | null,
+): string {
+  const base = file.replace(/\.pdf$/i, "") + (variant ? ` (${variant})` : "");
   const sep = output.includes("\\") && !output.includes("/") ? "\\" : "/";
   const root = output.replace(/[\\/]+$/, "");
   return `${root}${sep}${base.split("/").join(sep)}.${task}.md`;

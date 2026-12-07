@@ -100,6 +100,9 @@ class PipelineWarning(BaseModel):
 class FileResult(BaseModel):
     relative_path: str
     output_relative_path: str
+    """Where the Markdown went (or would have gone): ``Name.md`` or ``Name (engine).md``."""
+    variant: str | None = None
+    """The engine id of ``Name (engine).md``: a conversion kept next to another engine's."""
     status: FileStatus
     engine_id: str | None = None
     engine_version: str | None = None

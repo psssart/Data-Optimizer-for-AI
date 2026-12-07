@@ -3,7 +3,7 @@ import { AlertTriangle, FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { call, describeError, type ResultDetail } from "@/api/client";
-import { useResults } from "@/api/useResults";
+import { resultKey, resultLabel, useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,8 @@ import { PROFILES } from "./ConversionScreen";
 export interface PreviewTarget {
   output: string;
   file: string | null;
+  /** The engine of a `Name (engine).md` result; none for `Name.md`. */
+  variant?: string | null;
   /** Source page to show first, for example the page of a quality finding. */
   page?: number;
 }
@@ -81,15 +83,21 @@ export function PreviewScreen({
   }, [segments, startPage]);
 
   // Choose the first result when none (or one that is gone) is selected.
+  const targetKey = target.file ? resultKey(target.file, target.variant) : null;
   useEffect(() => {
     if (!results || !output) return;
-    if (target.file && results.has(target.file)) return;
-    const first = results.keys().next().value;
-    if (first !== target.file) onTargetChange({ output, file: first ?? null });
-  }, [results, output, target.file, onTargetChange]);
+    if (targetKey && results.has(targetKey)) return;
+    const first = results.values().next().value;
+    const firstFile = first?.relative_path ?? null;
+    if (firstFile !== target.file || (first?.variant ?? null) !== (target.variant ?? null)) {
+      onTargetChange({ output, file: first?.relative_path ?? null, variant: first?.variant });
+    }
+  }, [results, output, targetKey, target.file, target.variant, onTargetChange]);
 
-  const file = target.file && results?.has(target.file) ? target.file : null;
-  const loadedAt = file ? results?.get(file)?.converted_at : undefined;
+  const selected = targetKey ? results?.get(targetKey) : undefined;
+  const file = selected?.relative_path ?? null;
+  const variant = selected?.variant ?? null;
+  const loadedAt = selected?.converted_at;
 
   useEffect(() => {
     setDetail(null);
@@ -99,7 +107,7 @@ export function PreviewScreen({
     setCheckError(null);
     if (!client || !output || !file) return;
     let cancelled = false;
-    const query = { output, file };
+    const query = { output, file, variant };
     call(client.GET("/api/v1/results/file", { params: { query } })).then(
       (next) => {
         if (cancelled) return;
@@ -120,7 +128,7 @@ export function PreviewScreen({
       cancelled = true;
     };
     // `loadedAt` reloads the file after it was converted again.
-  }, [client, output, file, loadedAt]);
+  }, [client, output, file, variant, loadedAt]);
 
   async function browse() {
     const selected = await open({
@@ -137,13 +145,15 @@ export function PreviewScreen({
 
   async function recheck() {
     if (!client || !output || !detail) return;
-    const query = { output, file: detail.relative_path };
+    const query = { output, file: detail.relative_path, variant: detail.variant };
     setChecking(true);
     setCheckError(null);
     try {
       const report = await call(client.POST("/api/v1/results/quality", { params: { query } }));
       setDetail((current) =>
-        current?.relative_path === query.file ? { ...current, quality_report: report } : current,
+        current?.relative_path === query.file && current.variant === query.variant
+          ? { ...current, quality_report: report }
+          : current,
       );
       reload();
     } catch (exc) {
@@ -203,8 +213,13 @@ export function PreviewScreen({
         <div className="grid min-w-72 flex-1 gap-1.5">
           <Label>Converted file</Label>
           <Select
-            value={file ?? ""}
-            onValueChange={(value) => output && onTargetChange({ output, file: value })}
+            value={selected ? (targetKey ?? "") : ""}
+            onValueChange={(key) => {
+              const next = results?.get(key);
+              if (output && next) {
+                onTargetChange({ output, file: next.relative_path, variant: next.variant });
+              }
+            }}
             disabled={!results || results.size === 0}
           >
             <SelectTrigger className="w-full font-mono text-sm">
@@ -215,9 +230,9 @@ export function PreviewScreen({
               />
             </SelectTrigger>
             <SelectContent>
-              {[...(results?.keys() ?? [])].map((path) => (
-                <SelectItem key={path} value={path} className="font-mono text-sm">
-                  {path}
+              {[...(results?.entries() ?? [])].map(([key, result]) => (
+                <SelectItem key={key} value={key} className="font-mono text-sm">
+                  {resultLabel(result.relative_path, result.variant)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -247,6 +262,7 @@ export function PreviewScreen({
             client={client}
             output={output}
             file={detail.relative_path}
+            variant={detail.variant}
             version={detail.converted_at}
             onPage={showPage}
             onOpenSettings={onOpenSettings}
@@ -318,7 +334,7 @@ export function PreviewScreen({
                   ref={markdownRef}
                   segments={segments ?? detail.segments}
                   mode={mode}
-                  assets={{ client, output, file: detail.relative_path }}
+                  assets={{ client, output, file: detail.relative_path, variant: detail.variant }}
                   onPageChange={(page) => follow("markdown", page)}
                   onPageClick={(page) => pdfRef.current?.scrollToPage(page)}
                 />

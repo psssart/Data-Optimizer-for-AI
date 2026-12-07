@@ -70,9 +70,16 @@ def validate_roots(input_root: Path, output_root: Path) -> tuple[Path, Path]:
     return input_resolved, output_resolved
 
 
-def output_relative_path(relative_source: str) -> str:
-    """Map ``Math/Calculus.pdf`` to ``Math/Calculus.md``."""
-    return str(PurePosixPath(relative_source).with_suffix(OUTPUT_EXTENSION))
+def output_relative_path(relative_source: str, variant: str | None = None) -> str:
+    """Map ``Math/Calculus.pdf`` to ``Math/Calculus.md``.
+
+    With ``variant`` (an engine id): ``Math/Calculus (variant).md``, the name of a
+    conversion by another engine kept next to the first one.
+    """
+    pure = PurePosixPath(relative_source)
+    if variant is None:
+        return str(pure.with_suffix(OUTPUT_EXTENSION))
+    return str(pure.with_name(f"{pure.stem} ({variant}){OUTPUT_EXTENSION}"))
 
 
 @dataclass
