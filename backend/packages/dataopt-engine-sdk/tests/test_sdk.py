@@ -4,7 +4,7 @@ import io
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TextIO
 
@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import (
+    ConversionCancelled,
     ConversionContext,
     ConversionEngine,
     ConvertedDocument,
@@ -20,9 +21,12 @@ from dataopt.engine_sdk import (
     EngineError,
     EngineInfo,
     ErrorCode,
+    LogLevel,
     PageRange,
     TaskContext,
+    download_with_retries,
 )
+from dataopt.engine_sdk import engine as engine_module
 from dataopt.engine_sdk.protocol import (
     PROTOCOL_VERSION,
     CancelMessage,
@@ -266,3 +270,49 @@ def test_run_worker_returns_on_empty_input() -> None:
     output = io.StringIO()
     assert run_worker(SlowEngine(), io.StringIO(""), output) == 0
     assert isinstance(decode_worker_message(output.getvalue()), HelloMessage)
+
+
+def _flaky(failures: list[Exception]) -> tuple[list[int], Callable[[], None]]:
+    calls: list[int] = []
+
+    def download() -> None:
+        calls.append(1)
+        if failures:
+            raise failures.pop(0)
+
+    return calls, download
+
+
+def test_download_retries_network_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (0.0, 0.0))
+    logs: list[tuple[LogLevel, str]] = []
+    calls, download = _flaky([TimeoutError("read timed out"), ConnectionError("reset")])
+    context = TaskContext(log=lambda level, message: logs.append((level, message)))
+    download_with_retries("the OCR models", download, context)
+    assert len(calls) == 3
+    assert [level for level, _ in logs] == [LogLevel.WARNING] * 2
+    assert "the OCR models failed (read timed out)" in logs[0][1]
+    assert "attempt 2 of 3" in logs[0][1]
+
+
+def test_download_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (0.0,))
+    calls, download = _flaky([TimeoutError("a"), TimeoutError("b"), TimeoutError("c")])
+    with pytest.raises(EngineError, match="Cannot download Surya VLM after 2 attempts: b"):
+        download_with_retries("Surya VLM", download, TaskContext())
+    assert len(calls) == 2
+
+
+def test_download_does_not_retry_other_errors() -> None:
+    calls, download = _flaky([ValueError("bad spec")])
+    with pytest.raises(EngineError, match="Cannot download Surya VLM: bad spec"):
+        download_with_retries("Surya VLM", download, TaskContext())
+    assert len(calls) == 1
+
+
+def test_download_cancel_during_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (60.0,))
+    calls, download = _flaky([TimeoutError("a")])
+    with pytest.raises(ConversionCancelled):
+        download_with_retries("Surya VLM", download, TaskContext(is_cancelled=lambda: bool(calls)))
+    assert len(calls) == 1

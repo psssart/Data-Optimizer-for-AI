@@ -11,6 +11,7 @@ from dataopt.engine_sdk.engine import (
     ErrorCode,
     LogLevel,
     TaskContext,
+    download_with_retries,
     models_dir,
 )
 from dataopt.engine_sdk.models import (
@@ -50,5 +51,6 @@ __all__ = [
     "OcrMode",
     "PageRange",
     "TaskContext",
+    "download_with_retries",
     "models_dir",
 ]

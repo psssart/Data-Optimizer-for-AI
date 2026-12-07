@@ -62,6 +62,7 @@ from dataopt.engine_sdk import (
     ErrorCode,
     LogLevel,
     TaskContext,
+    download_with_retries,
     models_dir,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
@@ -231,10 +232,7 @@ class MarkerEngine(ConversionEngine):
             context.raise_if_cancelled()
             context.report_progress(number, len(steps), f"downloading {label}")
             context.log(LogLevel.INFO, f"downloading {label}")
-            try:
-                step()
-            except Exception as exc:
-                raise EngineError(ErrorCode.INTERNAL, f"Cannot download {label}: {exc}") from exc
+            download_with_retries(label, step, context)
         context.report_progress(len(steps), len(steps), "models ready")
         marker = {
             "marker": _marker_version(),

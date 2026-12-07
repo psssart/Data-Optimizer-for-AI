@@ -97,6 +97,9 @@ with `WorkerClient` and never imports engine code.
 - **Models:** `prepare` downloads or verifies everything the engine needs to convert
   offline, into `DATAOPT_ENGINE_MODELS_DIR` (`models_dir()` in the SDK), which the manager
   sets for every worker. It reports progress and can be cancelled like a conversion.
+  Each download step goes through the SDK's `download_with_retries`: a network error (an
+  `OSError`) is retried three times, after 5, 15 and 45 s, and finished files are skipped, so
+  each retry resumes where the last one stopped.
   `get_info` must stay cheap and report `available=False` with a reason while models are
   missing.
 - **Stdout isolation:** the worker moves the protocol to a private copy of fd 1 and points
@@ -178,9 +181,7 @@ logic); `tests/test_conversion.py` needs Docling and a prepared models directory
 (`DATAOPT_DOCLING_TEST_MODELS`) and is run with the engine's Python.
 
 `prepare` downloads four model groups: layout, TableFormer and CodeFormula from Hugging Face,
-and the RapidOCR models from modelscope.cn, which Docling reads with a 30 s timeout. A step that
-fails on the network (an `OSError`) is retried three times, after 5, 15 and 45 s. Finished files
-are skipped, so each retry resumes where the last one stopped.
+and the RapidOCR models from modelscope.cn, which Docling reads with a 30 s timeout.
 
 | Profile | PDF backend | Tables | Formulas → LaTeX | Code blocks |
 |---|---|---|---|---|

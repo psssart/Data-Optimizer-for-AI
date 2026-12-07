@@ -9,14 +9,11 @@ from pathlib import Path
 import pytest
 
 from dataopt.engine_sdk import (
-    ConversionCancelled,
     ConversionContext,
     ConvertOptions,
     ConvertRequest,
     EngineError,
     ErrorCode,
-    LogLevel,
-    TaskContext,
     hardware,
 )
 from dataopt.engine_sdk.hardware import NvidiaGpu
@@ -27,7 +24,6 @@ from dataopt.engines.docling.engine import (
     DoclingEngine,
     _device_used,
     _device_warnings,
-    _download_with_retries,
     _error_text,
     _models_problem,
 )
@@ -92,51 +88,3 @@ def test_device_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(engine_module, "_torch_cuda_build", lambda: False)
     [warning] = _device_warnings(on_cpu, "auto")
     assert warning.code == "gpu_unused" and "dataopt engines install docling" in warning.message
-
-
-def _flaky(failures: list[Exception]) -> tuple[list[Path], object]:
-    calls: list[Path] = []
-
-    def download(target: Path) -> None:
-        calls.append(target)
-        if failures:
-            raise failures.pop(0)
-
-    return calls, download
-
-
-def test_download_retries_network_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (0.0, 0.0))
-    logs: list[tuple[LogLevel, str]] = []
-    calls, download = _flaky([TimeoutError("read timed out"), ConnectionError("reset")])
-    _download_with_retries(
-        "OCR models", download, tmp_path, TaskContext(log=lambda lvl, m: logs.append((lvl, m)))
-    )
-    assert calls == [tmp_path] * 3
-    assert [lvl for lvl, _ in logs] == [LogLevel.WARNING] * 2
-    assert "read timed out" in logs[0][1] and "attempt 2 of 3" in logs[0][1]
-
-
-def test_download_gives_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (0.0,))
-    calls, download = _flaky([TimeoutError("a"), TimeoutError("b"), TimeoutError("c")])
-    with pytest.raises(EngineError, match="OCR models after 2 attempts: b"):
-        _download_with_retries("OCR models", download, tmp_path, TaskContext())
-    assert len(calls) == 2
-
-
-def test_download_does_not_retry_other_errors(tmp_path: Path) -> None:
-    calls, download = _flaky([ValueError("bad spec")])
-    with pytest.raises(EngineError, match="Cannot download the OCR models: bad spec"):
-        _download_with_retries("OCR models", download, tmp_path, TaskContext())
-    assert len(calls) == 1
-
-
-def test_download_cancel_during_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine_module, "DOWNLOAD_RETRY_DELAYS", (60.0,))
-    calls, download = _flaky([TimeoutError("a")])
-    with pytest.raises(ConversionCancelled):
-        _download_with_retries(
-            "OCR models", download, tmp_path, TaskContext(is_cancelled=lambda: bool(calls))
-        )
-    assert len(calls) == 1

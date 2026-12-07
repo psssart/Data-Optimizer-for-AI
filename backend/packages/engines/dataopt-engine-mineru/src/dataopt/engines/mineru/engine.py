@@ -35,6 +35,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -58,6 +59,7 @@ from dataopt.engine_sdk import (
     ErrorCode,
     LogLevel,
     TaskContext,
+    download_with_retries,
     models_dir,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
@@ -209,12 +211,10 @@ class MinerUEngine(ConversionEngine):
             label = repo.name
             context.report_progress(number - 1, len(repos), f"downloading {label}")
             context.log(LogLevel.INFO, f"downloading {label}")
-            try:
-                # The configured source is "local" (offline conversions); local_as_auto
-                # lets the download pick Hugging Face or ModelScope.
-                download_model_repo(repo, local_as_auto=True, reuse_ready=True)
-            except Exception as exc:
-                raise EngineError(ErrorCode.INTERNAL, f"Cannot download {label}: {exc}") from exc
+            # The configured source is "local" (offline conversions); local_as_auto
+            # lets the download pick Hugging Face or ModelScope.
+            download = partial(download_model_repo, repo, local_as_auto=True, reuse_ready=True)
+            download_with_retries(label, download, context)
         context.report_progress(len(repos), len(repos), "models ready")
         marker = {
             "mineru": _mineru_version(),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -91,6 +92,50 @@ def models_dir() -> Path | None:
     """The engine's model directory, or ``None`` when run outside the application."""
     value = os.environ.get(MODELS_DIR_ENV_VAR)
     return Path(value) if value else None
+
+
+DOWNLOAD_RETRY_DELAYS = (5.0, 15.0, 45.0)
+"""Seconds to wait before each retry of a model download that failed on the network.
+
+Model servers time out now and then on a slow connection (Docling reads modelscope.cn with a
+30 s timeout). Hugging Face and the engines' own downloaders skip finished files, so a retry
+resumes where the last attempt stopped.
+"""
+
+_CANCEL_POLL_SECONDS = 0.1
+
+
+def download_with_retries(label: str, download: Callable[[], object], context: TaskContext) -> None:
+    """Run one model download step, retrying network errors after ``DOWNLOAD_RETRY_DELAYS``.
+
+    Network errors are ``OSError``s (requests' and huggingface_hub's errors derive from it).
+    Any other error, and the last network error, becomes an ``EngineError`` naming ``label``.
+    Cancellation is honoured while waiting.
+    """
+    attempts = len(DOWNLOAD_RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            download()
+            return
+        except OSError as exc:
+            if attempt == attempts:
+                raise EngineError(
+                    ErrorCode.INTERNAL,
+                    f"Cannot download {label} after {attempts} attempts: {exc}",
+                ) from exc
+            delay = DOWNLOAD_RETRY_DELAYS[attempt - 1]
+            context.log(
+                LogLevel.WARNING,
+                f"downloading {label} failed ({exc}); retrying in {delay:g} s"
+                f" (attempt {attempt + 1} of {attempts})",
+            )
+            deadline = time.monotonic() + delay
+            while (left := deadline - time.monotonic()) > 0:
+                context.raise_if_cancelled()
+                time.sleep(min(_CANCEL_POLL_SECONDS, left))
+            context.raise_if_cancelled()
+        except Exception as exc:
+            raise EngineError(ErrorCode.INTERNAL, f"Cannot download {label}: {exc}") from exc
 
 
 class ConversionEngine(ABC):
