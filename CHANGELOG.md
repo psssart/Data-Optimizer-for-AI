@@ -17,7 +17,8 @@ The first public release: PDF → Markdown, local-first, on Linux, Windows and m
 - Three interchangeable engines, each installed from the app on demand into its own managed
   environment: **Docling**, **MinerU** and **Marker**. The app picks each engine's device (CUDA
   GPU or CPU) automatically and checks the GPU during installation. Models are downloaded once,
-  and conversion then runs offline.
+  with retries on a slow connection, and conversion then runs offline; if a download fails, the
+  engine card offers to download them again.
 - Profiles that map to each engine's real options: Fast, Balanced, High Accuracy and Mathematics.
 - A processing queue with live progress, cancellation and a job history (SQLite). Fallback to
   another engine is optional and always reported.

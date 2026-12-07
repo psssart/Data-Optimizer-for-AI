@@ -153,14 +153,14 @@ class MinerUEngine(ConversionEngine):
     def get_info(self) -> EngineInfo:
         mineru_version = _mineru_version()
         problems: list[str] = []
-        available = True
+        available = models_ready = True
         if mineru_version == "not installed":
             available = False
             problems.append("The mineru package is not installed in this environment.")
         else:
             problem = _models_problem(mineru_version)
             if problem is not None:
-                available = False
+                available = models_ready = False
                 problems.append(problem)
         return EngineInfo(
             id=self.id,
@@ -183,6 +183,7 @@ class MinerUEngine(ConversionEngine):
             devices=["cpu"],
             available=available,
             problems=problems,
+            models_ready=models_ready,
         )
 
     def prepare(self, context: TaskContext) -> None:
@@ -332,17 +333,14 @@ def _models_problem(mineru_version: str) -> str | None:
     try:
         marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return "Models are not downloaded yet. Run: dataopt engines prepare mineru"
+        return "Models are not downloaded yet."
     if marker.get("mineru") != mineru_version:
         return (
             f"Models were downloaded for MinerU {marker.get('mineru')}, but "
-            f"{mineru_version} is installed. Run: dataopt engines prepare mineru"
+            f"{mineru_version} is installed; download them again."
         )
     if "small_backend" not in marker and _torch_installed():
-        return (
-            "GPU support was installed after the models were downloaded. "
-            "Run: dataopt engines prepare mineru"
-        )
+        return "GPU support was installed after the models were downloaded; download them again."
     return None
 
 
@@ -369,8 +367,8 @@ def _backend_models_problem() -> str | None:
     if TORCH_MODELS in marker.get("repos", []):
         return None
     return (
-        "MinerU can use the GPU, but its GPU models are not downloaded yet. "
-        "Run: dataopt engines prepare mineru"
+        "MinerU can use the GPU, but its GPU models are not downloaded yet; "
+        "download the models again."
     )
 
 

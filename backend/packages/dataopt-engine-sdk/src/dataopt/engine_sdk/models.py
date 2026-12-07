@@ -120,6 +120,8 @@ class EngineInfo(BaseModel):
     """False when the engine is installed but cannot run (missing models, broken setup)."""
     problems: list[str] = []
     """Why the engine is not available, or what limits it."""
+    models_ready: bool = True
+    """False when ``prepare`` must download (again) the models conversions need."""
 
 
 class ConversionProfile(StrEnum):

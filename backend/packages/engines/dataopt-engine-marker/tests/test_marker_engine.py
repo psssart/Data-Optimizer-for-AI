@@ -66,7 +66,7 @@ def test_models_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setenv("DATAOPT_ENGINE_MODELS_DIR", str(tmp_path))
     problem = _models_problem("2.2.1")
-    assert problem and "dataopt engines prepare marker" in problem
+    assert problem == "Models are not downloaded yet."
 
     (tmp_path / PREPARED_MARKER).write_text(json.dumps({"marker": "2.1.0"}))
     problem = _models_problem("2.2.1")

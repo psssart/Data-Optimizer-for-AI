@@ -156,14 +156,14 @@ class MarkerEngine(ConversionEngine):
     def get_info(self) -> EngineInfo:
         marker_version = _marker_version()
         problems: list[str] = []
-        available = True
+        available = models_ready = True
         if marker_version == "not installed":
             available = False
             problems.append("The marker-pdf package is not installed in this environment.")
         else:
             problem = _models_problem(marker_version)
             if problem is not None:
-                available = False
+                available = models_ready = False
                 problems.append(problem)
         return EngineInfo(
             id=self.id,
@@ -189,6 +189,7 @@ class MarkerEngine(ConversionEngine):
             devices=["cpu"],
             available=available,
             problems=problems,
+            models_ready=models_ready,
         )
 
     def prepare(self, context: TaskContext) -> None:
@@ -398,11 +399,11 @@ def _models_problem(marker_version: str) -> str | None:
     try:
         marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return "Models are not downloaded yet. Run: dataopt engines prepare marker"
+        return "Models are not downloaded yet."
     if marker.get("marker") != marker_version:
         return (
             f"Models were downloaded for Marker {marker.get('marker')}, but "
-            f"{marker_version} is installed. Run: dataopt engines prepare marker"
+            f"{marker_version} is installed; download them again."
         )
     return None
 

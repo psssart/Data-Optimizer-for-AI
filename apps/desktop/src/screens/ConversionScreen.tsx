@@ -395,6 +395,7 @@ function EnginesCard({
             engine={engine}
             run={installs.runs.get(engine.id)}
             onInstall={() => installs.start(engine.id)}
+            onPrepare={() => installs.prepare(engine.id)}
             onCancel={() => installs.cancel(engine.id)}
           />
         ))}
@@ -403,7 +404,8 @@ function EnginesCard({
   );
 }
 
-/** Engine installs running in the backend; polled every second while one runs. */
+/** Engine installs and model downloads running in the backend; polled every second while one
+ * runs. */
 function useInstalls(client: ApiClient | null, onFinished: () => Promise<void>) {
   const [runs, setRuns] = useState<ReadonlyMap<string, EngineInstallRun>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -465,6 +467,15 @@ function useInstalls(client: ApiClient | null, onFinished: () => Promise<void>) 
           }),
         ),
       ),
+    prepare: (id: string) =>
+      client &&
+      act(() =>
+        call(
+          client.POST("/api/v1/engines/{engine_id}/prepare", {
+            params: { path: { engine_id: id } },
+          }),
+        ),
+      ),
     cancel: (id: string) =>
       client &&
       act(() =>
@@ -481,11 +492,13 @@ function EngineRow({
   engine,
   run,
   onInstall,
+  onPrepare,
   onCancel,
 }: {
   engine: EngineStatus;
   run: EngineInstallRun | undefined;
   onInstall: () => void;
+  onPrepare: () => void;
   onCancel: () => void;
 }) {
   const info = engine.info;
@@ -493,6 +506,7 @@ function EngineRow({
   const summary = SUMMARIES[engine.id];
   const installing = run?.state === "running";
   const canInstall = engine.state === "not_installed" || engine.state === "broken";
+  const needsModels = engine.state === "unavailable" && info?.models_ready === false;
   const hasDetails = Boolean(info || engine.location || engine.error_details);
   return (
     <div className="grid gap-2 rounded-md border p-3 text-sm">
@@ -507,11 +521,16 @@ function EngineRow({
               <Ban />
               Cancel
             </Button>
+          ) : canInstall ? (
+            <Button size="sm" onClick={onInstall}>
+              <Download />
+              {engine.state === "broken" ? "Reinstall" : "Install"}
+            </Button>
           ) : (
-            canInstall && (
-              <Button size="sm" onClick={onInstall}>
+            needsModels && (
+              <Button size="sm" onClick={onPrepare}>
                 <Download />
-                {engine.state === "broken" ? "Reinstall" : "Install"}
+                Download models
               </Button>
             )
           )}
@@ -556,12 +575,15 @@ function EngineRow({
 }
 
 function InstallProgress({ run }: { run: EngineInstallRun }) {
+  const prepare = run.action === "prepare";
   if (run.state === "running") {
     return (
       <div className="grid gap-1 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <Loader2 className="size-3 animate-spin" />
-          <span className="truncate">{run.step ?? "Installing…"}</span>
+          <span className="truncate">
+            {run.step ?? (prepare ? "Downloading models…" : "Installing…")}
+          </span>
           {run.total ? (
             <span className="ml-auto tabular-nums">
               {run.current ?? 0} / {run.total}
@@ -575,17 +597,23 @@ function InstallProgress({ run }: { run: EngineInstallRun }) {
   if (run.state === "succeeded") {
     return (
       <p className="text-xs text-emerald-600 dark:text-emerald-400">
-        Installed.
+        {prepare ? "Models downloaded." : "Installed."}
         {run.models_error && ` The models are not downloaded yet: ${run.models_error}`}
       </p>
     );
   }
   if (run.state === "cancelled") {
-    return <p className="text-xs text-muted-foreground">Installation cancelled.</p>;
+    return (
+      <p className="text-xs text-muted-foreground">
+        {prepare ? "Model download cancelled." : "Installation cancelled."}
+      </p>
+    );
   }
   return (
     <details className="text-xs text-destructive">
-      <summary className="cursor-pointer">Installation failed: {run.error}</summary>
+      <summary className="cursor-pointer">
+        {prepare ? "Model download failed" : "Installation failed"}: {run.error}
+      </summary>
       {run.details && (
         <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-muted-foreground">
           {run.details}

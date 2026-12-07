@@ -184,9 +184,31 @@ export interface paths {
         put?: never;
         /**
          * Cancel Engine Install
-         * @description Ask a running install to stop; the previous environment, if any, is kept.
+         * @description Ask a running install or model download to stop; the previous environment, if
+         *     any, is kept.
          */
         post: operations["cancel_engine_install_api_v1_engines__engine_id__install_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/engines/{engine_id}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Engine
+         * @description Start downloading the models of an installed engine. Runs in the background like
+         *     an install, and is cancelled the same way: poll ``/engines/installs``.
+         */
+        post: operations["prepare_engine_api_v1_engines__engine_id__prepare_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1122,6 +1144,11 @@ export interface components {
              * @default []
              */
             model_licenses: string[];
+            /**
+             * Models Ready
+             * @default true
+             */
+            models_ready: boolean;
             /** Name */
             name: string;
             /**
@@ -1134,6 +1161,8 @@ export interface components {
         };
         /** EngineInstallRun */
         EngineInstallRun: {
+            /** @default install */
+            action: components["schemas"]["InstallAction"];
             /** Current */
             current?: number | null;
             /** Details */
@@ -1519,6 +1548,11 @@ export interface components {
          * @enum {string}
          */
         InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable";
+        /**
+         * InstallAction
+         * @enum {string}
+         */
+        InstallAction: "install" | "prepare";
         /**
          * InstallRunState
          * @enum {string}
@@ -3075,6 +3109,82 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineInstallRun"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    prepare_engine_api_v1_engines__engine_id__prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -46,7 +46,7 @@ def test_models_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setenv("DATAOPT_ENGINE_MODELS_DIR", str(tmp_path))
     problem = _models_problem("2.0.0")
-    assert problem and "dataopt engines prepare docling" in problem
+    assert problem == "Models are not downloaded yet."
 
     (tmp_path / PREPARED_MARKER).write_text(json.dumps({"docling": "1.0.0"}))
     problem = _models_problem("2.0.0")

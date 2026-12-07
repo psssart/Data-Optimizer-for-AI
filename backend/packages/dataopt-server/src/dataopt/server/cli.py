@@ -714,6 +714,8 @@ def _print_engine(status: EngineStatus, record: InstallRecord | None, out: TextI
             print(f"  model license: {model_license}", file=out)
         for problem in info.problems:
             print(f"  note: {problem}", file=out)
+        if not info.models_ready:
+            print(f"  models: run `dataopt engines prepare {status.id}`", file=out)
     if status.error:
         print(f"  error: {status.error}", file=out)
 

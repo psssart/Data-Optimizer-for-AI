@@ -12,6 +12,7 @@ from dataopt.core.engines.client import (
 )
 from dataopt.core.engines.install_runs import (
     EngineInstallRun,
+    InstallAction,
     InstallRunConflict,
     InstallRunManager,
     InstallRunNotFound,
@@ -47,6 +48,7 @@ __all__ = [
     "EngineSpec",
     "EngineState",
     "EngineStatus",
+    "InstallAction",
     "InstallCancelled",
     "InstallError",
     "InstallLocked",

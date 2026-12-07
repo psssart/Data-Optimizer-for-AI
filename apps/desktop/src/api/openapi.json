@@ -919,6 +919,11 @@
             "title": "Model Licenses",
             "type": "array"
           },
+          "models_ready": {
+            "default": true,
+            "title": "Models Ready",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -947,6 +952,10 @@
       },
       "EngineInstallRun": {
         "properties": {
+          "action": {
+            "$ref": "#/components/schemas/InstallAction",
+            "default": "install"
+          },
           "current": {
             "anyOf": [
               {
@@ -2006,6 +2015,14 @@
           "unreadable"
         ],
         "title": "InspectionStatus",
+        "type": "string"
+      },
+      "InstallAction": {
+        "enum": [
+          "install",
+          "prepare"
+        ],
+        "title": "InstallAction",
         "type": "string"
       },
       "InstallRunState": {
@@ -4954,7 +4971,7 @@
     },
     "/api/v1/engines/{engine_id}/install/cancel": {
       "post": {
-        "description": "Ask a running install to stop; the previous environment, if any, is kept.",
+        "description": "Ask a running install or model download to stop; the previous environment, if\nany, is kept.",
         "operationId": "cancel_engine_install_api_v1_engines__engine_id__install_cancel_post",
         "parameters": [
           {
@@ -5045,6 +5062,104 @@
           }
         ],
         "summary": "Cancel Engine Install",
+        "tags": [
+          "engines"
+        ]
+      }
+    },
+    "/api/v1/engines/{engine_id}/prepare": {
+      "post": {
+        "description": "Start downloading the models of an installed engine. Runs in the background like\nan install, and is cancelled the same way: poll ``/engines/installs``.",
+        "operationId": "prepare_engine_api_v1_engines__engine_id__prepare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engine_id",
+            "required": true,
+            "schema": {
+              "title": "Engine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineInstallRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Prepare Engine",
         "tags": [
           "engines"
         ]

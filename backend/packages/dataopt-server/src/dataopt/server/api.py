@@ -49,6 +49,7 @@ from dataopt.core.engines import (
     EngineInstallRun,
     EngineManager,
     EngineStatus,
+    InstallAction,
     InstallRunConflict,
     InstallRunManager,
     InstallRunNotFound,
@@ -431,13 +432,31 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise ApiError(409, "install_running", str(exc)) from exc
 
     @private.post(
+        "/engines/{engine_id}/prepare",
+        response_model=EngineInstallRun,
+        status_code=202,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def prepare_engine(engine_id: str) -> EngineInstallRun:
+        """Start downloading the models of an installed engine. Runs in the background like
+        an install, and is cancelled the same way: poll ``/engines/installs``."""
+        try:
+            return services.installs.start(engine_id, InstallAction.PREPARE)
+        except UnknownEngineError as exc:
+            raise ApiError(404, "unknown_engine", str(exc)) from exc
+        except InstallRunConflict as exc:
+            raise ApiError(409, "install_running", str(exc)) from exc
+
+    @private.post(
         "/engines/{engine_id}/install/cancel",
         response_model=EngineInstallRun,
         tags=["engines"],
         responses=install_errors,
     )
     def cancel_engine_install(engine_id: str) -> EngineInstallRun:
-        """Ask a running install to stop; the previous environment, if any, is kept."""
+        """Ask a running install or model download to stop; the previous environment, if
+        any, is kept."""
         try:
             return services.installs.cancel(engine_id)
         except InstallRunNotFound as exc:

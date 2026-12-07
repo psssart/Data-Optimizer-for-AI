@@ -1,7 +1,7 @@
-"""Engine installs started from the UI: each runs in a background thread.
+"""Engine installs and model downloads started from the UI, each in a background thread.
 
-At most one install runs per engine. The latest run of every engine is kept in memory
-so the UI can show its progress, then its outcome, until the application closes.
+At most one run (install or model download) per engine. The latest run of every engine is
+kept in memory so the UI can show its progress, then its outcome, until the application closes.
 """
 
 from __future__ import annotations
@@ -29,8 +29,16 @@ class InstallRunState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class InstallAction(StrEnum):
+    INSTALL = "install"
+    """Install the environment, then download the models."""
+    PREPARE = "prepare"
+    """Download the models of an installed engine."""
+
+
 class EngineInstallRun(BaseModel):
     engine_id: str
+    action: InstallAction = InstallAction.INSTALL
     state: InstallRunState
     started_at: datetime
     finished_at: datetime | None = None
@@ -55,12 +63,13 @@ class InstallRunNotFound(LookupError):
 
 
 class _Run:
-    def __init__(self, engine_id: str) -> None:
+    def __init__(self, engine_id: str, action: InstallAction) -> None:
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.lines: deque[str] = deque(maxlen=LOG_LINES)
         self.status = EngineInstallRun(
             engine_id=engine_id,
+            action=action,
             state=InstallRunState.RUNNING,
             started_at=datetime.now(UTC),
             step="Starting",
@@ -83,7 +92,9 @@ class InstallRunManager:
         self._runs: dict[str, _Run] = {}
         self._closed = False
 
-    def start(self, engine_id: str) -> EngineInstallRun:
+    def start(
+        self, engine_id: str, action: InstallAction = InstallAction.INSTALL
+    ) -> EngineInstallRun:
         manager = self._manager_factory()
         manager.spec(engine_id)  # raises UnknownEngineError
         with self._lock:
@@ -91,8 +102,9 @@ class InstallRunManager:
                 raise InstallRunConflict("The application is shutting down.")
             current = self._runs.get(engine_id)
             if current and current.snapshot().state is InstallRunState.RUNNING:
-                raise InstallRunConflict(f"{engine_id} is already being installed.")
-            run = _Run(engine_id)
+                verb = "installed" if current.status.action is InstallAction.INSTALL else "prepared"
+                raise InstallRunConflict(f"{engine_id} is already being {verb}.")
+            run = _Run(engine_id, action)
             self._runs[engine_id] = run
             run.thread = threading.Thread(
                 target=self._install,
@@ -141,7 +153,12 @@ class InstallRunManager:
         installer = EngineInstaller(manager, on_line=on_line, cancel=run.cancel)
         engine_id = run.status.engine_id
         try:
-            record = installer.install(engine_id, on_progress=on_progress, on_log=on_log)
+            if run.status.action is InstallAction.PREPARE:
+                installer.prepare(engine_id, on_progress=on_progress, on_log=on_log)
+                models_error = None
+            else:
+                record = installer.install(engine_id, on_progress=on_progress, on_log=on_log)
+                models_error = record.models_error
         except InstallCancelled as exc:
             run.update(state=InstallRunState.CANCELLED, error=exc.message)
         except InstallError as exc:
@@ -150,11 +167,11 @@ class InstallRunManager:
         except Exception as exc:  # reported to the UI instead of lost
             run.update(
                 state=InstallRunState.FAILED,
-                error=f"Installation failed: {exc}",
+                error=str(exc) or type(exc).__name__,
                 details="\n".join(run.lines) or None,
             )
         else:
-            run.update(state=InstallRunState.SUCCEEDED, models_error=record.models_error)
+            run.update(state=InstallRunState.SUCCEEDED, models_error=models_error)
         finally:
             run.update(finished_at=datetime.now(UTC), step=None)
 

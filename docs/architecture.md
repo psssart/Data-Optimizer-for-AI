@@ -101,7 +101,9 @@ with `WorkerClient` and never imports engine code.
   `OSError`) is retried three times, after 5, 15 and 45 s, and finished files are skipped, so
   each retry resumes where the last one stopped.
   `get_info` must stay cheap and report `available=False` with a reason while models are
-  missing.
+  missing, plus `models_ready=False` so the UI offers "Download models" (`POST
+  /engines/{id}/prepare`, a background run polled and cancelled like an install) and the CLI
+  names `dataopt engines prepare <id>`. The reason itself names no command.
 - **Stdout isolation:** the worker moves the protocol to a private copy of fd 1 and points
   fd 1 at stderr, so `print()` and native libraries cannot corrupt the stream. Stderr is kept
   (tail) for error details.

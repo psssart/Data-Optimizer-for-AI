@@ -225,6 +225,38 @@ def test_engine_install_runs_in_background(
     assert run["state"] == "cancelled"
 
 
+def test_engine_prepare_runs_in_background(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataopt.core.engines import installer as installer_module
+
+    release = threading.Event()
+    calls: list[str] = []
+
+    def prepare(self: Any, engine_id: str, **kwargs: Any) -> Any:
+        calls.append(engine_id)
+        kwargs["on_progress"](1, 4, "downloading layout model")
+        if not release.wait(10):
+            raise installer_module.InstallError("timed out")
+        return None
+
+    monkeypatch.setattr(installer_module.EngineInstaller, "prepare", prepare)
+    assert client.post(f"{API_PREFIX}/engines/nope/prepare").status_code == 404
+
+    started = client.post(f"{API_PREFIX}/engines/fake/prepare")
+    assert started.status_code == 202
+    assert (started.json()["action"], started.json()["state"]) == ("prepare", "running")
+    conflict = client.post(f"{API_PREFIX}/engines/fake/install")
+    assert conflict.status_code == 409 and "being prepared" in conflict.text
+    release.set()
+    deadline = time.monotonic() + 10
+    while (run := client.get(f"{API_PREFIX}/engines/installs").json()[0])["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    assert (run["action"], run["state"], run["models_error"]) == ("prepare", "succeeded", None)
+    assert calls == ["fake"]
+
+
 def _submit(client: TestClient, pdf_tree: Path, **extra: Any) -> Any:
     body: dict[str, Any] = {
         "input": str(pdf_tree),

@@ -142,7 +142,7 @@ class DoclingEngine(ConversionEngine):
     def get_info(self) -> EngineInfo:
         docling_version = _docling_version()
         problems: list[str] = []
-        available = True
+        available = models_ready = True
         devices = ["cpu"]
         if docling_version == "not installed":
             available = False
@@ -152,7 +152,7 @@ class DoclingEngine(ConversionEngine):
                 devices.append("cuda")
             problem = _models_problem(docling_version)
             if problem is not None:
-                available = False
+                available = models_ready = False
                 problems.append(problem)
         return EngineInfo(
             id=self.id,
@@ -173,6 +173,7 @@ class DoclingEngine(ConversionEngine):
             devices=devices,
             available=available,
             problems=problems,
+            models_ready=models_ready,
         )
 
     def prepare(self, context: TaskContext) -> None:
@@ -282,11 +283,11 @@ def _models_problem(docling_version: str) -> str | None:
     try:
         marker = json.loads((target / PREPARED_MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return "Models are not downloaded yet. Run: dataopt engines prepare docling"
+        return "Models are not downloaded yet."
     if marker.get("docling") != docling_version:
         return (
             f"Models were downloaded for Docling {marker.get('docling')}, but "
-            f"{docling_version} is installed. Run: dataopt engines prepare docling"
+            f"{docling_version} is installed; download them again."
         )
     return None
 
