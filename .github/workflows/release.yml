@@ -118,8 +118,14 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           pattern: installers-*
-          path: dist
+          path: downloads
           merge-multiple: true
+      # The artifacts keep the bundler's folders (deb/, rpm/, nsis/, msi/, dmg/): flatten them.
+      - name: Collect the installers
+        run: |
+          mkdir dist
+          find downloads -type f -exec mv -t dist {} +
+          ls -l dist
       - name: Check the installers
         working-directory: dist
         run: |
