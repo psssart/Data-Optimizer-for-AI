@@ -1,12 +1,10 @@
 import {
   AlertTriangle,
   Ban,
-  Check,
   ChevronRight,
   Download,
   Loader2,
   RefreshCw,
-  Save,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,7 +23,9 @@ import {
   type Settings,
 } from "@/api/client";
 import { useEngines } from "@/api/useEngines";
+import { useSettingsAutosave } from "@/api/useSettingsAutosave";
 import { useBackend } from "@/backend/BackendContext";
+import { SaveStatus } from "@/components/SaveStatus";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -135,8 +135,7 @@ function DefaultsForm({
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const { status, schedule } = useSettingsAutosave(client, setSettings);
 
   useEffect(() => {
     call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
@@ -200,27 +199,14 @@ function DefaultsForm({
 
   const defaults = settings.conversion;
   const update = (change: Partial<ConversionDefaults>) => {
-    setSettings({ ...settings, conversion: { ...defaults, ...change } });
-    setSaved(false);
+    const next = { ...settings, conversion: { ...defaults, ...change } };
+    setSettings(next);
+    schedule(next);
   };
   const selected = engines?.find((e) => e.id === defaults.engine);
   const devices = ["auto", ...(selected?.info?.devices ?? []).filter((d) => d !== "auto")];
   if (!devices.includes(defaults.device)) devices.push(defaults.device);
   const fallbackChoices = (engines ?? []).filter((e) => e.id !== defaults.engine);
-
-  async function save() {
-    if (!settings) return;
-    setSaving(true);
-    setError(null);
-    try {
-      setSettings(await call(client.PUT("/api/v1/settings", { body: settings })));
-      setSaved(true);
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : String(exc));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <Card>
@@ -398,17 +384,7 @@ function DefaultsForm({
         </div>
 
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex items-center gap-3">
-          <Button onClick={save} disabled={saving}>
-            {saving ? <Loader2 className="animate-spin" /> : <Save />}
-            Save
-          </Button>
-          {saved && (
-            <span className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400">
-              <Check className="size-4" /> Saved
-            </span>
-          )}
-        </div>
+        <SaveStatus status={status} />
       </CardContent>
     </Card>
   );

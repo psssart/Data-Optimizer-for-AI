@@ -1,14 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  Download,
-  Loader2,
-  Pencil,
-  Plus,
-  Save,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, Download, Loader2, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -21,8 +11,10 @@ import {
 } from "@/api/client";
 import { useProviders } from "@/api/useAI";
 import { useTokenizers } from "@/api/useTokenizers";
+import { useSettingsAutosave } from "@/api/useSettingsAutosave";
 import { useBackend } from "@/backend/BackendContext";
 import { Disclosure } from "@/components/Disclosure";
+import { SaveStatus } from "@/components/SaveStatus";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -62,10 +54,12 @@ export function SettingsScreen() {
 function SettingsForm({ client }: { client: ApiClient }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   /** Changes on every save, so statuses that depend on the saved settings are read again. */
   const [savedCount, setSavedCount] = useState(0);
+  const { status, schedule } = useSettingsAutosave(client, (stored) => {
+    setSettings(stored);
+    setSavedCount((n) => n + 1);
+  });
 
   useEffect(() => {
     call(client.GET("/api/v1/settings")).then(setSettings, (exc: Error) => setError(exc.message));
@@ -84,23 +78,8 @@ function SettingsForm({ client }: { client: ApiClient }) {
 
   const update = (next: Settings) => {
     setSettings(next);
-    setSaved(false);
+    schedule(next);
   };
-
-  async function save() {
-    if (!settings) return;
-    setSaving(true);
-    setError(null);
-    try {
-      setSettings(await call(client.PUT("/api/v1/settings", { body: settings })));
-      setSaved(true);
-      setSavedCount((n) => n + 1);
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : String(exc));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <>
@@ -163,17 +142,7 @@ function SettingsForm({ client }: { client: ApiClient }) {
         onChange={(ai) => update({ ...settings, ai })}
       />
       {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="flex items-center gap-3">
-        <Button onClick={save} disabled={saving}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />}
-          Save
-        </Button>
-        {saved && (
-          <span className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400">
-            <Check className="size-4" /> Saved
-          </span>
-        )}
-      </div>
+      <SaveStatus status={status} />
     </>
   );
 }
