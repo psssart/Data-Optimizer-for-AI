@@ -264,13 +264,15 @@ function TokenizerRow({
           )}
           {t.state === "available" ? (
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-destructive"
+              title={`Remove ${t.name}`}
+              aria-label={`Remove ${t.name}`}
               disabled={busy !== null}
               onClick={() => onRemove(t.id)}
             >
               {busy === t.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
-              Remove
             </Button>
           ) : (
             <Button
