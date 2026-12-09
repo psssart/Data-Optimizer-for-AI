@@ -2601,6 +2601,8 @@ export interface components {
             name: string;
             /** Path */
             path: string | null;
+            /** Size */
+            size?: number | null;
             /** Source Url */
             source_url: string | null;
             state: components["schemas"]["TokenizerState"];

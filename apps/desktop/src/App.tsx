@@ -35,7 +35,7 @@ export default function App() {
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
       <Sidebar active={screen} onSelect={setScreen} />
       <main className="flex-1 overflow-y-auto px-8 py-6">
-        {screen === "dashboard" && <Dashboard manifest={explorer.manifest} />}
+        {screen === "dashboard" && <Dashboard />}
         {screen === "explorer" && (
           <FileExplorer
             state={explorer}

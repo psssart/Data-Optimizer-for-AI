@@ -65,6 +65,8 @@ class TokenizerSpec:
     method: TokenMethod
     url: str | None = None
     sha256: str | None = None
+    size: int | None = None
+    """Bytes of the vocabulary file; exact, since the file is pinned by its hash."""
     pat_str: str = ""
     special_tokens: dict[str, int] = field(default_factory=dict)
     license: str | None = None
@@ -89,6 +91,8 @@ class TokenizerStatus(BaseModel):
     state: TokenizerState
     downloadable: bool
     """Has a vocabulary file that must be downloaded once (and can be removed)."""
+    size: int | None = None
+    """Bytes of the vocabulary file, downloaded or not; ``None`` when there is none."""
     source_url: str | None
     license: str | None
     path: str | None
@@ -163,6 +167,7 @@ TOKENIZERS: dict[str, TokenizerSpec] = {
             method=TokenMethod.TOKENIZER,
             url=f"{_OPENAI_FILES}/o200k_base.tiktoken",
             sha256="446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+            size=3_613_922,
             pat_str=_O200K_PATTERN,
             special_tokens={"<|endoftext|>": 199999, "<|endofprompt|>": 200018},
             license="MIT (tiktoken)",
@@ -174,6 +179,7 @@ TOKENIZERS: dict[str, TokenizerSpec] = {
             method=TokenMethod.TOKENIZER,
             url=f"{_OPENAI_FILES}/cl100k_base.tiktoken",
             sha256="223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+            size=1_681_126,
             pat_str=_CL100K_PATTERN,
             special_tokens={
                 "<|endoftext|>": 100257,
@@ -288,6 +294,7 @@ class TokenizerManager:
             method=spec.method,
             state=state,
             downloadable=downloadable,
+            size=spec.size,
             source_url=spec.url,
             license=spec.license,
             path=str(self._path(spec))

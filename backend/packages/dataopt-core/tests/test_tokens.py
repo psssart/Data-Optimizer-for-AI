@@ -159,6 +159,13 @@ def test_patterns_match_tiktoken(name: str, monkeypatch: pytest.MonkeyPatch) -> 
     assert TOKENIZERS[name].special_tokens == reference["special_tokens"]
 
 
+def test_every_vocabulary_has_its_size() -> None:
+    """The size shown before a download; the pinned hash keeps it exact."""
+    manager = TokenizerManager(Path("unused"))
+    for status in manager.statuses():
+        assert (status.size is not None) == status.downloadable, status.id
+
+
 def test_settings_validate_tokenizer() -> None:
     assert Settings.model_validate({"tokens": {"tokenizer": "o200k_base"}}).tokens.tokenizer
     with pytest.raises(ValueError, match="unknown tokenizer"):

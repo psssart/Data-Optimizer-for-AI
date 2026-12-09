@@ -69,7 +69,7 @@ The first public release: PDF → Markdown, local-first, on Linux, Windows and m
   (Windows), and `.dmg` (macOS on Apple silicon). Each includes the app, a bundled Python 3.12
   backend and `THIRD_PARTY_NOTICES.md`.
 - Every shipped dependency is permissively licensed (MPL-2.0 files unmodified), and CI checks
-  this. See [docs/licenses.md](docs/licenses.md).
+  this. See [docs/licenses.md](https://github.com/psssart/Data-Optimizer-for-AI/blob/main/docs/licenses.md).
 
 ### Known limitations
 

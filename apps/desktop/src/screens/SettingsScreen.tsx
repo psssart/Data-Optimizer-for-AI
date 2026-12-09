@@ -17,10 +17,12 @@ import {
   type ApiClient,
   type ProviderStatus,
   type Settings,
+  type TokenizerStatus,
 } from "@/api/client";
 import { useProviders } from "@/api/useAI";
 import { useTokenizers } from "@/api/useTokenizers";
 import { useBackend } from "@/backend/BackendContext";
+import { Disclosure } from "@/components/Disclosure";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +46,7 @@ import {
   isLoopbackUrl,
   type ProviderDraft,
 } from "@/lib/ai";
+import { humanSize } from "@/lib/format";
 import { ESTIMATE_NOTE } from "@/lib/tokens";
 
 export function SettingsScreen() {
@@ -186,6 +189,8 @@ function TokensCard({
 }) {
   const { tokenizers, error, busy, download, remove } = useTokenizers(client);
   const chosen = tokenizers?.find((t) => t.id === tokenizer);
+  const builtIn = (tokenizers ?? []).filter((t) => !t.downloadable);
+  const downloads = (tokenizers ?? []).filter((t) => t.downloadable);
 
   return (
     <Card>
@@ -216,51 +221,102 @@ function TokensCard({
             </p>
           )}
         </div>
-        <div className="grid divide-y rounded-lg border">
-          {!tokenizers && !error && (
-            <Loader2 className="m-3 size-4 animate-spin text-muted-foreground" />
-          )}
-          {(tokenizers ?? []).map((t) => (
-            <div key={t.id} className="flex items-start gap-3 p-3 text-sm">
-              <div className="grid flex-1 gap-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{t.name}</span>
-                  {t.state === "available" && (
-                    <Badge variant="secondary">{t.downloadable ? "downloaded" : "built in"}</Badge>
-                  )}
-                  {t.state === "not_downloaded" && <Badge variant="outline">not downloaded</Badge>}
-                  {t.state === "broken" && <Badge variant="destructive">damaged</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground">{t.description}</p>
-              </div>
-              {t.downloadable &&
-                (t.state === "available" ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => remove(t.id)}
-                  >
-                    {busy === t.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
-                    Remove
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => download(t.id)}
-                  >
-                    {busy === t.id ? <Loader2 className="animate-spin" /> : <Download />}
-                    {t.state === "broken" ? "Download again" : "Download"}
-                  </Button>
-                ))}
+        {!tokenizers && !error && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+        <div className="grid gap-2">
+          {builtIn.map((t) => (
+            <div key={t.id} className="rounded-md border">
+              <TokenizerRow tokenizer={t} busy={busy} onDownload={download} onRemove={remove} />
             </div>
           ))}
+          {downloads.length > 0 && (
+            <Disclosure
+              title="Downloadable tokenizers"
+              summary={
+                <span className="text-muted-foreground">
+                  {downloads.filter((t) => t.state === "available").length} of {downloads.length}{" "}
+                  downloaded
+                </span>
+              }
+              defaultOpen={downloads.some((t) => t.state === "broken")}
+            >
+              <div className="-mx-3 -my-2 grid divide-y">
+                {downloads.map((t) => (
+                  <TokenizerRow
+                    key={t.id}
+                    tokenizer={t}
+                    busy={busy}
+                    onDownload={download}
+                    onRemove={remove}
+                  />
+                ))}
+              </div>
+            </Disclosure>
+          )}
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>
+  );
+}
+
+function TokenizerRow({
+  tokenizer: t,
+  busy,
+  onDownload,
+  onRemove,
+}: {
+  tokenizer: TokenizerStatus;
+  busy: string | null;
+  onDownload: (id: string) => void;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <div className="flex items-start gap-3 p-3 text-sm">
+      <div className="grid flex-1 gap-0.5">
+        <div className="flex items-center gap-2">
+          <span className="font-medium">{t.name}</span>
+          {t.state === "available" && (
+            <Badge variant="secondary">{t.downloadable ? "downloaded" : "built in"}</Badge>
+          )}
+          {t.state === "not_downloaded" && <Badge variant="outline">not downloaded</Badge>}
+          {t.state === "broken" && <Badge variant="destructive">damaged</Badge>}
+        </div>
+        <p className="text-xs text-muted-foreground">{t.description}</p>
+      </div>
+      {t.downloadable && (
+        <div className="flex items-center gap-3">
+          {t.size != null && (
+            <span
+              className="text-xs text-muted-foreground tabular-nums"
+              title={t.state === "available" ? "Disk space it takes" : "Size of the download"}
+            >
+              {humanSize(t.size)}
+            </span>
+          )}
+          {t.state === "available" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => onRemove(t.id)}
+            >
+              {busy === t.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
+              Remove
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => onDownload(t.id)}
+            >
+              {busy === t.id ? <Loader2 className="animate-spin" /> : <Download />}
+              {t.state === "broken" ? "Download again" : "Download"}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

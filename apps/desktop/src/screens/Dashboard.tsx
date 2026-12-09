@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { call, type JobStats, type Manifest, type TokenTotals } from "@/api/client";
+import { call, type JobStats, type TokenTotals } from "@/api/client";
 import { useBackend } from "@/backend/BackendContext";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,14 +20,14 @@ function tokensCard(totals: TokenTotals | null): Stat {
   if (!totals) return { label, value: "—", note: "no conversions yet" };
   const note =
     totals.saved === 0
-      ? "optimization is off or changed nothing"
+      ? "optimization is off or found nothing to remove"
       : totals.saved < 0
         ? `optimized Markdown is ${Math.abs(totals.reduction_percent)} % longer`
         : `${totals.reduction_percent} % of ${compactTokens(totals.raw)} in ${plural(totals.files, "file")}`;
   return { label, value: compactTokens(totals.saved), note };
 }
 
-export function Dashboard({ manifest }: { manifest: Manifest | null }) {
+export function Dashboard() {
   const { client } = useBackend();
   const { jobs, historyVersion } = useJobs();
   const [stats, setStats] = useState<JobStats | null>(null);
@@ -55,16 +55,10 @@ export function Dashboard({ manifest }: { manifest: Manifest | null }) {
     );
   }, [client, historyVersion]);
 
-  const files = manifest?.entries?.length;
   const active = jobs.filter((j) => isActive(j.status)).length;
   const value = (n: number | undefined) => (n === undefined ? "—" : n.toLocaleString());
   const history = stats ? `over ${plural(stats.jobs, "job")} in the history` : "job history";
   const cards: Stat[] = [
-    {
-      label: "PDF files detected",
-      value: value(files),
-      note: manifest ? "from the last scan" : "drop a folder in Convert",
-    },
     {
       label: "Files processed",
       value: value(stats?.files_processed),

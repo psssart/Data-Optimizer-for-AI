@@ -4290,6 +4290,17 @@
             ],
             "title": "Path"
           },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
           "source_url": {
             "anyOf": [
               {
