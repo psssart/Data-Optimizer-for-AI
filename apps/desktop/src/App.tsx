@@ -40,6 +40,7 @@ export default function App() {
           <FileExplorer
             state={explorer}
             onOpenConversionSettings={() => setScreen("conversion")}
+            onOpenSettings={() => setScreen("settings")}
             onPreview={openPreview}
           />
         )}

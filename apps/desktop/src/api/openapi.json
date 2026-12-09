@@ -2092,6 +2092,26 @@
         "title": "FolderTokenTotals",
         "type": "object"
       },
+      "FollowedLink": {
+        "description": "A symbolic link the scan followed (``ScanOptions.follow_symlinks``).",
+        "properties": {
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "target": {
+            "format": "path",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path",
+          "target"
+        ],
+        "title": "FollowedLink",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2780,6 +2800,13 @@
             "format": "path",
             "title": "Input Root",
             "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FollowedLink"
+            },
+            "title": "Links",
+            "type": "array"
           },
           "output_root": {
             "format": "path",

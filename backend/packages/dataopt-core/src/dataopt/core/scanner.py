@@ -14,7 +14,14 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, SkippedPath, SkipReason
+from dataopt.core.manifest import (
+    EntryIssue,
+    FollowedLink,
+    Manifest,
+    ManifestEntry,
+    SkippedPath,
+    SkipReason,
+)
 
 OUTPUT_EXTENSION = ".md"
 INTERNAL_DIR_NAME = ".dataopt"
@@ -90,6 +97,7 @@ class _ScanState:
     found: list[tuple[Path, str, os.stat_result]] = field(default_factory=list)
     skipped: list[SkippedPath] = field(default_factory=list)
     visited_dirs: set[Path] = field(default_factory=set)
+    links: list[FollowedLink] = field(default_factory=list)
 
     def skip(self, path: Path, reason: SkipReason, detail: str | None = None) -> None:
         self.skipped.append(SkippedPath(path=path, reason=reason, detail=detail))
@@ -120,6 +128,7 @@ def scan_directory(
         output_root=output_resolved,
         entries=entries,
         skipped=sorted(state.skipped, key=lambda s: str(s.path)),
+        links=sorted(state.links, key=lambda link: link.relative_path),
         scanned_at=datetime.now(UTC),
     )
 
@@ -194,6 +203,8 @@ def _visit_dir(
         state.skip(path, SkipReason.SYMLINK_LOOP, f"already visited as {real}")
         return
     state.visited_dirs.add(real)
+    if is_symlink:
+        state.links.append(FollowedLink(relative_path=str(relative), target=real))
     _walk(state, path, relative)
 
 
@@ -215,6 +226,8 @@ def _visit_file(
     except OSError as exc:
         state.skip(path, SkipReason.UNREADABLE, str(exc))
         return
+    if is_symlink:
+        state.links.append(FollowedLink(relative_path=str(relative), target=path.resolve()))
     state.found.append((path, str(relative), stat))
 
 

@@ -136,6 +136,11 @@ def test_symlinks_are_skipped_by_default(tmp_path: Path) -> None:
         "linked.pdf",
         "linked_dir/e.pdf",
     ]
+    assert manifest.links == []
+    assert {(link.relative_path, link.target) for link in followed.links} == {
+        ("linked.pdf", (external / "e.pdf").resolve()),
+        ("linked_dir", external.resolve()),
+    }
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")

@@ -1596,6 +1596,19 @@ export interface components {
             /** Source Pages Without Text */
             source_pages_without_text: number;
         };
+        /**
+         * FollowedLink
+         * @description A symbolic link the scan followed (``ScanOptions.follow_symlinks``).
+         */
+        FollowedLink: {
+            /** Relative Path */
+            relative_path: string;
+            /**
+             * Target
+             * Format: path
+             */
+            target: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1934,6 +1947,8 @@ export interface components {
              * Format: path
              */
             input_root: string;
+            /** Links */
+            links?: components["schemas"]["FollowedLink"][];
             /**
              * Output Root
              * Format: path

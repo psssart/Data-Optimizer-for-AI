@@ -55,6 +55,17 @@ class SkippedPath(BaseModel):
     detail: str | None = None
 
 
+class FollowedLink(BaseModel):
+    """A symbolic link the scan followed (``ScanOptions.follow_symlinks``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    relative_path: str
+    """POSIX-style path of the link itself, relative to the input root."""
+    target: Path
+    """The real path the link resolves to."""
+
+
 class Manifest(BaseModel):
     """Everything the pipeline needs to know about an input directory."""
 
@@ -62,6 +73,8 @@ class Manifest(BaseModel):
     output_root: Path
     entries: list[ManifestEntry] = Field(default_factory=list)
     skipped: list[SkippedPath] = Field(default_factory=list)
+    links: list[FollowedLink] = Field(default_factory=list)
+    """Followed symbolic links, folders and files, so they can be marked as such."""
     scanned_at: datetime
 
     @property

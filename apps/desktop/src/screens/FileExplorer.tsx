@@ -9,6 +9,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Link2,
   Loader2,
   Play,
   ScanSearch,
@@ -109,10 +110,12 @@ interface Outputs {
 export function FileExplorer({
   state,
   onOpenConversionSettings,
+  onOpenSettings,
   onPreview,
 }: {
   state: ExplorerState;
   onOpenConversionSettings: () => void;
+  onOpenSettings: () => void;
   onPreview: (output: string, file: string, variant?: string | null) => void;
 }) {
   const { client } = useBackend();
@@ -285,6 +288,7 @@ export function FileExplorer({
           {manifest && (
             <ScanResult
               manifest={manifest}
+              onOpenSettings={onOpenSettings}
               outputs={{
                 results,
                 variants,
@@ -444,13 +448,19 @@ function ScanResult({
   manifest,
   selection,
   outputs,
+  onOpenSettings,
 }: {
   manifest: Manifest;
   selection: Selection;
   outputs: Outputs;
+  onOpenSettings: () => void;
 }) {
   const entries = manifest.entries ?? [];
   const skipped = manifest.skipped ?? [];
+  const links = useMemo(
+    () => new Map((manifest.links ?? []).map((l) => [l.relative_path, l.target])),
+    [manifest.links],
+  );
   const tree = useMemo(() => buildTree(entries, (e) => e.relative_path), [entries]);
   const totalSize = entries.reduce((sum, e) => sum + e.size_bytes, 0);
   const collisions = entries.filter((e) => (e.issues ?? []).includes("output_collision")).length;
@@ -513,6 +523,7 @@ function ScanResult({
                   depth={0}
                   selection={selection}
                   outputs={outputs}
+                  links={links}
                 />
               ))}
             </ul>
@@ -522,8 +533,17 @@ function ScanResult({
 
       {skipped.length > 0 && (
         <Card className="gap-3">
-          <CardHeader>
+          <CardHeader className="flex items-baseline justify-between gap-2">
             <CardTitle className="text-base">Skipped</CardTitle>
+            {skipped.some((s) => s.reason === "symlink") && (
+              <button
+                type="button"
+                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                onClick={onOpenSettings}
+              >
+                Follow links in Settings
+              </button>
+            )}
           </CardHeader>
           <CardContent>
             <ul className="space-y-1 text-sm">
@@ -544,6 +564,21 @@ function ScanResult({
   );
 }
 
+/** Followed symbolic links: relative path of the link → its real target. */
+type Links = ReadonlyMap<string, string>;
+
+function LinkMark({ target }: { target?: string }) {
+  if (!target) return null;
+  return (
+    <Link2
+      className="size-3.5 shrink-0 text-muted-foreground"
+      aria-label={`Symbolic link to ${target}`}
+    >
+      <title>{`Symbolic link → ${target}`}</title>
+    </Link2>
+  );
+}
+
 function checkState(total: number, selected: number): boolean | "indeterminate" {
   return selected === total ? true : selected === 0 ? false : "indeterminate";
 }
@@ -553,11 +588,13 @@ function TreeRow({
   depth,
   selection,
   outputs,
+  links,
 }: {
   node: TreeNode<ManifestEntry>;
   depth: number;
   selection: Selection;
   outputs: Outputs;
+  links: Links;
 }) {
   const indent = { paddingLeft: `${depth * 1.25 + 0.25}rem` };
   if (node.kind === "file") {
@@ -568,10 +605,20 @@ function TreeRow({
         style={indent}
         selection={selection}
         outputs={outputs}
+        link={links.get(node.path)}
       />
     );
   }
-  return <DirRow dir={node} depth={depth} style={indent} selection={selection} outputs={outputs} />;
+  return (
+    <DirRow
+      dir={node}
+      depth={depth}
+      style={indent}
+      selection={selection}
+      outputs={outputs}
+      links={links}
+    />
+  );
 }
 
 function DirRow({
@@ -580,12 +627,14 @@ function DirRow({
   style,
   selection,
   outputs,
+  links,
 }: {
   dir: TreeDir<ManifestEntry>;
   depth: number;
   style: React.CSSProperties;
   selection: Selection;
   outputs: Outputs;
+  links: Links;
 }) {
   const [expanded, setExpanded] = useState(depth < 2);
   const paths = useMemo(() => filePaths(dir), [dir]);
@@ -607,6 +656,7 @@ function DirRow({
           <Chevron className="size-3.5 text-muted-foreground" />
           <Folder className="size-4 text-sky-600 dark:text-sky-400" />
           <span className="font-medium">{dir.name}</span>
+          <LinkMark target={links.get(dir.path)} />
           <span className="text-xs text-muted-foreground">
             {selected === paths.length
               ? plural(dir.fileCount, "file")
@@ -623,6 +673,7 @@ function DirRow({
               depth={depth + 1}
               selection={selection}
               outputs={outputs}
+              links={links}
             />
           ))}
         </ul>
@@ -637,12 +688,14 @@ function FileRow({
   style,
   selection,
   outputs,
+  link,
 }: {
   entry: ManifestEntry;
   name: string;
   style: React.CSSProperties;
   selection: Selection;
   outputs: Outputs;
+  link?: string;
 }) {
   const collision = (entry.issues ?? []).includes("output_collision");
   const result = outputs.results?.get(entry.relative_path);
@@ -666,6 +719,7 @@ function FileRow({
       <span className="size-3.5" />
       <FileText className="size-4 text-red-500" />
       <span className="truncate">{name}</span>
+      <LinkMark target={link} />
       {collision && <Badge variant="destructive">collision</Badge>}
       {result &&
         (state === "current" ? (
