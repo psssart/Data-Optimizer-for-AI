@@ -86,7 +86,6 @@ function SettingsForm({ client }: { client: ApiClient }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Scanning and inspection</CardTitle>
-          <CardDescription>Stored in the user configuration directory.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-5">
           <ToggleRow
