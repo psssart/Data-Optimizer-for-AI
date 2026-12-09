@@ -85,7 +85,7 @@ function SettingsForm({ client }: { client: ApiClient }) {
     <>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Scanning and inspection</CardTitle>
+          <CardTitle className="text-base">Scanning</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-5">
           <ToggleRow
@@ -105,25 +105,6 @@ function SettingsForm({ client }: { client: ApiClient }) {
               update({ ...settings, scan: { ...settings.scan, follow_symlinks } })
             }
           />
-          <div className="grid gap-1.5">
-            <Label htmlFor="min-chars">Minimum characters for a page to count as having text</Label>
-            <Input
-              id="min-chars"
-              type="number"
-              min={1}
-              className="w-32"
-              value={settings.inspection.min_chars_per_page}
-              onChange={(e) =>
-                update({
-                  ...settings,
-                  inspection: { min_chars_per_page: Number.parseInt(e.target.value, 10) || 1 },
-                })
-              }
-            />
-            <p className="text-xs text-muted-foreground">
-              Pages below this are treated as scanned (no text layer).
-            </p>
-          </div>
           <div className="text-sm text-muted-foreground">
             File types: {settings.scan.extensions.join(", ")}
           </div>
