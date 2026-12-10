@@ -24,7 +24,9 @@ from dataopt.engine_sdk import (
     ConversionProfile,
     ConvertOptions,
     ConvertRequest,
+    ImageMode,
     PageRange,
+    image_links,
 )
 
 pytest.importorskip("docling")
@@ -36,6 +38,7 @@ pytestmark = pytest.mark.skipif(
 from dataopt.engines.docling.engine import DoclingEngine  # noqa: E402
 
 SAMPLE = Path(__file__).parent / "data" / "sample.pdf"
+FIGURE = Path(__file__).parent / "data" / "figure.pdf"
 
 
 @pytest.fixture(scope="module")
@@ -44,9 +47,9 @@ def engine() -> DoclingEngine:
     return DoclingEngine()
 
 
-def _request(tmp_path: Path, **options: object) -> ConvertRequest:
-    pdf = tmp_path / "sample.pdf"
-    shutil.copyfile(SAMPLE, pdf)
+def _request(tmp_path: Path, source: Path = SAMPLE, **options: object) -> ConvertRequest:
+    pdf = tmp_path / source.name
+    shutil.copyfile(source, pdf)
     return ConvertRequest(
         input_path=pdf,
         workdir=tmp_path,
@@ -95,3 +98,23 @@ def test_cancel(engine: DoclingEngine, tmp_path: Path) -> None:
         )
     # The cached converter still works afterwards.
     assert engine.convert(_request(tmp_path), ConversionContext(workdir=tmp_path)).page_count == 2
+
+
+@pytest.mark.parametrize("images", list(ImageMode))
+def test_image_modes(engine: DoclingEngine, tmp_path: Path, images: ImageMode) -> None:
+    document = engine.convert(
+        _request(tmp_path, FIGURE, images=images), ConversionContext(workdir=tmp_path)
+    )
+    assert "Figure 1: Distribution of samples." in document.markdown
+    assert document.effective_options["images"] == images.value
+    pictures = [block for block in document.blocks if block.type is BlockType.IMAGE]
+    assert len(pictures) == 1
+    if images is ImageMode.FILES:
+        assert [asset.path for asset in document.assets] == ["images/picture-1.png"]
+        assert (tmp_path / "images" / "picture-1.png").stat().st_size > 0
+        assert image_links(document.markdown) == ["images/picture-1.png"]
+        assert pictures[0].text == "![Image](images/picture-1.png)"
+    else:
+        assert document.assets == [] and not (tmp_path / "images").exists()
+        assert image_links(document.markdown) == []
+        assert ("<!-- image -->" in document.markdown) is (images is ImageMode.PLACEHOLDER)

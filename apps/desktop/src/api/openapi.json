@@ -383,6 +383,11 @@
             "title": "Gpu",
             "type": "boolean"
           },
+          "images": {
+            "default": false,
+            "title": "Images",
+            "type": "boolean"
+          },
           "layout": {
             "default": false,
             "title": "Layout",
@@ -628,6 +633,10 @@
             "title": "Fallback Engines",
             "type": "array"
           },
+          "images": {
+            "$ref": "#/components/schemas/ImageMode",
+            "default": "files"
+          },
           "ocr": {
             "$ref": "#/components/schemas/OcrMode",
             "default": "auto"
@@ -672,6 +681,10 @@
             "default": {},
             "title": "Engine Options",
             "type": "object"
+          },
+          "images": {
+            "$ref": "#/components/schemas/ImageMode",
+            "default": "files"
           },
           "languages": {
             "default": [],
@@ -909,6 +922,7 @@
               "bbox": false,
               "formulas": false,
               "gpu": false,
+              "images": false,
               "layout": false,
               "ocr": false,
               "page_refs": false,
@@ -2149,6 +2163,16 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "ImageMode": {
+        "description": "How pictures (figures, photos, charts) appear in the Markdown.\n\nOnly the Markdown changes: the engine detects pictures the same way in every mode,\nso the text around them, and captions, stay the same.",
+        "enum": [
+          "files",
+          "placeholder",
+          "off"
+        ],
+        "title": "ImageMode",
+        "type": "string"
+      },
       "InspectRequest": {
         "properties": {
           "extract_text": {
@@ -2521,6 +2545,7 @@
             "default": {
               "device": "auto",
               "engine_options": {},
+              "images": "files",
               "languages": [],
               "ocr": "auto",
               "profile": "balanced"
@@ -3960,6 +3985,7 @@
             "default": {
               "device": "auto",
               "fallback_engines": [],
+              "images": "files",
               "ocr": "auto",
               "optimization": "none",
               "overwrite": false,

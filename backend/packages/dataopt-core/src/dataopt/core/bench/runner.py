@@ -104,6 +104,8 @@ class BenchmarkRun(BaseModel):
         parts = [self.engine, str(convert.get("profile", ""))]
         if convert.get("ocr") not in (None, "auto"):
             parts.append(f"ocr={convert['ocr']}")
+        if convert.get("images") not in (None, "files"):
+            parts.append(f"images={convert['images']}")
         optimization = self.options.get("optimization", "none")
         if optimization != "none":
             parts.append(str(optimization))

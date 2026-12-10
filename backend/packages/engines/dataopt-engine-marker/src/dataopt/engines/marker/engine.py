@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import (
+    IMAGE_PLACEHOLDER,
     Asset,
     BBox,
     Block,
@@ -60,10 +61,12 @@ from dataopt.engine_sdk import (
     EngineInfo,
     EngineWarning,
     ErrorCode,
+    ImageMode,
     LogLevel,
     TaskContext,
     download_with_retries,
     models_dir,
+    replace_image_links,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engines.marker.options import (
@@ -177,6 +180,7 @@ class MarkerEngine(ConversionEngine):
                 tables=True,
                 ocr=True,
                 layout=True,
+                # Not images: the Indra layout model found no pictures in our test PDFs.
                 gpu=True,
                 bbox=True,
                 page_refs=True,
@@ -657,9 +661,16 @@ def _to_document(
         for block in page.current_children
     }
     rendered = MarkdownRenderer(converter.config)(document)
-    assets = _write_assets(rendered.images, _image_pages(document), request.workdir)
-    blocks = _blocks(document, converter, hidden)
+    images = request.options.images
     markdown = rendered.markdown
+    if images is ImageMode.FILES:
+        assets = _write_assets(rendered.images, _image_pages(document), request.workdir)
+    else:
+        # Pictures are detected as usual; only their links change, and no files are written.
+        replacement = IMAGE_PLACEHOLDER if images is ImageMode.PLACEHOLDER else ""
+        markdown = replace_image_links(markdown, rendered.images.keys(), replacement)
+        assets = []
+    blocks = _blocks(document, converter, hidden)
 
     hidden_warning = _hidden_warning(_hidden_content(document, hidden))
     if hidden_warning is not None:
@@ -680,7 +691,7 @@ def _to_document(
             "inference_backend": "llamacpp",
             "use_llm": False,
             "markdown_excludes_furniture": True,
-            "images": "files",
+            "images": images.value,
             "text_extraction": dict(methods),
         },
     )

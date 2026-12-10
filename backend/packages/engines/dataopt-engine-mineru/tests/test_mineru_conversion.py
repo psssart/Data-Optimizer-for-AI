@@ -24,7 +24,9 @@ from dataopt.engine_sdk import (
     ConversionProfile,
     ConvertOptions,
     ConvertRequest,
+    ImageMode,
     PageRange,
+    image_links,
 )
 
 pytest.importorskip("mineru")
@@ -36,6 +38,7 @@ pytestmark = pytest.mark.skipif(
 from dataopt.engines.mineru.engine import MinerUEngine  # noqa: E402
 
 SAMPLE = Path(__file__).parent / "data" / "sample.pdf"
+FIGURE = Path(__file__).parent / "data" / "figure.pdf"
 
 
 @pytest.fixture(scope="module")
@@ -44,9 +47,9 @@ def engine() -> MinerUEngine:
     return MinerUEngine()
 
 
-def _request(tmp_path: Path, **options: object) -> ConvertRequest:
-    pdf = tmp_path / "sample.pdf"
-    shutil.copyfile(SAMPLE, pdf)
+def _request(tmp_path: Path, source: Path = SAMPLE, **options: object) -> ConvertRequest:
+    pdf = tmp_path / source.name
+    shutil.copyfile(source, pdf)
     return ConvertRequest(
         input_path=pdf,
         workdir=tmp_path,
@@ -95,3 +98,26 @@ def test_cancel(engine: MinerUEngine, tmp_path: Path) -> None:
         )
     # The cached converter still works afterwards.
     assert engine.convert(_request(tmp_path), ConversionContext(workdir=tmp_path)).page_count == 2
+
+
+@pytest.mark.parametrize("images", list(ImageMode))
+def test_image_modes(engine: MinerUEngine, tmp_path: Path, images: ImageMode) -> None:
+    document = engine.convert(
+        _request(tmp_path, FIGURE, profile=ConversionProfile.FAST, images=images),
+        ConversionContext(workdir=tmp_path),
+    )
+    assert "Distribution of samples" in document.markdown
+    assert document.effective_options["images"] == images.value
+    pictures = [block for block in document.blocks if block.type is BlockType.IMAGE]
+    assert len(pictures) == 1
+    links = image_links(document.markdown)
+    if images is ImageMode.FILES:
+        assert len(links) == 1 and links == [asset.path for asset in document.assets]
+        assert (tmp_path / links[0]).stat().st_size > 0
+        assert links[0] in pictures[0].text
+    else:
+        assert links == [] and document.assets == []
+        assert not (tmp_path / "images").exists() or not any((tmp_path / "images").iterdir())
+        placeholder = images is ImageMode.PLACEHOLDER
+        assert ("<!-- image -->" in document.markdown) is placeholder
+        assert ("<!-- image -->" in pictures[0].text) is placeholder

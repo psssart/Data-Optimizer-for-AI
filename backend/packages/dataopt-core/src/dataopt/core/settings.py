@@ -20,7 +20,7 @@ from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.optimize.models import OptimizationMode
 from dataopt.core.scanner import ScanOptions
 from dataopt.core.tokens import DEFAULT_TOKENIZER, known_tokenizer
-from dataopt.engine_sdk.models import ConversionProfile, OcrMode
+from dataopt.engine_sdk.models import ConversionProfile, ImageMode, OcrMode
 
 APP_NAME = "data-optimizer-for-ai"
 SETTINGS_FILE_NAME = "settings.json"
@@ -47,6 +47,8 @@ class ConversionDefaults(BaseModel):
     fallback_engines: list[str] = []
     profile: ConversionProfile = ConversionProfile.BALANCED
     ocr: OcrMode = OcrMode.AUTO
+    images: ImageMode = ImageMode.FILES
+    """Pictures in the Markdown: linked image files, placeholders, or left out."""
     device: str = "auto"
     overwrite: bool = False
     """Replace Markdown files that already exist in the output tree."""

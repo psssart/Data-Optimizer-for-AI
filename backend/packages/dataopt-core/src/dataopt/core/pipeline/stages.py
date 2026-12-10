@@ -14,10 +14,11 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from dataopt.core.engines.client import WorkerCancelled, WorkerError
 from dataopt.core.engines.manager import UnknownEngineError
-from dataopt.core.fsutil import atomic_write_text
+from dataopt.core.fsutil import atomic_write_bytes, atomic_write_text
 from dataopt.core.inspection import InspectionResult, InspectionStatus, inspect_pdf
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
 from dataopt.core.optimize import (
@@ -42,8 +43,10 @@ from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
 from dataopt.core.workspace import Workspace, valid_variant
+from dataopt.engine_sdk.images import image_links, normalize_destination, rewrite_image_links
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
+    Asset,
     ConvertedDocument,
     ConvertRequest,
     EngineInfo,
@@ -53,6 +56,10 @@ RAW_MARKDOWN = "raw.md"
 DOCUMENT_JSON = "document.json"
 BASELINE_JSON = "baseline.json"
 RUN_JSON = "run.json"
+EXPORT_JSON = "export.json"
+"""What the last export wrote to the output folder, so a new one can replace it."""
+ASSETS_SUFFIX = ".assets"
+"""``Name.md`` gets its pictures from ``Name.assets/``, next to it."""
 
 
 class EngineSelectionError(RuntimeError):
@@ -488,6 +495,122 @@ def export_markdown(output_root: Path, output_path: Path, markdown: str) -> None
     if target.is_dir():
         raise UnsafeOutputPathError(f"{output_path} is a directory.")
     atomic_write_text(target, markdown)
+
+
+def exported_assets(raw_dir: Path) -> list[str]:
+    """Files the last export of this raw output wrote, relative to the output root.
+
+    Read before a new raw output replaces the directory. Unreadable means none.
+    """
+    try:
+        data = json.loads((raw_dir / EXPORT_JSON).read_text(encoding="utf-8"))
+        assets = data["assets"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [a for a in assets if isinstance(a, str)] if isinstance(assets, list) else []
+
+
+def export_output(
+    output_root: Path,
+    output_path: Path,
+    markdown: str,
+    raw_dir: Path,
+    assets: Sequence[Asset],
+    *,
+    previous: Sequence[str] = (),
+    overwrite: bool = False,
+) -> list[str]:
+    """Export the Markdown with the pictures it links to.
+
+    Each asset the Markdown links to is copied from the raw output to
+    ``Name.assets/<asset path>`` next to ``Name.md``, and its links are pointed there.
+    Links to anything else are left alone. Files of the previous export (``previous``)
+    that are no longer linked are removed; nothing else in the folder is. A file there
+    that this app did not write is replaced only with ``overwrite``.
+
+    Returns the exported files, relative to the output root, and records them in the
+    raw output's ``export.json``.
+    """
+    root = output_root.resolve()
+    target = output_path.parent.resolve() / output_path.name
+    folder_name = f"{PurePosixPath(output_path.name).stem}{ASSETS_SUFFIX}"
+    folder = target.parent / folder_name
+    raw_root = raw_dir.resolve()
+    ours = set(previous)
+
+    sources: dict[str, Path] = {}
+    for asset in assets:
+        path = normalize_destination(asset.path)
+        source = (raw_root / PurePosixPath(path)).resolve()
+        if (
+            source.is_relative_to(raw_root)
+            and source != raw_root
+            and path not in RESERVED_WORKDIR_NAMES
+            and source.is_file()
+        ):
+            sources[path] = source
+    linked = [path for path in dict.fromkeys(image_links(markdown)) if path in sources]
+
+    if linked and folder.exists() and not folder.is_dir():
+        raise UnsafeOutputPathError(f"{folder} exists and is not a folder.")
+    written: list[str] = []
+    for path in linked:
+        destination = (folder / PurePosixPath(path)).resolve()
+        if not destination.is_relative_to(folder.resolve()) or not destination.is_relative_to(root):
+            raise UnsafeOutputPathError(f"Refusing to write {destination} (outside {folder}).")
+        if destination.is_dir():
+            raise UnsafeOutputPathError(f"{destination} is a directory.")
+        relative = destination.relative_to(root).as_posix()
+        data = sources[path].read_bytes()
+        if (
+            destination.exists()
+            and relative not in ours
+            and not overwrite
+            and destination.read_bytes() != data
+        ):
+            raise UnsafeOutputPathError(
+                f"{destination} already exists and was not written by this app."
+            )
+        atomic_write_bytes(destination, data)
+        written.append(relative)
+
+    prefix = quote(folder_name) + "/"
+    exported = set(linked)
+    export_markdown(
+        output_root,
+        output_path,
+        rewrite_image_links(
+            markdown, lambda dest: prefix + quote(dest) if dest in exported else None
+        ),
+    )
+    _remove_stale(root, folder, ours - set(written))
+    atomic_write_text(
+        raw_dir / EXPORT_JSON,
+        json.dumps(
+            {"markdown": target.relative_to(root).as_posix(), "assets": written},
+            ensure_ascii=False,
+            indent=2,
+        ),
+    )
+    return written
+
+
+def _remove_stale(root: Path, folder: Path, stale: set[str]) -> None:
+    """Delete files of an earlier export inside ``folder``, then its emptied folders."""
+    folder = folder.resolve()
+    for relative in sorted(stale):
+        path = (root / PurePosixPath(relative)).resolve()
+        if not path.is_relative_to(folder) or path == folder:
+            continue
+        if path.is_file():
+            path.unlink()
+        parent = path.parent
+        while parent.is_relative_to(folder):
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
 
 
 # --- helpers --------------------------------------------------------------------------

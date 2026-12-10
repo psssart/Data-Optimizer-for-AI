@@ -14,6 +14,12 @@ from dataopt.engine_sdk.engine import (
     download_with_retries,
     models_dir,
 )
+from dataopt.engine_sdk.images import (
+    IMAGE_PLACEHOLDER,
+    image_links,
+    replace_image_links,
+    rewrite_image_links,
+)
 from dataopt.engine_sdk.models import (
     Asset,
     BBox,
@@ -26,11 +32,13 @@ from dataopt.engine_sdk.models import (
     ConvertRequest,
     EngineInfo,
     EngineWarning,
+    ImageMode,
     OcrMode,
     PageRange,
 )
 
 __all__ = [
+    "IMAGE_PLACEHOLDER",
     "Asset",
     "BBox",
     "Block",
@@ -47,10 +55,14 @@ __all__ = [
     "EngineInfo",
     "EngineWarning",
     "ErrorCode",
+    "ImageMode",
     "LogLevel",
     "OcrMode",
     "PageRange",
     "TaskContext",
     "download_with_retries",
+    "image_links",
     "models_dir",
+    "replace_image_links",
+    "rewrite_image_links",
 ]

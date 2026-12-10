@@ -29,7 +29,7 @@ from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import PageSpec, build_pdf
 from dataopt.core.workspace import output_key, workspace_for
-from dataopt.engine_sdk import ConvertOptions
+from dataopt.engine_sdk import ConvertOptions, ImageMode
 
 SPECS = {
     spec.id: spec
@@ -122,6 +122,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     assert sorted(p.name for p in raw.iterdir()) == [
         "baseline.json",
         "document.json",
+        "export.json",
         "quality.json",
         "raw.md",
         "run.json",
@@ -374,13 +375,96 @@ def test_cancel(university: Path, manager: EngineManager) -> None:
     assert _exported(report.output_root) == ["Lecture1.md"]
 
 
-def test_assets_are_kept_in_raw_dir(university: Path, manager: EngineManager) -> None:
+def _with_images(options: JobOptions, images: ImageMode) -> JobOptions:
+    convert = options.convert.model_copy(update={"images": images})
+    return options.model_copy(update={"convert": convert})
+
+
+def test_linked_images_are_exported_next_to_the_markdown(
+    university: Path, manager: EngineManager
+) -> None:
     manifest = _scan(university)
-    report = run_job(manifest, _options(emit_asset=True), manager, entries=manifest.entries[:1])
+    report = run_job(manifest, _options(emit_asset=True), manager, entries=_lecture(manifest))
     result = report.files[0]
-    assert [w.code for w in result.warnings] == ["assets_not_exported"]
+    assert result.status is FileStatus.CONVERTED
+    assert result.warnings == []
     assert result.raw_dir is not None
-    assert (Path(result.raw_dir) / "assets" / "fake.png").is_file()
+    raw_dir = Path(result.raw_dir)
+    assert (raw_dir / "assets" / "fake.png").is_file()
+    assert _exported(manifest.output_root) == ["Lecture1.assets/assets/fake.png", "Lecture1.md"]
+    assert (manifest.output_root / "Lecture1.assets" / "assets" / "fake.png").read_bytes() == (
+        raw_dir / "assets" / "fake.png"
+    ).read_bytes()
+    markdown = (manifest.output_root / "Lecture1.md").read_text()
+    assert "![](Lecture1.assets/assets/fake.png)" in markdown
+    # The raw Markdown keeps its own links.
+    assert "![](assets/fake.png)" in (raw_dir / "raw.md").read_text()
+    assert json.loads((raw_dir / "export.json").read_text())["assets"] == [
+        "Lecture1.assets/assets/fake.png"
+    ]
+
+
+@pytest.mark.parametrize("images", [ImageMode.PLACEHOLDER, ImageMode.OFF])
+def test_image_modes_export_no_image_files(
+    university: Path, manager: EngineManager, images: ImageMode
+) -> None:
+    manifest = _scan(university)
+    options = _with_images(_options(emit_asset=True), images)
+    report = run_job(manifest, options, manager, entries=_lecture(manifest))
+    assert report.files[0].status is FileStatus.CONVERTED
+    assert _exported(manifest.output_root) == ["Lecture1.md"]
+    markdown = (manifest.output_root / "Lecture1.md").read_text()
+    assert "![" not in markdown
+    assert ("<!-- image -->" in markdown) is (images is ImageMode.PLACEHOLDER)
+
+
+def test_rerun_removes_images_it_exported_before(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    entries = _lecture(manifest)
+    run_job(manifest, _overwrite_with(emit_asset=True), manager, entries=entries)
+    assert (manifest.output_root / "Lecture1.assets" / "assets" / "fake.png").is_file()
+
+    run_job(manifest, _overwrite_with(), manager, entries=entries)
+    assert _exported(manifest.output_root) == ["Lecture1.md"]
+
+
+def test_foreign_files_in_the_asset_folder_are_kept(
+    university: Path, manager: EngineManager
+) -> None:
+    manifest = _scan(university)
+    entries = _lecture(manifest)
+    foreign = manifest.output_root / "Lecture1.assets" / "assets" / "fake.png"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_bytes(b"not ours")
+    notes = manifest.output_root / "Lecture1.assets" / "notes.txt"
+    notes.write_text("mine")
+
+    report = run_job(manifest, _options(emit_asset=True), manager, entries=entries)
+    assert report.files[0].status is FileStatus.FAILED
+    assert foreign.read_bytes() == b"not ours"
+
+    run_job(manifest, _overwrite_with(emit_asset=True), manager, entries=entries)
+    assert foreign.read_bytes() != b"not ours"
+    run_job(manifest, _overwrite_with(), manager, entries=entries)
+    assert not foreign.exists()
+    assert notes.read_text() == "mine"
+
+
+def test_variant_images_get_their_own_folder(university: Path, manager: EngineManager) -> None:
+    manifest = _scan(university)
+    entries = _lecture(manifest)
+    run_job(manifest, _options(emit_asset=True), manager, entries=entries)
+    report = run_job(manifest, _options("fake-alt", emit_asset=True), manager, entries=entries)
+    assert report.files[0].output_relative_path == "Lecture1 (fake-alt).md"
+    assert (manifest.output_root / "Lecture1 (fake-alt).assets" / "assets" / "fake.png").is_file()
+    markdown = (manifest.output_root / "Lecture1 (fake-alt).md").read_text()
+    assert "![](Lecture1%20%28fake-alt%29.assets/assets/fake.png)" in markdown
+
+
+def _overwrite_with(**engine_options: Any) -> JobOptions:
+    return _options(**engine_options).model_copy(
+        update={"existing_output": ExistingOutput.OVERWRITE}
+    )
 
 
 def test_quality_check_problems_never_fail_a_file(

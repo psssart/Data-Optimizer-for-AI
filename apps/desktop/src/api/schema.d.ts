@@ -926,6 +926,11 @@ export interface components {
              */
             gpu: boolean;
             /**
+             * Images
+             * @default false
+             */
+            images: boolean;
+            /**
              * Layout
              * @default false
              */
@@ -1051,6 +1056,8 @@ export interface components {
              * @default []
              */
             fallback_engines: string[];
+            /** @default files */
+            images: components["schemas"]["ImageMode"];
             /** @default auto */
             ocr: components["schemas"]["OcrMode"];
             /** @default none */
@@ -1082,6 +1089,8 @@ export interface components {
             engine_options: {
                 [key: string]: unknown;
             };
+            /** @default files */
+            images: components["schemas"]["ImageMode"];
             /**
              * Languages
              * @default []
@@ -1176,6 +1185,7 @@ export interface components {
              *       "bbox": false,
              *       "formulas": false,
              *       "gpu": false,
+             *       "images": false,
              *       "layout": false,
              *       "ocr": false,
              *       "page_refs": false,
@@ -1630,6 +1640,15 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * ImageMode
+         * @description How pictures (figures, photos, charts) appear in the Markdown.
+         *
+         *     Only the Markdown changes: the engine detects pictures the same way in every mode,
+         *     so the text around them, and captions, stay the same.
+         * @enum {string}
+         */
+        ImageMode: "files" | "placeholder" | "off";
         /** InspectRequest */
         InspectRequest: {
             /**
@@ -1773,6 +1792,7 @@ export interface components {
              * @default {
              *       "device": "auto",
              *       "engine_options": {},
+             *       "images": "files",
              *       "languages": [],
              *       "ocr": "auto",
              *       "profile": "balanced"
@@ -2437,6 +2457,7 @@ export interface components {
              * @default {
              *       "device": "auto",
              *       "fallback_engines": [],
+             *       "images": "files",
              *       "ocr": "auto",
              *       "optimization": "none",
              *       "overwrite": false,

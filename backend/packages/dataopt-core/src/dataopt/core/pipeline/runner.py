@@ -18,6 +18,7 @@ from dataopt.core.engines.manager import EngineManager
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.manifest import Manifest, ManifestEntry
 from dataopt.core.pipeline.models import (
+    ExistingOutput,
     FileError,
     FileFinished,
     FileProgress,
@@ -43,7 +44,8 @@ from dataopt.core.pipeline.stages import (
     choose_output,
     convert_with_fallback,
     count_output,
-    export_markdown,
+    export_output,
+    exported_assets,
     inspect_entry,
     inspection_error,
     new_staging_dir,
@@ -326,14 +328,8 @@ def _process(
                 )
             )
         raw_dir = job.workspace.raw_dir(entry.relative_path, target.variant)
-        if document.assets:
-            warnings.append(
-                PipelineWarning(
-                    code="assets_not_exported",
-                    message=f"{len(document.assets)} extracted file(s) are kept with the raw "
-                    "conversion output; the exported Markdown does not link to them yet.",
-                )
-            )
+        # Read before the new raw output replaces the old one.
+        previous_assets = exported_assets(raw_dir)
 
         engine_version = job.plan.infos[engine_id].version
         record = RunRecord(
@@ -395,10 +391,14 @@ def _process(
 
         stage[0] = Stage.EXPORT
         try:
-            export_markdown(
+            export_output(
                 manifest.output_root,
                 manifest.output_root.joinpath(*target.output_relative_path.split("/")),
                 document.markdown if optimized is None else optimized,
+                raw_dir,
+                document.assets,
+                previous=previous_assets,
+                overwrite=options.existing_output is ExistingOutput.OVERWRITE,
             )
         except (OSError, UnsafeOutputPathError) as exc:
             error = FileError(stage=Stage.EXPORT, code="write_failed", message=str(exc))

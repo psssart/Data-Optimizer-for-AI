@@ -53,6 +53,9 @@ GB = 1_000_000_000
 _DOCUMENT_ENGINE = Capabilities(
     formulas=True, tables=True, ocr=True, layout=True, gpu=True, bbox=True, page_refs=True
 )
+# Marker can link pictures too, but its layout model found none in our test PDFs (fast and
+# balanced profiles), so it is not advertised.
+_DOCUMENT_ENGINE_WITH_IMAGES = _DOCUMENT_ENGINE.model_copy(update={"images": True})
 
 ENGINE_SPECS: dict[str, EngineSpec] = {
     spec.id: spec
@@ -74,7 +77,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            capabilities=_DOCUMENT_ENGINE,
+            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
         ),
         EngineSpec(
             id="mineru",
@@ -89,7 +92,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/opendatalab/MinerU",
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
-            capabilities=_DOCUMENT_ENGINE,
+            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
         ),
         EngineSpec(
             id="marker",

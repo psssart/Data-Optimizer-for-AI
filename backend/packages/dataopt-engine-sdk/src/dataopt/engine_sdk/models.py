@@ -97,6 +97,8 @@ class Capabilities(BaseModel):
     """Can read pages without a text layer."""
     layout: bool = False
     """Detects multi-column layout and reading order."""
+    images: bool = False
+    """Saves detected pictures as image files and links them from the Markdown."""
     gpu: bool = False
     bbox: bool = False
     """Blocks carry bounding boxes."""
@@ -138,6 +140,21 @@ class OcrMode(StrEnum):
     OFF = "off"
 
 
+class ImageMode(StrEnum):
+    """How pictures (figures, photos, charts) appear in the Markdown.
+
+    Only the Markdown changes: the engine detects pictures the same way in every mode,
+    so the text around them, and captions, stay the same.
+    """
+
+    FILES = "files"
+    """Pictures are saved as image files and linked from the Markdown."""
+    PLACEHOLDER = "placeholder"
+    """Each picture is marked with ``<!-- image -->``; no image files."""
+    OFF = "off"
+    """Pictures are left out of the Markdown; no image files."""
+
+
 class PageRange(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -162,6 +179,7 @@ class ConvertOptions(BaseModel):
 
     profile: ConversionProfile = ConversionProfile.BALANCED
     ocr: OcrMode = OcrMode.AUTO
+    images: ImageMode = ImageMode.FILES
     pages: PageRange | None = None
     device: str = "auto"
     """``auto``, ``cpu``, ``cuda``, ``mps``. Engines fall back to CPU and warn."""
@@ -188,6 +206,6 @@ class ConvertRequest(BaseModel):
 
 
 RESERVED_WORKDIR_NAMES = frozenset(
-    {"raw.md", "document.json", "run.json", "baseline.json", "quality.json"}
+    {"raw.md", "document.json", "run.json", "baseline.json", "quality.json", "export.json"}
 )
 """Names in the work directory written by the application. Engines must not use them."""

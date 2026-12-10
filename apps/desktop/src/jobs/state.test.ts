@@ -22,6 +22,7 @@ function job(id: string, status: JobStatus = "queued"): Job {
       convert: {
         profile: "balanced",
         ocr: "auto",
+        images: "files",
         device: "auto",
         languages: [],
         engine_options: {},

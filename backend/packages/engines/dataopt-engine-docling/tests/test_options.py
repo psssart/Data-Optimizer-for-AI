@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dataopt.engine_sdk import ConversionProfile, ConvertOptions, OcrMode
+from dataopt.engine_sdk import ConversionProfile, ConvertOptions, ImageMode, OcrMode
 from dataopt.engines.docling.options import InvalidOptions, resolve_settings
 
 
@@ -44,6 +44,12 @@ def test_overrides_and_ocr_modes() -> None:
 
     off = resolve_settings(ConvertOptions(ocr=OcrMode.OFF))
     assert not off.ocr and not off.ocr_full_page
+
+
+def test_only_image_files_render_pictures() -> None:
+    assert resolve_settings(ConvertOptions()).picture_images
+    for mode in (ImageMode.PLACEHOLDER, ImageMode.OFF):
+        assert not resolve_settings(ConvertOptions(images=mode)).picture_images
 
 
 def test_equal_options_share_settings() -> None:

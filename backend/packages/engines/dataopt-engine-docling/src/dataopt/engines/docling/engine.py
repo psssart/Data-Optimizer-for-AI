@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import (
+    Asset,
     BBox,
     Block,
     BlockType,
@@ -40,6 +41,7 @@ from dataopt.engine_sdk import (
     EngineInfo,
     EngineWarning,
     ErrorCode,
+    ImageMode,
     LogLevel,
     TaskContext,
     download_with_retries,
@@ -64,6 +66,9 @@ ENGINE_ID = "docling"
 PREPARED_MARKER = ".dataopt-prepared.json"
 FORMULA_PLACEHOLDER = "<!-- formula-not-decoded -->"
 IMAGE_PLACEHOLDER = "<!-- image -->"
+PICTURE_SCALE = 2.0
+"""Pictures are rendered at 144 dpi (72 dpi times this)."""
+PICTURE_DIR = "images"
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -166,6 +171,7 @@ class DoclingEngine(ConversionEngine):
                 tables=True,
                 ocr=True,
                 layout=True,
+                images=True,
                 gpu=True,
                 bbox=True,
                 page_refs=True,
@@ -255,7 +261,9 @@ class DoclingEngine(ConversionEngine):
             pipeline_options.document_timeout = configured_timeout
         if cancelled.is_set() or context.is_cancelled():
             raise ConversionCancelled()
-        return _to_document(result, settings, warnings, context, device)
+        return _to_document(
+            result, settings, request.options.images, request.workdir, warnings, context, device
+        )
 
     def _converter(
         self, settings: DoclingSettings, password: str | None
@@ -370,6 +378,8 @@ def _build_converter(
         ),
         do_formula_enrichment=settings.formulas,
         do_code_enrichment=settings.code,
+        generate_picture_images=settings.picture_images,
+        images_scale=PICTURE_SCALE,
         document_timeout=settings.document_timeout,
     )
     format_option: dict[str, Any] = {"pipeline_options": pipeline_options}
@@ -420,6 +430,8 @@ def _engine_error(exc: Exception, has_password: bool) -> EngineError:
 def _to_document(
     result: ConversionResult,
     settings: DoclingSettings,
+    images: ImageMode,
+    workdir: Path,
     warnings: list[EngineWarning],
     context: ConversionContext,
     device: dict[str, str],
@@ -451,7 +463,8 @@ def _to_document(
         )
 
     document = result.document
-    blocks = _blocks(document)
+    assets = _save_pictures(document, workdir, warnings) if images is ImageMode.FILES else {}
+    blocks = _blocks(document, images, assets)
     undecoded = Counter(
         b.page for b in blocks if b.type is BlockType.FORMULA and b.text == FORMULA_PLACEHOLDER
     )
@@ -464,7 +477,7 @@ def _to_document(
                 page=page,
             )
         )
-    markdown = document.export_to_markdown()
+    markdown = _markdown(document, images)
     context.log(LogLevel.INFO, f"{len(blocks)} blocks, status {result.status.value}")
     return ConvertedDocument(
         engine_id=ENGINE_ID,
@@ -472,21 +485,72 @@ def _to_document(
         page_count=result.input.page_count,
         markdown=markdown if markdown.endswith("\n") else markdown + "\n",
         blocks=blocks,
+        assets=list(assets.values()),
         warnings=warnings,
         effective_options={
             **settings.model_dump(mode="json"),
             **device,
             "markdown_excludes_furniture": True,
-            "images": "placeholder",
+            "images": images.value,
         },
     )
+
+
+def _save_pictures(
+    document: DoclingDocument, workdir: Path, warnings: list[EngineWarning]
+) -> dict[str, Asset]:
+    """Save each body picture as a PNG and point the document at it, by picture ref.
+
+    A picture Docling could not render stays a placeholder and is reported.
+    """
+    from docling_core.types.doc import PictureItem
+
+    assets: dict[str, Asset] = {}
+    missing: Counter[int | None] = Counter()
+    for item, _depth in document.iterate_items(with_groups=False):
+        if not isinstance(item, PictureItem):
+            continue
+        page = item.prov[0].page_no if item.prov else None
+        image = item.get_image(document)
+        if image is None or item.image is None:
+            missing[page] += 1
+            continue
+        relative = f"{PICTURE_DIR}/picture-{len(assets) + 1}.png"
+        target = workdir / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, format="PNG")
+        item.image.uri = Path(relative)
+        assets[item.self_ref] = Asset(path=relative, page=page)
+    for page, count in sorted(missing.items(), key=lambda entry: entry[0] or 0):
+        warnings.append(
+            EngineWarning(
+                code="image_not_saved",
+                message=f"{count} picture(s) could not be rendered; "
+                "they are marked as placeholders.",
+                page=page,
+            )
+        )
+    return assets
+
+
+def _markdown(document: DoclingDocument, images: ImageMode) -> str:
+    from docling_core.types.doc import ImageRefMode
+
+    if images is ImageMode.FILES:
+        markdown: str = document.export_to_markdown(image_mode=ImageRefMode.REFERENCED)
+    else:
+        placeholder = IMAGE_PLACEHOLDER if images is ImageMode.PLACEHOLDER else ""
+        markdown = document.export_to_markdown(
+            image_mode=ImageRefMode.PLACEHOLDER, image_placeholder=placeholder
+        )
+    return markdown
 
 
 def _error_text(module: str, message: str) -> str:
     return f"{module}: {message}" if module else message
 
 
-def _blocks(document: DoclingDocument) -> list[Block]:
+def _blocks(document: DoclingDocument, images: ImageMode, assets: dict[str, Asset]) -> list[Block]:
     """Body and furniture (page headers and footers) in reading order.
 
     The Markdown leaves out furniture, as Docling exports it; the blocks keep it so
@@ -502,7 +566,7 @@ def _blocks(document: DoclingDocument) -> list[Block]:
             if block_item.self_ref in seen:
                 continue
             seen.add(block_item.self_ref)
-            block = _block(block_item, document, f"b{len(blocks)}")
+            block = _block(block_item, document, f"b{len(blocks)}", images, assets)
             if block is not None:
                 blocks.append(block)
     return blocks
@@ -517,7 +581,13 @@ def _with_captions(item: NodeItem, document: DoclingDocument) -> list[NodeItem]:
     return [item, *(ref.resolve(document) for ref in item.captions)]
 
 
-def _block(item: NodeItem, document: DoclingDocument, block_id: str) -> Block | None:
+def _block(
+    item: NodeItem,
+    document: DoclingDocument,
+    block_id: str,
+    images: ImageMode,
+    assets: dict[str, Asset],
+) -> Block | None:
     from docling_core.types.doc import (
         CodeItem,
         DocItem,
@@ -554,7 +624,7 @@ def _block(item: NodeItem, document: DoclingDocument, block_id: str) -> Block | 
         block_type = BlockType.CODE
         text = f"```\n{item.text}\n```"
     elif isinstance(item, PictureItem):
-        block_type, text = BlockType.IMAGE, IMAGE_PLACEHOLDER
+        block_type, text = BlockType.IMAGE, _picture_text(item.self_ref, images, assets)
     elif isinstance(item, TextItem):
         block_type = {
             DocItemLabel.CAPTION: BlockType.CAPTION,
@@ -590,3 +660,13 @@ def _block(item: NodeItem, document: DoclingDocument, block_id: str) -> Block | 
         bbox=bbox,
         metadata=metadata,
     )
+
+
+def _picture_text(ref: str, images: ImageMode, assets: dict[str, Asset]) -> str:
+    """A picture block as the Markdown shows it."""
+    if images is ImageMode.OFF:
+        return ""
+    asset = assets.get(ref)
+    if asset is None:
+        return IMAGE_PLACEHOLDER
+    return f"![Image]({asset.path})"
