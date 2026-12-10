@@ -99,6 +99,9 @@ const STATES: Record<EngineStatus["state"], { label: string; className: string }
   unchecked: { label: "checking…", className: "bg-muted text-muted-foreground" },
 };
 
+/** Shown with a "recommended" badge: a good default for most PDFs. */
+const RECOMMENDED_ENGINE = "docling";
+
 /** Engines listed most accurate first; any other engine follows in the backend's order. */
 const ENGINE_ORDER = ["mineru", "docling", "marker"];
 
@@ -379,7 +382,8 @@ function EngineSettings({
   conversion: ConversionDefaults;
   onChange: (engineId: string, values: EngineConversionSettings) => void;
 }) {
-  const list = engines ?? [];
+  // Only installed engines: the others have nothing to convert with yet.
+  const list = useMemo(() => (engines ?? []).filter((e) => e.state !== "not_installed"), [engines]);
   const [tab, setTab] = useState<string | null>(null);
   const engine =
     list.find((e) => e.id === tab) ?? list.find((e) => e.id === conversion.engine) ?? list[0];
@@ -399,7 +403,9 @@ function EngineSettings({
   if (!engine || !resolved) {
     return (
       <Section title="Engine settings">
-        <p className="text-sm text-muted-foreground">Loading engines…</p>
+        <p className="text-sm text-muted-foreground">
+          {engines ? "Install an engine below to set it up here." : "Loading engines…"}
+        </p>
       </Section>
     );
   }
@@ -464,7 +470,6 @@ function EngineSettings({
                 active
                   ? "bg-background font-medium text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
-                e.state === "not_installed" && !active && "opacity-60",
               )}
             >
               {e.name}
@@ -516,7 +521,7 @@ function EngineSettings({
           }}
         >
           <RotateCcw />
-          Reset {engine.name} to its defaults
+          Reset {engine.name} to defaults
         </Button>
       </div>
     </Section>
@@ -611,20 +616,48 @@ function Field(props: {
 }
 
 /**
- * What each engine suits, in a line. These are the projects' own aims, not benchmark results:
- * compare them on your documents.
+ * What each engine suits and where it is weak, in a line each. From the projects' published
+ * benchmarks, independent comparisons and our own tests: compare them on your documents.
  */
-const SUMMARIES: Record<string, string> = {
-  docling:
-    "Faithful document structure and tables, on CPU too. Good default for reports, " +
-    "manuals and office-style PDFs.",
-  mineru:
-    "Most accurate, built for scientific papers and textbooks: formulas as LaTeX, multi-column layouts, " +
-    "scans. Fastest with an NVIDIA GPU.",
-  marker:
-    "Clean, readable Markdown from books and articles, with formulas and tables. " +
-    "Model weights are free for research, personal and small-business use only.",
-  fake: "Writes placeholder Markdown, for testing the app.",
+const SUMMARIES: Record<string, { summary: React.ReactNode; weak?: string }> = {
+  docling: {
+    summary: (
+      <>
+        The{" "}
+        <strong className="font-medium text-foreground/80">
+          best balance of speed and accuracy
+        </strong>
+        . Faithful document structure and tables, on CPU too. Good default for reports, manuals and
+        office-style PDFs.
+      </>
+    ),
+    weak:
+      "Fast and Balanced do not recognize formulas; long derivations and very small print " +
+      "can be misread; weaker on scanned papers; OCR is slow on CPU.",
+  },
+  mineru: {
+    summary: (
+      <>
+        <strong className="font-medium text-foreground/80">Most accurate</strong>, built for
+        scientific papers and textbooks: formulas as LaTeX, multi-column layouts, scans. Fastest
+        with an NVIDIA GPU.
+      </>
+    ),
+    weak:
+      "The slowest, especially without a GPU, and needs the most memory; very long PDFs " +
+      "can run out of it. Merged table cells and tables split across pages can lose values.",
+  },
+  marker: {
+    summary: (
+      <>
+        <strong className="font-medium text-foreground/80">Fastest</strong>, with clean, readable
+        Markdown from books and articles, formulas and tables. Model weights are free for research,
+        personal and small-business use only.
+      </>
+    ),
+    weak: "Does not export images; nested tables and merged cells can come out wrong; weaker on scans.",
+  },
+  fake: { summary: "Writes placeholder Markdown, for testing the app." },
 };
 
 /**
@@ -666,9 +699,15 @@ function EnginesCard({
     <Card>
       <CardHeader className="flex items-center justify-between gap-4">
         <CardTitle className="text-base">Engines</CardTitle>
-        <Button variant="ghost" size="sm" onClick={reload} disabled={loading}>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={reload}
+          disabled={loading}
+          title="Check again"
+          aria-label="Check engines again"
+        >
           <RefreshCw className={loading ? "animate-spin" : undefined} />
-          Check again
         </Button>
       </CardHeader>
       <CardContent className="grid gap-3">
@@ -823,6 +862,11 @@ function EngineRow({
           {engine.state === "unchecked" && <Loader2 className="animate-spin" />}
           {state.label}
         </Badge>
+        {engine.id === RECOMMENDED_ENGINE && (
+          <Badge className="bg-sky-600 text-white" title="The best balance of speed and accuracy.">
+            recommended
+          </Badge>
+        )}
         {engine.testing && <Badge variant="outline">testing only</Badge>}
         <div className="ml-auto flex items-center gap-3">
           {size && (
@@ -871,7 +915,13 @@ function EngineRow({
           ))}
         </div>
       )}
-      {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
+      {summary && <p className="text-xs text-muted-foreground">{summary.summary}</p>}
+      {summary?.weak && (
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground/80">Weak spots: </span>
+          {summary.weak}
+        </p>
+      )}
       {run && <InstallProgress run={run} />}
       {info?.problems.map((problem) => (
         <p key={problem} className="text-xs text-amber-600 dark:text-amber-400">
