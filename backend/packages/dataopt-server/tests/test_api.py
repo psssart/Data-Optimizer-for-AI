@@ -112,7 +112,7 @@ def test_short_token_is_refused() -> None:
 
 def test_settings_round_trip(client: TestClient, settings_path: Path) -> None:
     defaults = client.get(f"{API_PREFIX}/settings").json()
-    assert defaults["schema_version"] == 1
+    assert defaults["schema_version"] == 2
 
     defaults["inspection"]["min_chars_per_page"] = 5
     response = client.put(f"{API_PREFIX}/settings", json=defaults)

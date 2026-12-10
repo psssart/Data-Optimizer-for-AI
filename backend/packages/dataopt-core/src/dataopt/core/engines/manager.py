@@ -16,6 +16,7 @@ from dataopt.core.engines.client import (
     WorkerClient,
     WorkerError,
 )
+from dataopt.core.engines.conversion_settings import EngineSettingsSchema
 from dataopt.core.engines.registry import (
     ENGINE_SPECS,
     EngineLocation,
@@ -60,6 +61,8 @@ class EngineStatus(BaseModel):
     info: EngineInfo | None = None
     capabilities: Capabilities
     """The worker's, when it answered; otherwise what the engine declares."""
+    settings: EngineSettingsSchema
+    """The conversion settings offered for this engine and how they limit each other."""
     error: str | None = None
     error_details: str | None = None
     size: EngineSize = Field(default_factory=EngineSize)
@@ -147,6 +150,7 @@ class EngineManager:
             "name": spec.name,
             "testing": spec.testing,
             "capabilities": spec.capabilities,
+            "settings": spec.settings,
         }
         location = locate_engine(spec, self.data_dir, self.environ)
         size = EngineSize(estimate=spec.size_estimate, estimate_gpu=spec.size_estimate_gpu)

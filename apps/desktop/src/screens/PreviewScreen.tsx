@@ -26,7 +26,7 @@ import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
 
-import { PROFILES } from "./ConversionScreen";
+import { PROFILE_LABELS } from "./ConversionScreen";
 
 export interface PreviewTarget {
   output: string;
@@ -363,7 +363,7 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
     ...detail.engine_warnings.map((w) => (w.page != null ? `page ${w.page}: ` : "") + w.message),
   ];
   const profile = detail.profile
-    ? (PROFILES[detail.profile as keyof typeof PROFILES]?.label ?? detail.profile)
+    ? (PROFILE_LABELS[detail.profile as keyof typeof PROFILE_LABELS] ?? detail.profile)
     : null;
 
   return (

@@ -605,15 +605,33 @@
         "title": "CheckTotals",
         "type": "object"
       },
+      "Choice": {
+        "properties": {
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ConversionDefaults": {
         "additionalProperties": false,
         "description": "What the UI pre-selects for a new job. Every job stores its own options.",
         "properties": {
-          "device": {
-            "default": "auto",
-            "title": "Device",
-            "type": "string"
-          },
           "engine": {
             "anyOf": [
               {
@@ -625,6 +643,14 @@
             ],
             "title": "Engine"
           },
+          "engine_settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EngineConversionSettings"
+            },
+            "default": {},
+            "title": "Engine Settings",
+            "type": "object"
+          },
           "fallback_engines": {
             "default": [],
             "items": {
@@ -632,14 +658,6 @@
             },
             "title": "Fallback Engines",
             "type": "array"
-          },
-          "images": {
-            "$ref": "#/components/schemas/ImageMode",
-            "default": "files"
-          },
-          "ocr": {
-            "$ref": "#/components/schemas/OcrMode",
-            "default": "auto"
           },
           "optimization": {
             "$ref": "#/components/schemas/OptimizationMode",
@@ -649,10 +667,6 @@
             "default": false,
             "title": "Overwrite",
             "type": "boolean"
-          },
-          "profile": {
-            "$ref": "#/components/schemas/ConversionProfile",
-            "default": "balanced"
           }
         },
         "title": "ConversionDefaults",
@@ -907,6 +921,31 @@
           "duration_s"
         ],
         "title": "EngineAttempt",
+        "type": "object"
+      },
+      "EngineConversionSettings": {
+        "additionalProperties": false,
+        "description": "One engine's stored conversion settings.",
+        "properties": {
+          "device": {
+            "default": "auto",
+            "title": "Device",
+            "type": "string"
+          },
+          "images": {
+            "$ref": "#/components/schemas/ImageMode",
+            "default": "files"
+          },
+          "ocr": {
+            "$ref": "#/components/schemas/OcrMode",
+            "default": "auto"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ConversionProfile",
+            "default": "balanced"
+          }
+        },
+        "title": "EngineConversionSettings",
         "type": "object"
       },
       "EngineInfo": {
@@ -1190,6 +1229,58 @@
         "title": "EngineRemoved",
         "type": "object"
       },
+      "EngineSettingsSchema": {
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/EngineConversionSettings"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "ocr": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Ocr",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "rules": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SettingRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles",
+          "ocr",
+          "images",
+          "devices",
+          "defaults"
+        ],
+        "title": "EngineSettingsSchema",
+        "type": "object"
+      },
       "EngineSize": {
         "properties": {
           "estimate": {
@@ -1307,6 +1398,9 @@
             "title": "Name",
             "type": "string"
           },
+          "settings": {
+            "$ref": "#/components/schemas/EngineSettingsSchema"
+          },
           "size": {
             "$ref": "#/components/schemas/EngineSize"
           },
@@ -1323,7 +1417,8 @@
           "name",
           "testing",
           "state",
-          "capabilities"
+          "capabilities",
+          "settings"
         ],
         "title": "EngineStatus",
         "type": "object"
@@ -2558,6 +2653,14 @@
           "existing_output": {
             "$ref": "#/components/schemas/ExistingOutput",
             "default": "skip"
+          },
+          "fallback_convert": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConvertOptions"
+            },
+            "default": {},
+            "title": "Fallback Convert",
+            "type": "object"
           },
           "fallback_engines": {
             "default": [],
@@ -3971,6 +4074,61 @@
         "title": "ScanRequest",
         "type": "object"
       },
+      "SettingField": {
+        "enum": [
+          "profile",
+          "ocr",
+          "images",
+          "device"
+        ],
+        "title": "SettingField",
+        "type": "string"
+      },
+      "SettingRule": {
+        "properties": {
+          "allow": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow"
+          },
+          "field": {
+            "$ref": "#/components/schemas/SettingField"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "when": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "propertyNames": {
+              "$ref": "#/components/schemas/SettingField"
+            },
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "field",
+          "reason"
+        ],
+        "title": "SettingRule",
+        "type": "object"
+      },
       "Settings": {
         "additionalProperties": false,
         "properties": {
@@ -3983,13 +4141,10 @@
           "conversion": {
             "$ref": "#/components/schemas/ConversionDefaults",
             "default": {
-              "device": "auto",
+              "engine_settings": {},
               "fallback_engines": [],
-              "images": "files",
-              "ocr": "auto",
               "optimization": "none",
-              "overwrite": false,
-              "profile": "balanced"
+              "overwrite": false
             }
           },
           "inspection": {
@@ -4009,7 +4164,7 @@
             }
           },
           "schema_version": {
-            "default": 1,
+            "default": 2,
             "title": "Schema Version",
             "type": "integer"
           },
