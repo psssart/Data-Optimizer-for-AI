@@ -409,6 +409,7 @@ function useConverter(
         convert: {
           profile: defaults.profile,
           ocr: defaults.ocr,
+          images: defaults.images,
           device: defaults.device,
           languages: [],
           engine_options: {},

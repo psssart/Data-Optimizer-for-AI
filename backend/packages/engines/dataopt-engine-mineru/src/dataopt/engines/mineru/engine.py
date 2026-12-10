@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import (
+    IMAGE_PLACEHOLDER,
     Asset,
     BBox,
     Block,
@@ -57,10 +58,12 @@ from dataopt.engine_sdk import (
     EngineInfo,
     EngineWarning,
     ErrorCode,
+    ImageMode,
     LogLevel,
     TaskContext,
     download_with_retries,
     models_dir,
+    replace_image_links,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
@@ -496,11 +499,25 @@ def _to_document(
 
     materialized, payloads = materialize_middle(middle)
     validate_materialized_assets(materialized, payloads)
-    assets = _write_assets(materialized, payloads, request.workdir)
+    images = request.options.images
+    pictures = _picture_paths(materialized) if images is not ImageMode.FILES else set()
+    kept = {name: payload for name, payload in payloads.items() if name not in pictures}
+    assets = _write_assets(materialized, kept, request.workdir)
 
     sizes = _page_sizes(request.input_path, request.options.password)
     blocks = _blocks(materialized, sizes)
     markdown = ParseResult(middle_json=materialized).markdown()
+    if pictures:
+        # Pictures are detected as usual; only their links change. Formula and table
+        # images are kept: they stand for content MinerU could not turn into text.
+        replacement = IMAGE_PLACEHOLDER if images is ImageMode.PLACEHOLDER else ""
+        markdown = replace_image_links(markdown, pictures, replacement)
+        blocks = [
+            block.model_copy(
+                update={"text": replace_image_links(block.text, pictures, replacement)}
+            )
+            for block in blocks
+        ]
 
     empty_pages = [page.page_idx + 1 for page in materialized.pages if not page.blocks]
     for page_number in empty_pages:
@@ -537,7 +554,7 @@ def _to_document(
             **device,
             "vlm_engine": "llama-cpp",
             "markdown_excludes_furniture": True,
-            "images": "files",
+            "images": images.value,
         },
     )
 
@@ -586,6 +603,24 @@ def _walk(block: Any) -> Iterator[Any]:
         for child in content:
             if hasattr(child, "type") and hasattr(child, "bbox"):
                 yield from _walk(child)
+
+
+_PICTURE_TYPES = frozenset({"image", "chart"})
+
+
+def _picture_paths(middle: MiddleJson) -> set[str]:
+    """Image files of pictures and charts; not those standing in for formulas or tables."""
+    paths: set[str] = set()
+    for page in middle.pages:
+        for top in page.blocks:
+            for block in _walk(top):
+                if str(block.type) not in _PICTURE_TYPES:
+                    continue
+                for part in _walk(block):
+                    image_path = getattr(part, "image_path", None)
+                    if image_path:
+                        paths.add(image_path)
+    return paths
 
 
 def _asset_pages(middle: MiddleJson) -> dict[str, int]:

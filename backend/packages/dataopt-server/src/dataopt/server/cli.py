@@ -67,7 +67,14 @@ from dataopt.core.tokens import (
     TokenizerState,
     TokenMethod,
 )
-from dataopt.engine_sdk import ConversionProfile, ConvertOptions, LogLevel, OcrMode, PageRange
+from dataopt.engine_sdk import (
+    ConversionProfile,
+    ConvertOptions,
+    ImageMode,
+    LogLevel,
+    OcrMode,
+    PageRange,
+)
 
 EXIT_OK = 0
 EXIT_PROBLEMS = 1
@@ -228,6 +235,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=ConversionProfile.BALANCED.value,
     )
     convert.add_argument("--ocr", choices=[m.value for m in OcrMode], default=OcrMode.AUTO.value)
+    convert.add_argument(
+        "--images",
+        choices=[m.value for m in ImageMode],
+        default=ImageMode.FILES.value,
+        help="pictures as linked files, as <!-- image --> placeholders, or left out",
+    )
     convert.add_argument("--device", default="auto", help="auto, cpu, cuda or mps")
     convert.add_argument("--pages", help="page range, e.g. 1-5, 3- or 7")
     convert.add_argument(
@@ -293,6 +306,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=ConversionProfile.BALANCED.value,
     )
     bench_run.add_argument("--ocr", choices=[m.value for m in OcrMode], default=OcrMode.AUTO.value)
+    bench_run.add_argument(
+        "--images",
+        choices=[m.value for m in ImageMode],
+        default=ImageMode.FILES.value,
+        help="pictures as linked files, as <!-- image --> placeholders, or left out",
+    )
     bench_run.add_argument("--device", default="auto", help="auto, cpu, cuda or mps")
     bench_run.add_argument(
         "--option",
@@ -825,6 +844,7 @@ def _job_options(args: argparse.Namespace, settings: Settings) -> JobOptions:
             convert=ConvertOptions(
                 profile=ConversionProfile(args.profile),
                 ocr=OcrMode(args.ocr),
+                images=ImageMode(args.images),
                 device=args.device,
                 pages=_parse_pages(args.pages) if args.pages else None,
                 engine_options=_parse_engine_options(args.option),

@@ -18,6 +18,7 @@ import {
   type EngineRemoval,
   type EngineRemoved,
   type EngineStatus,
+  type ImageMode,
   type OcrMode,
   type OptimizationMode,
   type Settings,
@@ -71,6 +72,23 @@ const OCR_MODES: Record<OcrMode, { label: string; hint: string }> = {
   auto: { label: "Automatic", hint: "OCR only pages without a usable text layer." },
   force: { label: "Always", hint: "OCR every page, even if it has text." },
   off: { label: "Never", hint: "Use only the embedded text layer." },
+};
+
+const IMAGE_MODES: Record<ImageMode, { label: string; hint: string }> = {
+  files: {
+    label: "Image files",
+    hint:
+      "Save the pictures the engine detects and link them; they are copied into a " +
+      "<name>.assets folder next to each Markdown file.",
+  },
+  placeholder: {
+    label: "Placeholders",
+    hint: "Mark each picture with <!-- image -->; no image files are written.",
+  },
+  off: {
+    label: "Leave out",
+    hint: "No pictures and no image files; captions are kept.",
+  },
 };
 
 export const OPTIMIZATION_MODES: Record<OptimizationMode, { label: string; hint: string }> = {
@@ -316,6 +334,24 @@ function DefaultsForm({
             </SelectTrigger>
             <SelectContent>
               {Object.entries(OCR_MODES).map(([id, mode]) => (
+                <SelectItem key={id} value={id}>
+                  {mode.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <Field label="Images" htmlFor="images" hint={IMAGE_MODES[defaults.images].hint}>
+          <Select
+            value={defaults.images}
+            onValueChange={(images) => update({ images: images as ImageMode })}
+          >
+            <SelectTrigger id="images" className="w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(IMAGE_MODES).map(([id, mode]) => (
                 <SelectItem key={id} value={id}>
                   {mode.label}
                 </SelectItem>

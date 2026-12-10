@@ -23,7 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataopt.engine_sdk import ConversionProfile, ConvertOptions, OcrMode
+from dataopt.engine_sdk import ConversionProfile, ConvertOptions, ImageMode, OcrMode
 
 Backend = Literal["docling_parse", "pypdfium2"]
 TableMode = Literal["fast", "accurate"]
@@ -64,6 +64,8 @@ class DoclingSettings(BaseModel):
     ocr: bool
     ocr_full_page: bool
     device: Device
+    picture_images: bool = False
+    """Render each picture so it can be saved as a file (the ``files`` image mode)."""
     num_threads: int | None = None
     document_timeout: float | None = None
 
@@ -122,5 +124,6 @@ def resolve_settings(options: ConvertOptions) -> DoclingSettings:
             "ocr": options.ocr is not OcrMode.OFF,
             "ocr_full_page": options.ocr is OcrMode.FORCE,
             "device": options.device,
+            "picture_images": options.images is ImageMode.FILES,
         }
     )

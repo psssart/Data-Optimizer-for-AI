@@ -11,6 +11,7 @@ export type Health = Schemas["HealthResponse"];
 export type ConversionDefaults = Schemas["ConversionDefaults"];
 export type ConversionProfile = Schemas["ConversionProfile"];
 export type OcrMode = Schemas["OcrMode"];
+export type ImageMode = Schemas["ImageMode"];
 export type EngineStatus = Schemas["EngineStatus"];
 export type EngineInstallRun = Schemas["EngineInstallRun"];
 export type EngineRemoval = Schemas["EngineRemoval"];

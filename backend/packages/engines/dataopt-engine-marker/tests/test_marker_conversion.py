@@ -25,7 +25,9 @@ from dataopt.engine_sdk import (
     ConversionProfile,
     ConvertOptions,
     ConvertRequest,
+    ImageMode,
     PageRange,
+    image_links,
 )
 
 pytest.importorskip("marker")
@@ -37,6 +39,7 @@ pytestmark = pytest.mark.skipif(
 from dataopt.engines.marker.engine import MarkerEngine  # noqa: E402
 
 SAMPLE = Path(__file__).parent / "data" / "sample.pdf"
+FIGURE = Path(__file__).parent / "data" / "figure.pdf"
 
 
 @pytest.fixture(scope="module")
@@ -45,9 +48,9 @@ def engine() -> MarkerEngine:
     return MarkerEngine()
 
 
-def _request(tmp_path: Path, **options: object) -> ConvertRequest:
-    pdf = tmp_path / "sample.pdf"
-    shutil.copyfile(SAMPLE, pdf)
+def _request(tmp_path: Path, source: Path = SAMPLE, **options: object) -> ConvertRequest:
+    pdf = tmp_path / source.name
+    shutil.copyfile(source, pdf)
     return ConvertRequest(
         input_path=pdf,
         workdir=tmp_path,
@@ -96,3 +99,24 @@ def test_cancel(engine: MarkerEngine, tmp_path: Path) -> None:
         )
     # The cached models still work afterwards.
     assert engine.convert(_request(tmp_path), ConversionContext(workdir=tmp_path)).page_count == 2
+
+
+@pytest.mark.parametrize("images", list(ImageMode))
+def test_image_modes(engine: MarkerEngine, tmp_path: Path, images: ImageMode) -> None:
+    # Marker's layout model may not detect this figure; the modes must agree either way.
+    document = engine.convert(
+        _request(tmp_path, FIGURE, profile=ConversionProfile.FAST, images=images),
+        ConversionContext(workdir=tmp_path),
+    )
+    assert "Figure 1: Distribution of samples." in document.markdown
+    assert document.effective_options["images"] == images.value
+    written = sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".jpeg")
+    if images is ImageMode.FILES:
+        links = image_links(document.markdown)
+        assert links == [asset.path for asset in document.assets]
+        assert written == sorted(links)
+    else:
+        assert document.assets == [] and written == []
+        assert image_links(document.markdown) == []
+        if images is ImageMode.OFF:
+            assert "<!-- image -->" not in document.markdown

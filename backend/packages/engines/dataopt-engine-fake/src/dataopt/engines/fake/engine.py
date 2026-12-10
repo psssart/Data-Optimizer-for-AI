@@ -22,6 +22,7 @@ import pypdfium2.raw as pdfium_c
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dataopt.engine_sdk import (
+    IMAGE_PLACEHOLDER,
     Asset,
     Block,
     BlockType,
@@ -34,6 +35,7 @@ from dataopt.engine_sdk import (
     EngineInfo,
     EngineWarning,
     ErrorCode,
+    ImageMode,
     LogLevel,
     TaskContext,
     models_dir,
@@ -60,7 +62,7 @@ class FakeOptions(BaseModel):
     ignore_cancel: bool = False
     """Keep working after cancellation (the application must kill the worker)."""
     emit_asset: bool = False
-    """Write ``assets/fake.png`` and link it from the Markdown."""
+    """A picture on page 1: ``assets/fake.png``, linked from the Markdown (per ``images``)."""
     untidy: bool = False
     """Trailing whitespace and runs of blank lines in the Markdown, as real engines leave."""
 
@@ -158,18 +160,15 @@ class FakeEngine(ConversionEngine):
             raise EngineError(ErrorCode.CONVERSION_FAILED, "Failure requested by the test.")
 
         assets: list[Asset] = []
-        if options.emit_asset:
-            (request.workdir / "assets").mkdir(parents=True, exist_ok=True)
-            (request.workdir / "assets" / "fake.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-            assets.append(Asset(path="assets/fake.png", kind="image", page=1))
-            blocks.append(
-                Block(
-                    id=f"b{len(blocks)}",
-                    type=BlockType.IMAGE,
-                    page=1,
-                    text="![](assets/fake.png)",
-                )
-            )
+        images = request.options.images
+        if options.emit_asset and images is not ImageMode.OFF:
+            text = IMAGE_PLACEHOLDER
+            if images is ImageMode.FILES:
+                (request.workdir / "assets").mkdir(parents=True, exist_ok=True)
+                (request.workdir / "assets" / "fake.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+                assets.append(Asset(path="assets/fake.png", kind="image", page=1))
+                text = "![](assets/fake.png)"
+            blocks.append(Block(id=f"b{len(blocks)}", type=BlockType.IMAGE, page=1, text=text))
 
         context.log(LogLevel.INFO, f"converted {len(page_numbers)} pages")
         if options.untidy:
@@ -184,7 +183,7 @@ class FakeEngine(ConversionEngine):
             blocks=blocks,
             assets=assets,
             warnings=warnings,
-            effective_options=options.model_dump(),
+            effective_options={**options.model_dump(), "images": images.value},
         )
 
 
