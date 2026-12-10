@@ -383,6 +383,11 @@
             "title": "Gpu",
             "type": "boolean"
           },
+          "images": {
+            "default": false,
+            "title": "Images",
+            "type": "boolean"
+          },
           "layout": {
             "default": false,
             "title": "Layout",
@@ -917,6 +922,7 @@
               "bbox": false,
               "formulas": false,
               "gpu": false,
+              "images": false,
               "layout": false,
               "ocr": false,
               "page_refs": false,

@@ -926,6 +926,11 @@ export interface components {
              */
             gpu: boolean;
             /**
+             * Images
+             * @default false
+             */
+            images: boolean;
+            /**
              * Layout
              * @default false
              */
@@ -1180,6 +1185,7 @@ export interface components {
              *       "bbox": false,
              *       "formulas": false,
              *       "gpu": false,
+             *       "images": false,
              *       "layout": false,
              *       "ocr": false,
              *       "page_refs": false,

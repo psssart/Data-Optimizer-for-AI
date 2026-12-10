@@ -13,6 +13,7 @@ export type ConversionProfile = Schemas["ConversionProfile"];
 export type OcrMode = Schemas["OcrMode"];
 export type ImageMode = Schemas["ImageMode"];
 export type EngineStatus = Schemas["EngineStatus"];
+export type Capabilities = Schemas["Capabilities"];
 export type EngineInstallRun = Schemas["EngineInstallRun"];
 export type EngineRemoval = Schemas["EngineRemoval"];
 export type EngineRemoved = Schemas["EngineRemoved"];

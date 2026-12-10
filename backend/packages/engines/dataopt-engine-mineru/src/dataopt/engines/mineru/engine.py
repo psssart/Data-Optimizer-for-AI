@@ -177,6 +177,7 @@ class MinerUEngine(ConversionEngine):
                 tables=True,
                 ocr=True,
                 layout=True,
+                images=True,
                 gpu=True,
                 bbox=True,
                 page_refs=True,

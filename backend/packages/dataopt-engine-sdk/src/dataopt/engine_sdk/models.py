@@ -97,6 +97,8 @@ class Capabilities(BaseModel):
     """Can read pages without a text layer."""
     layout: bool = False
     """Detects multi-column layout and reading order."""
+    images: bool = False
+    """Saves detected pictures as image files and links them from the Markdown."""
     gpu: bool = False
     bbox: bool = False
     """Blocks carry bounding boxes."""

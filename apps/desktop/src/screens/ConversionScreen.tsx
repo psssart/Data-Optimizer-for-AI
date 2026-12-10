@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   call,
   type ApiClient,
+  type Capabilities,
   type ConversionDefaults,
   type ConversionProfile,
   type EngineInstallRun,
@@ -458,6 +459,23 @@ const SUMMARIES: Record<string, string> = {
   fake: "Writes placeholder Markdown, for testing the app.",
 };
 
+/**
+ * The kinds of content an engine handles, as tags on its card, from its declared
+ * capabilities. Only what it supports is shown; bounding boxes and page numbers are internal.
+ */
+const CAPABILITY_TAGS: { key: keyof Capabilities; label: string; title: string }[] = [
+  { key: "formulas", label: "Formulas", title: "Recognizes formulas and writes them as LaTeX" },
+  { key: "tables", label: "Tables", title: "Recognizes table structure" },
+  {
+    key: "images",
+    label: "Images",
+    title: "Saves pictures as image files and links them from the Markdown",
+  },
+  { key: "ocr", label: "Scans (OCR)", title: "Reads pages without a text layer" },
+  { key: "layout", label: "Multi-column", title: "Detects multi-column layout and reading order" },
+  { key: "gpu", label: "GPU", title: "Can run on a GPU" },
+];
+
 function EnginesCard({
   engines,
   error,
@@ -619,6 +637,7 @@ function EngineRow({
   const info = engine.info;
   const state = STATES[engine.state];
   const summary = SUMMARIES[engine.id];
+  const tags = CAPABILITY_TAGS.filter((tag) => engine.capabilities[tag.key]);
   const installing = run?.state === "running";
   const canInstall = engine.state === "not_installed" || engine.state === "broken";
   const needsModels = engine.state === "unavailable" && info?.models_ready === false;
@@ -675,6 +694,15 @@ function EngineRow({
           )}
         </div>
       </div>
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-1" aria-label="Supported content">
+          {tags.map((tag) => (
+            <Badge key={tag.key} variant="secondary" title={tag.title}>
+              {tag.label}
+            </Badge>
+          ))}
+        </div>
+      )}
       {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
       {run && <InstallProgress run={run} />}
       {info?.problems.map((problem) => (

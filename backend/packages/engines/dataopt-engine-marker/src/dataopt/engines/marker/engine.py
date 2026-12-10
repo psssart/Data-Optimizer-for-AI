@@ -180,6 +180,7 @@ class MarkerEngine(ConversionEngine):
                 tables=True,
                 ocr=True,
                 layout=True,
+                # Not images: the Indra layout model found no pictures in our test PDFs.
                 gpu=True,
                 bbox=True,
                 page_refs=True,
