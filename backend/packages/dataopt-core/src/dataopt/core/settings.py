@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -153,7 +154,7 @@ def load_settings(path: Path | None = None) -> Settings:
 _PER_ENGINE_V1 = ("profile", "ocr", "images", "device")
 
 
-def _migrate_v1(data: dict) -> dict:
+def _migrate_v1(data: dict[str, Any]) -> dict[str, Any]:
     """Version 1 had one profile, OCR, images and device for every engine: each engine
     starts from them (``normalize`` then drops what it does not offer)."""
     conversion = dict(data.get("conversion") or {})
