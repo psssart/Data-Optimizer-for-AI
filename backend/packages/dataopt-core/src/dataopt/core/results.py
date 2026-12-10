@@ -242,7 +242,11 @@ def _summary(
     *,
     variant: str | None = None,
 ) -> ResultSummary:
-    profile = record.options.get("convert", {}).get("profile")
+    # A fallback engine converts with its own options when the job gave it some.
+    convert = record.options.get("fallback_convert", {}).get(
+        record.engine_id
+    ) or record.options.get("convert", {})
+    profile = convert.get("profile")
     if quality is None:
         quality = read_report(raw_dir)
     if optimization is None:

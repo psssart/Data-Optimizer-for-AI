@@ -15,6 +15,7 @@ function job(id: string, status: JobStatus = "queued"): Job {
     options: {
       engine: "fake",
       fallback_engines: [],
+      fallback_convert: {},
       existing_output: "skip",
       optimization: "none",
       tokenizer: "approx",

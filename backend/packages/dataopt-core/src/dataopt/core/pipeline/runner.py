@@ -273,6 +273,7 @@ def _process(
                     )
                 )
 
+            req = req.model_copy(update={"options": options.convert_for(engine_id)})
             return job.pool.worker(engine_id).convert(
                 req, on_progress=on_progress, cancel=job.cancel
             )

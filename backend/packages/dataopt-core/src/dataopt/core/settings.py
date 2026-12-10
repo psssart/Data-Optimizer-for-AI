@@ -15,16 +15,19 @@ import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from dataopt.core.ai.providers import AISettings
+from dataopt.core.engines.conversion_settings import EngineConversionSettings, normalize
+from dataopt.core.engines.registry import ENGINE_SPECS
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE
 from dataopt.core.optimize.models import OptimizationMode
 from dataopt.core.scanner import ScanOptions
 from dataopt.core.tokens import DEFAULT_TOKENIZER, known_tokenizer
-from dataopt.engine_sdk.models import ConversionProfile, ImageMode, OcrMode
+from dataopt.engine_sdk.models import ConvertOptions
 
 APP_NAME = "data-optimizer-for-ai"
 SETTINGS_FILE_NAME = "settings.json"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+"""2: profile, OCR, images and device are stored per engine (``engine_settings``)."""
 
 
 class SettingsError(RuntimeError):
@@ -45,15 +48,35 @@ class ConversionDefaults(BaseModel):
     engine: str | None = None
     """``None`` until the user picks one: no engine is assumed to be the best."""
     fallback_engines: list[str] = []
-    profile: ConversionProfile = ConversionProfile.BALANCED
-    ocr: OcrMode = OcrMode.AUTO
-    images: ImageMode = ImageMode.FILES
-    """Pictures in the Markdown: linked image files, placeholders, or left out."""
-    device: str = "auto"
+    engine_settings: dict[str, EngineConversionSettings] = {}
+    """Each engine's own profile, OCR, images and device. An engine missing here uses its
+    defaults; values its schema does not offer are replaced (see ``normalize``)."""
     overwrite: bool = False
     """Replace Markdown files that already exist in the output tree."""
     optimization: OptimizationMode = OptimizationMode.NONE
     """Export the raw Markdown, or an optimized copy (the raw output is always kept)."""
+
+    @field_validator("engine_settings")
+    @classmethod
+    def _offered(
+        cls, value: dict[str, EngineConversionSettings]
+    ) -> dict[str, EngineConversionSettings]:
+        # Settings of an engine the application no longer knows are kept as they are.
+        return {
+            engine_id: normalize(ENGINE_SPECS[engine_id].settings, settings)
+            if engine_id in ENGINE_SPECS
+            else settings
+            for engine_id, settings in value.items()
+        }
+
+    def settings_for(self, engine_id: str) -> EngineConversionSettings:
+        if engine_id in self.engine_settings:
+            return self.engine_settings[engine_id]
+        spec = ENGINE_SPECS.get(engine_id)
+        return spec.settings.defaults if spec else EngineConversionSettings()
+
+    def convert_options(self, engine_id: str) -> ConvertOptions:
+        return ConvertOptions(**self.settings_for(engine_id).model_dump())
 
 
 class TokenSettings(BaseModel):
@@ -114,6 +137,9 @@ def load_settings(path: Path | None = None) -> Settings:
         raise SettingsError(f"Settings file {path} is not valid JSON: {exc}") from exc
 
     version = data.get("schema_version") if isinstance(data, dict) else None
+    if version == 1:
+        data = _migrate_v1(data)
+        version = SCHEMA_VERSION
     if version != SCHEMA_VERSION:
         raise SettingsError(
             f"Settings file {path} has schema_version {version!r}; expected {SCHEMA_VERSION}."
@@ -122,6 +148,23 @@ def load_settings(path: Path | None = None) -> Settings:
         return Settings.model_validate(data)
     except ValidationError as exc:
         raise SettingsError(f"Settings file {path} is invalid:\n{exc}") from exc
+
+
+_PER_ENGINE_V1 = ("profile", "ocr", "images", "device")
+
+
+def _migrate_v1(data: dict) -> dict:
+    """Version 1 had one profile, OCR, images and device for every engine: each engine
+    starts from them (``normalize`` then drops what it does not offer)."""
+    conversion = dict(data.get("conversion") or {})
+    shared = {key: conversion.pop(key) for key in _PER_ENGINE_V1 if key in conversion}
+    if shared:
+        conversion["engine_settings"] = {
+            spec.id: {**spec.settings.defaults.model_dump(mode="json"), **shared}
+            for spec in ENGINE_SPECS.values()
+            if not spec.testing
+        }
+    return {**data, "schema_version": SCHEMA_VERSION, "conversion": conversion}
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:

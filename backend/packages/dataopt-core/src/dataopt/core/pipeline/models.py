@@ -30,6 +30,9 @@ class JobOptions(BaseModel):
     fallback_engines: list[str] = []
     """Tried in order when the engine fails on a file. Every fallback is reported."""
     convert: ConvertOptions = ConvertOptions()
+    """Options of ``engine``, and of each fallback not in ``fallback_convert``."""
+    fallback_convert: dict[str, ConvertOptions] = {}
+    """A fallback engine's own options (each engine has its own settings in the app)."""
     existing_output: ExistingOutput = ExistingOutput.SKIP
     min_chars_per_page: int = Field(default=DEFAULT_MIN_CHARS_PER_PAGE, ge=1)
     optimization: OptimizationMode = OptimizationMode.NONE
@@ -52,7 +55,15 @@ class JobOptions(BaseModel):
     def for_report(self) -> dict[str, Any]:
         data = self.model_dump(mode="json")
         data["convert"] = self.convert.for_report()
+        data["fallback_convert"] = {
+            engine_id: options.for_report() for engine_id, options in self.fallback_convert.items()
+        }
         return data
+
+    def convert_for(self, engine_id: str) -> ConvertOptions:
+        if engine_id == self.engine:
+            return self.convert
+        return self.fallback_convert.get(engine_id, self.convert)
 
 
 class Stage(StrEnum):

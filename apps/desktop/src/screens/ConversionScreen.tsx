@@ -3,11 +3,13 @@ import {
   Ban,
   ChevronRight,
   Download,
+  Info,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   call,
@@ -18,10 +20,10 @@ import {
   type EngineInstallRun,
   type EngineRemoval,
   type EngineRemoved,
+  type EngineConversionSettings,
   type EngineStatus,
-  type ImageMode,
-  type OcrMode,
   type OptimizationMode,
+  type SettingField,
   type Settings,
 } from "@/api/client";
 import { useEngines } from "@/api/useEngines";
@@ -53,43 +55,23 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import {
+  changedFields,
+  resolveSettings,
+  SETTING_FIELDS,
+  type ResolvedField,
+  type ResolvedSettings,
+} from "@/lib/engineSettings";
 import { engineSizeLabel } from "@/lib/engineSize";
 import { humanSize } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-export const PROFILES: Record<ConversionProfile, { label: string; hint: string }> = {
-  fast: { label: "Fast", hint: "Prioritize speed: lighter models, no extra passes." },
-  balanced: { label: "Balanced", hint: "The engine's recommended defaults." },
-  high_accuracy: {
-    label: "High accuracy",
-    hint: "Prioritize extraction quality: stronger layout and table models; slower.",
-  },
-  mathematics: {
-    label: "Mathematics",
-    hint: "Prioritize formulas and scientific notation (formula recognition where supported).",
-  },
-};
-
-const OCR_MODES: Record<OcrMode, { label: string; hint: string }> = {
-  auto: { label: "Automatic", hint: "OCR only pages without a usable text layer." },
-  force: { label: "Always", hint: "OCR every page, even if it has text." },
-  off: { label: "Never", hint: "Use only the embedded text layer." },
-};
-
-const IMAGE_MODES: Record<ImageMode, { label: string; hint: string }> = {
-  files: {
-    label: "Image files",
-    hint:
-      "Save the pictures the engine detects and link them; they are copied into a " +
-      "<name>.assets folder next to each Markdown file.",
-  },
-  placeholder: {
-    label: "Placeholders",
-    hint: "Mark each picture with <!-- image -->; no image files are written.",
-  },
-  off: {
-    label: "Leave out",
-    hint: "No pictures and no image files; captions are kept.",
-  },
+/** Profile names, for jobs and results: what each one does depends on the engine. */
+export const PROFILE_LABELS: Record<ConversionProfile, string> = {
+  fast: "Fast",
+  balanced: "Balanced",
+  high_accuracy: "High accuracy",
+  mathematics: "Mathematics",
 };
 
 export const OPTIMIZATION_MODES: Record<OptimizationMode, { label: string; hint: string }> = {
@@ -117,9 +99,23 @@ const STATES: Record<EngineStatus["state"], { label: string; className: string }
   unchecked: { label: "checking…", className: "bg-muted text-muted-foreground" },
 };
 
+/** Engines listed most accurate first; any other engine follows in the backend's order. */
+const ENGINE_ORDER = ["mineru", "docling", "marker"];
+
+function byAccuracy(engines: EngineStatus[] | null): EngineStatus[] | null {
+  if (!engines) return engines;
+  const rank = (id: string) => {
+    const index = ENGINE_ORDER.indexOf(id);
+    return index === -1 ? ENGINE_ORDER.length : index;
+  };
+  return [...engines].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 export function ConversionScreen() {
   const { client } = useBackend();
-  const engines = useEngines(client);
+  const loaded = useEngines(client);
+  const sorted = useMemo(() => byAccuracy(loaded.engines), [loaded.engines]);
+  const engines = { ...loaded, engines: sorted };
   const installs = useInstalls(client, engines.reload);
   const [removed, setRemoved] = useState<EngineRemoved | null>(null);
   return (
@@ -223,8 +219,6 @@ function DefaultsForm({
     schedule(next);
   };
   const selected = engines?.find((e) => e.id === defaults.engine);
-  const devices = ["auto", ...(selected?.info?.devices ?? []).filter((d) => d !== "auto")];
-  if (!devices.includes(defaults.device)) devices.push(defaults.device);
   const fallbackChoices = (engines ?? []).filter((e) => e.id !== defaults.engine);
 
   return (
@@ -306,80 +300,6 @@ function DefaultsForm({
           </details>
         )}
 
-        <Field label="Profile" htmlFor="profile" hint={PROFILES[defaults.profile].hint}>
-          <Select
-            value={defaults.profile}
-            onValueChange={(profile) => update({ profile: profile as ConversionProfile })}
-          >
-            <SelectTrigger id="profile" className="w-72">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(PROFILES).map(([id, profile]) => (
-                <SelectItem key={id} value={id}>
-                  {profile.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field
-          label="OCR (extract text from images)"
-          htmlFor="ocr"
-          hint={OCR_MODES[defaults.ocr].hint}
-        >
-          <Select value={defaults.ocr} onValueChange={(ocr) => update({ ocr: ocr as OcrMode })}>
-            <SelectTrigger id="ocr" className="w-72">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(OCR_MODES).map(([id, mode]) => (
-                <SelectItem key={id} value={id}>
-                  {mode.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field label="Images" htmlFor="images" hint={IMAGE_MODES[defaults.images].hint}>
-          <Select
-            value={defaults.images}
-            onValueChange={(images) => update({ images: images as ImageMode })}
-          >
-            <SelectTrigger id="images" className="w-72">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(IMAGE_MODES).map(([id, mode]) => (
-                <SelectItem key={id} value={id}>
-                  {mode.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field
-          label="Device"
-          htmlFor="device"
-          hint="Automatic uses a GPU when the engine finds one."
-        >
-          <Select value={defaults.device} onValueChange={(device) => update({ device })}>
-            <SelectTrigger id="device" className="w-72">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {devices.map((device) => (
-                <SelectItem key={device} value={device}>
-                  {device === "auto" ? "Automatic" : device}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
         <Field
           label="Optimization"
           htmlFor="optimization"
@@ -420,10 +340,258 @@ function DefaultsForm({
           />
         </div>
 
+        <EngineSettings
+          engines={engines}
+          conversion={defaults}
+          onChange={(engineId, values) =>
+            update({ engine_settings: { ...defaults.engine_settings, [engineId]: values } })
+          }
+        />
+
         {error && <p className="text-sm text-destructive">{error}</p>}
         <SaveStatus status={status} />
       </CardContent>
     </Card>
+  );
+}
+
+const FIELD_LABELS: Record<SettingField, string> = {
+  profile: "Profile",
+  ocr: "OCR (extract text from images)",
+  images: "Images",
+  device: "Device",
+};
+
+/** Fields another choice just changed, shown for a moment so the change is not missed. */
+type Adjusted = { engineId: string; fields: SettingField[]; cause: string };
+
+/**
+ * Profile, OCR, images and device for each engine, stored per engine. The choices and their
+ * hints come from the engine's schema; a choice the engine cannot honour with the current
+ * profile is greyed out, with the reason under the field.
+ */
+function EngineSettings({
+  engines,
+  conversion,
+  onChange,
+}: {
+  engines: EngineStatus[] | null;
+  conversion: ConversionDefaults;
+  onChange: (engineId: string, values: EngineConversionSettings) => void;
+}) {
+  const list = engines ?? [];
+  const [tab, setTab] = useState<string | null>(null);
+  const engine =
+    list.find((e) => e.id === tab) ?? list.find((e) => e.id === conversion.engine) ?? list[0];
+  const stored = engine ? conversion.engine_settings?.[engine.id] : undefined;
+  const devices = engine?.info?.devices;
+  const resolved = useMemo(
+    () => engine && resolveSettings(engine.settings, stored, { devices }),
+    [engine, stored, devices],
+  );
+  const [adjusted, setAdjusted] = useState<Adjusted | null>(null);
+  useEffect(() => {
+    if (!adjusted) return;
+    const timer = setTimeout(() => setAdjusted(null), 4000);
+    return () => clearTimeout(timer);
+  }, [adjusted]);
+
+  if (!engine || !resolved) {
+    return (
+      <Section title="Engine settings">
+        <p className="text-sm text-muted-foreground">Loading engines…</p>
+      </Section>
+    );
+  }
+
+  const fallbacks = conversion.fallback_engines ?? [];
+  const role = (id: string) =>
+    id === conversion.engine ? "default" : fallbacks.includes(id) ? "fallback" : null;
+
+  const change = (field: SettingField, value: string) => {
+    const before = resolved.values;
+    const after = resolveSettings(
+      engine.settings,
+      { ...before, [field]: value },
+      { devices },
+    ).values;
+    const others = changedFields(before, after).filter((f) => f !== field);
+    const label = resolved.fields[field].choices.find((c) => c.value === value)?.label ?? value;
+    setAdjusted(others.length ? { engineId: engine.id, fields: others, cause: label } : null);
+    onChange(engine.id, after);
+  };
+  const defaults = resolveSettings(engine.settings, null, { devices }).values;
+  const isDefault = changedFields(resolved.values, defaults).length === 0;
+
+  const moveTab = (event: React.KeyboardEvent, index: number) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = list[(index + step + list.length) % list.length];
+    if (!next) return;
+    setTab(next.id);
+    document.getElementById(`engine-tab-${next.id}`)?.focus();
+  };
+
+  return (
+    <Section title="Engine settings">
+      <p className="-mt-1 text-xs text-muted-foreground">
+        Each engine keeps its own settings. A fallback engine uses its own when it takes over a
+        file.
+      </p>
+      <div
+        role="tablist"
+        aria-label="Engine"
+        className="flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1"
+      >
+        {list.map((e, index) => {
+          const active = e.id === engine.id;
+          const marker = role(e.id);
+          return (
+            <button
+              key={e.id}
+              id={`engine-tab-${e.id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls="engine-settings-panel"
+              tabIndex={active ? 0 : -1}
+              onClick={() => setTab(e.id)}
+              onKeyDown={(event) => moveTab(event, index)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-3 py-1 text-sm transition-colors",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                active
+                  ? "bg-background font-medium text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+                e.state === "not_installed" && !active && "opacity-60",
+              )}
+            >
+              {e.name}
+              {marker && (
+                <span
+                  className={cn(
+                    "rounded px-1 text-[10px] uppercase tracking-wide",
+                    marker === "default"
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted-foreground/10 text-muted-foreground",
+                  )}
+                >
+                  {marker}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        id="engine-settings-panel"
+        role="tabpanel"
+        aria-labelledby={`engine-tab-${engine.id}`}
+        className="grid gap-5"
+      >
+        {SETTING_FIELDS.map((field) => (
+          <SettingSelect
+            key={`${engine.id}-${field}`}
+            id={`${engine.id}-${field}`}
+            field={field}
+            resolved={resolved}
+            adjustedBy={
+              adjusted?.engineId === engine.id && adjusted.fields.includes(field)
+                ? adjusted.cause
+                : null
+            }
+            onChange={(value) => change(field, value)}
+          />
+        ))}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-fit"
+          disabled={isDefault}
+          onClick={() => {
+            setAdjusted(null);
+            onChange(engine.id, defaults);
+          }}
+        >
+          <RotateCcw />
+          Reset {engine.name} to its defaults
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
+function SettingSelect({
+  id,
+  field,
+  resolved,
+  adjustedBy,
+  onChange,
+}: {
+  id: string;
+  field: SettingField;
+  resolved: ResolvedSettings;
+  adjustedBy: string | null;
+  onChange: (value: string) => void;
+}) {
+  const state: ResolvedField = resolved.fields[field];
+  const selected = state.choices.find((c) => c.value === state.value);
+  const hint =
+    selected?.hint || (field === "device" ? "Automatic uses a GPU when the engine finds one." : "");
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{FIELD_LABELS[field]}</Label>
+      <Select value={state.value} onValueChange={onChange} disabled={state.locked}>
+        <SelectTrigger
+          id={id}
+          className={cn(
+            "w-72 transition-shadow duration-500",
+            adjustedBy && "ring-2 ring-amber-400/70",
+          )}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {state.choices.map((choice) => (
+            <SelectItem key={choice.value} value={choice.value} disabled={!!choice.disabled}>
+              {choice.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {adjustedBy && (
+        <p className="text-xs text-amber-600 dark:text-amber-400">
+          Changed to {selected?.label ?? state.value} for {adjustedBy}.
+        </p>
+      )}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {state.warnings.map((warning) => (
+        <p
+          key={warning}
+          className="flex w-fit items-start gap-1.5 rounded-md border border-amber-300/70 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+        >
+          <AlertTriangle className="mt-px size-3.5 shrink-0" />
+          {warning}
+        </p>
+      ))}
+      {state.notes.map((note) => (
+        <p key={note} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Info className="mt-px size-3.5 shrink-0" />
+          {note}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-4 border-t pt-5">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
+    </section>
   );
 }
 
@@ -451,7 +619,7 @@ const SUMMARIES: Record<string, string> = {
     "Faithful document structure and tables, on CPU too. Good default for reports, " +
     "manuals and office-style PDFs.",
   mineru:
-    "Built for scientific papers and textbooks: formulas as LaTeX, multi-column layouts, " +
+    "Most accurate, built for scientific papers and textbooks: formulas as LaTeX, multi-column layouts, " +
     "scans. Fastest with an NVIDIA GPU.",
   marker:
     "Clean, readable Markdown from books and articles, with formulas and tables. " +

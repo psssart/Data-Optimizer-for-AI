@@ -1039,27 +1039,37 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Choice */
+        Choice: {
+            /**
+             * Hint
+             * @default
+             */
+            hint: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /**
          * ConversionDefaults
          * @description What the UI pre-selects for a new job. Every job stores its own options.
          */
         ConversionDefaults: {
-            /**
-             * Device
-             * @default auto
-             */
-            device: string;
             /** Engine */
             engine?: string | null;
+            /**
+             * Engine Settings
+             * @default {}
+             */
+            engine_settings: {
+                [key: string]: components["schemas"]["EngineConversionSettings"];
+            };
             /**
              * Fallback Engines
              * @default []
              */
             fallback_engines: string[];
-            /** @default files */
-            images: components["schemas"]["ImageMode"];
-            /** @default auto */
-            ocr: components["schemas"]["OcrMode"];
             /** @default none */
             optimization: components["schemas"]["OptimizationMode"];
             /**
@@ -1067,8 +1077,6 @@ export interface components {
              * @default false
              */
             overwrite: boolean;
-            /** @default balanced */
-            profile: components["schemas"]["ConversionProfile"];
         };
         /**
          * ConversionProfile
@@ -1172,6 +1180,23 @@ export interface components {
             /** Engine Id */
             engine_id: string;
             error?: components["schemas"]["FileError"] | null;
+        };
+        /**
+         * EngineConversionSettings
+         * @description One engine's stored conversion settings.
+         */
+        EngineConversionSettings: {
+            /**
+             * Device
+             * @default auto
+             */
+            device: string;
+            /** @default files */
+            images: components["schemas"]["ImageMode"];
+            /** @default auto */
+            ocr: components["schemas"]["OcrMode"];
+            /** @default balanced */
+            profile: components["schemas"]["ConversionProfile"];
         };
         /** EngineInfo */
         EngineInfo: {
@@ -1290,6 +1315,23 @@ export interface components {
             /** Space Freed */
             space_freed: number;
         };
+        /** EngineSettingsSchema */
+        EngineSettingsSchema: {
+            defaults: components["schemas"]["EngineConversionSettings"];
+            /** Devices */
+            devices: components["schemas"]["Choice"][];
+            /** Images */
+            images: components["schemas"]["Choice"][];
+            /** Ocr */
+            ocr: components["schemas"]["Choice"][];
+            /** Profiles */
+            profiles: components["schemas"]["Choice"][];
+            /**
+             * Rules
+             * @default []
+             */
+            rules: components["schemas"]["SettingRule"][];
+        };
         /** EngineSize */
         EngineSize: {
             /** Estimate */
@@ -1319,6 +1361,7 @@ export interface components {
             location?: components["schemas"]["EngineLocation"] | null;
             /** Name */
             name: string;
+            settings: components["schemas"]["EngineSettingsSchema"];
             size?: components["schemas"]["EngineSize"];
             state: components["schemas"]["EngineState"];
             /** Testing */
@@ -1803,6 +1846,13 @@ export interface components {
             engine: string;
             /** @default skip */
             existing_output: components["schemas"]["ExistingOutput"];
+            /**
+             * Fallback Convert
+             * @default {}
+             */
+            fallback_convert: {
+                [key: string]: components["schemas"]["ConvertOptions"];
+            };
             /**
              * Fallback Engines
              * @default []
@@ -2445,6 +2495,26 @@ export interface components {
              */
             output: string;
         };
+        /**
+         * SettingField
+         * @enum {string}
+         */
+        SettingField: "profile" | "ocr" | "images" | "device";
+        /** SettingRule */
+        SettingRule: {
+            /** Allow */
+            allow?: string[] | null;
+            field: components["schemas"]["SettingField"];
+            /** Reason */
+            reason: string;
+            /**
+             * When
+             * @default {}
+             */
+            when: {
+                [key: string]: string[];
+            };
+        };
         /** Settings */
         Settings: {
             /**
@@ -2455,13 +2525,10 @@ export interface components {
             ai: components["schemas"]["AISettings"];
             /**
              * @default {
-             *       "device": "auto",
+             *       "engine_settings": {},
              *       "fallback_engines": [],
-             *       "images": "files",
-             *       "ocr": "auto",
              *       "optimization": "none",
-             *       "overwrite": false,
-             *       "profile": "balanced"
+             *       "overwrite": false
              *     }
              */
             conversion: components["schemas"]["ConversionDefaults"];
@@ -2483,7 +2550,7 @@ export interface components {
             scan: components["schemas"]["ScanOptions"];
             /**
              * Schema Version
-             * @default 1
+             * @default 2
              */
             schema_version: number;
             /**

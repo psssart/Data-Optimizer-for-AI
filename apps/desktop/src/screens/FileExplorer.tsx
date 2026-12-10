@@ -20,6 +20,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   call,
   type ApiClient,
+  type ConversionDefaults,
+  type ConvertOptions,
   type EngineStatus,
   type JobRequest,
   type Manifest,
@@ -47,11 +49,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { engineSettingsFor } from "@/lib/engineSettings";
 import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
 import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
-import { OPTIMIZATION_MODES } from "@/screens/ConversionScreen";
+import { OPTIMIZATION_MODES, PROFILE_LABELS } from "@/screens/ConversionScreen";
 import { QueuePanel } from "@/screens/QueuePanel";
 
 export function useExplorerState() {
@@ -131,9 +134,9 @@ export function FileExplorer({
   }, [results]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const converter = useConverter(client, manifest, state.scanInput);
   // Installed or not is enough for the picker: no engine process is started here.
   const engines = useEngines(client, { probe: false });
+  const converter = useConverter(client, manifest, state.scanInput, engines.engines);
   const canConvert =
     !!converter.engine &&
     (engines.engines === null ||
@@ -371,10 +374,30 @@ interface Converter {
 }
 
 /** Submits jobs with the default conversion settings. */
+/** The options an engine converts with: its own settings from Conversion Settings. */
+function convertOptions(
+  conversion: ConversionDefaults,
+  engineId: string,
+  engines: EngineStatus[] | null,
+): ConvertOptions {
+  const values = engineSettingsFor(
+    conversion,
+    engineId,
+    engines?.find((e) => e.id === engineId),
+  );
+  // Nothing stored and no schema loaded: the backend's defaults.
+  return {
+    ...(values ?? { profile: "balanced", ocr: "auto", images: "files", device: "auto" }),
+    languages: [],
+    engine_options: {},
+  };
+}
+
 function useConverter(
   client: ApiClient | null,
   manifest: Manifest | null,
   scanInput: string,
+  engines: EngineStatus[] | null,
 ): Converter {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -406,14 +429,14 @@ function useConverter(
         optimization: defaults.optimization,
         tokenizer: settings.tokens.tokenizer,
         min_chars_per_page: settings.inspection.min_chars_per_page,
-        convert: {
-          profile: defaults.profile,
-          ocr: defaults.ocr,
-          images: defaults.images,
-          device: defaults.device,
-          languages: [],
-          engine_options: {},
-        },
+        // Each engine converts with its own settings, a fallback too.
+        convert: convertOptions(defaults, engine, engines),
+        fallback_convert: Object.fromEntries(
+          (defaults.fallback_engines ?? []).map((id) => [
+            id,
+            convertOptions(defaults, id, engines),
+          ]),
+        ),
       },
     };
     try {
@@ -805,6 +828,15 @@ function ConvertBar({
   const { settings, engine, submitting, error } = converter;
   const defaults = settings?.conversion;
   const installed = (engines ?? []).filter((e) => e.state !== "not_installed");
+  // The engine's own profile: each engine stores its settings.
+  const profile =
+    defaults && engine
+      ? engineSettingsFor(
+          defaults,
+          engine,
+          engines?.find((e) => e.id === engine),
+        )?.profile
+      : undefined;
   /** The saved engine is gone (uninstalled, or unknown to this version). */
   const engineMissing = engines !== null && !!engine && !installed.some((e) => e.id === engine);
   const settingsLink = (label: string) => (
@@ -852,10 +884,10 @@ function ConvertBar({
               </SelectContent>
             </Select>
             <span className="text-sm text-muted-foreground">
-              {defaults.profile.replace("_", " ")}
+              {profile && `${PROFILE_LABELS[profile].toLowerCase()} · `}
               {defaults.optimization !== "none" &&
-                ` · ${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()}`}{" "}
-              · {settingsLink("settings")}
+                `${OPTIMIZATION_MODES[defaults.optimization].label.toLowerCase()} · `}
+              {settingsLink("settings")}
             </span>
           </>
         )}

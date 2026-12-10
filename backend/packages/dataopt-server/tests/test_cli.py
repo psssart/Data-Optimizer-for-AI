@@ -122,7 +122,7 @@ def test_broken_settings_are_a_usage_error(
 def test_settings_command(tmp_path: Path) -> None:
     code, output = run("settings", settings=tmp_path / "s.json")
     assert code == EXIT_OK
-    assert '"schema_version": 1' in output
+    assert '"schema_version": 2' in output
 
 
 @pytest.mark.parametrize(

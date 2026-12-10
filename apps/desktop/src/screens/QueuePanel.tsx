@@ -36,7 +36,7 @@ import { isActive, processedFiles, skipText } from "@/jobs/state";
 import { baseName, formatDuration, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { PROFILES } from "./ConversionScreen";
+import { PROFILE_LABELS } from "./ConversionScreen";
 
 const JOB_STATUS: Record<JobStatus, { label: string; className: string }> = {
   queued: { label: "queued", className: "bg-secondary text-secondary-foreground" },
@@ -173,7 +173,7 @@ function JobCard({
           {options.fallback_engines.length > 0 &&
             ` (fallback: ${options.fallback_engines.join(", ")})`}
           {" · "}
-          {PROFILES[options.convert.profile].label}
+          {PROFILE_LABELS[options.convert.profile]}
           {" · "}
           {formatTime(job.created_at)}
         </span>

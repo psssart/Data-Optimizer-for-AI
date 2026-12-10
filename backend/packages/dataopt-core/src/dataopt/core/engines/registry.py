@@ -12,6 +12,13 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from dataopt.core.engines.conversion_settings import (
+    DOCLING_SETTINGS,
+    GENERIC_SETTINGS,
+    MARKER_SETTINGS,
+    MINERU_SETTINGS,
+    EngineSettingsSchema,
+)
 from dataopt.engine_sdk.models import Capabilities
 
 
@@ -42,6 +49,8 @@ class EngineSpec:
     capabilities: Capabilities = field(default_factory=Capabilities)
     """What the engine can do, shown before it is installed; once installed, its worker's
     own ``EngineInfo.capabilities`` is used."""
+    settings: EngineSettingsSchema = GENERIC_SETTINGS
+    """The conversion settings the application offers for this engine."""
 
 
 GB = 1_000_000_000
@@ -78,6 +87,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
+            settings=DOCLING_SETTINGS,
         ),
         EngineSpec(
             id="mineru",
@@ -93,6 +103,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
+            settings=MINERU_SETTINGS,
         ),
         EngineSpec(
             id="marker",
@@ -104,6 +115,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/datalab-to/marker",
             size_estimate=int(2.4 * GB),
             capabilities=_DOCUMENT_ENGINE,
+            settings=MARKER_SETTINGS,
         ),
     ]
 }
