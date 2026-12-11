@@ -296,11 +296,16 @@ def open_provider(config: ProviderConfig, env: Mapping[str, str] | None = None) 
     return OpenAICompatibleProvider(config, env)
 
 
+MAX_PROMPT_CHARS = 20_000
+
+
 class AISettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     providers: list[ProviderConfig] = []
     default_provider: str | None = None
+    prompts: dict[str, str] = {}
+    """Custom system prompts by task id; a task without one uses its default prompt."""
 
     @model_validator(mode="after")
     def _ids(self) -> AISettings:
@@ -309,6 +314,13 @@ class AISettings(BaseModel):
             raise ValueError("provider ids must be unique")
         if self.default_provider is not None and self.default_provider not in ids:
             raise ValueError(f"default_provider {self.default_provider!r} is not configured")
+        for task_id, prompt in self.prompts.items():
+            if not prompt.strip():
+                raise ValueError(f"the {task_id} prompt is empty")
+            if len(prompt) > MAX_PROMPT_CHARS:
+                raise ValueError(
+                    f"the {task_id} prompt is longer than {MAX_PROMPT_CHARS} characters"
+                )
         return self
 
     def provider(self, provider_id: str | None) -> ProviderConfig | None:

@@ -1,4 +1,13 @@
-import { AlertTriangle, Download, Loader2, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  Loader2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -9,7 +18,7 @@ import {
   type Settings,
   type TokenizerStatus,
 } from "@/api/client";
-import { useProviders } from "@/api/useAI";
+import { useAITasks, useProviders } from "@/api/useAI";
 import { useTokenizers } from "@/api/useTokenizers";
 import { useSettingsAutosave } from "@/api/useSettingsAutosave";
 import { useBackend } from "@/backend/BackendContext";
@@ -30,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   configOf,
   draftErrors,
@@ -39,6 +49,7 @@ import {
   type ProviderDraft,
 } from "@/lib/ai";
 import { humanSize } from "@/lib/format";
+import { editPrompt } from "@/lib/ai";
 import { ESTIMATE_NOTE } from "@/lib/tokens";
 
 export function SettingsScreen() {
@@ -120,6 +131,11 @@ function SettingsForm({ client }: { client: ApiClient }) {
         ai={settings.ai}
         savedCount={savedCount}
         onChange={(ai) => update({ ...settings, ai })}
+      />
+      <PromptsCard
+        client={client}
+        prompts={settings.ai.prompts}
+        onChange={(prompts) => update({ ...settings, ai: { ...settings.ai, prompts } })}
       />
       {error && <p className="text-sm text-destructive">{error}</p>}
       <SaveStatus status={status} />
@@ -271,6 +287,88 @@ function TokenizerRow({
   );
 }
 
+function PromptsCard({
+  client,
+  prompts,
+  onChange,
+}: {
+  client: ApiClient;
+  prompts: Record<string, string>;
+  onChange: (prompts: Record<string, string>) => void;
+}) {
+  const { tasks, error } = useAITasks(client);
+  /** Text being typed that cannot be saved, with the reason, by task id. */
+  const [drafts, setDrafts] = useState<Record<string, { text: string; problem: string }>>({});
+
+  const edit = (id: string, defaultPrompt: string, text: string) => {
+    const edited = editPrompt(prompts, id, defaultPrompt, text);
+    setDrafts(({ [id]: _, ...rest }) =>
+      "problem" in edited ? { ...rest, [id]: { text, problem: edited.problem } } : rest,
+    );
+    if ("prompts" in edited) onChange(edited.prompts);
+  };
+
+  const reset = (id: string) => {
+    setDrafts(({ [id]: _, ...rest }) => rest);
+    const { [id]: _, ...others } = prompts;
+    onChange(others);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">AI prompts</CardTitle>
+        <CardDescription>
+          The instructions sent to the model before each paragraph. Code, formulas and links reach
+          the model as markers like ⟦0⟧ that must come back unchanged. Numbers, markers and the
+          Markdown structure are checked whatever the prompt says. Results made with another prompt
+          are marked outdated.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        {!tasks && !error && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+        {(tasks ?? []).map((task) => {
+          const saved = prompts[task.id];
+          const draft = drafts[task.id];
+          const text = draft?.text ?? saved ?? task.default_prompt;
+          const custom = saved !== undefined || draft !== undefined;
+          return (
+            <div key={task.id} className="grid gap-1.5">
+              <div className="flex items-center gap-2">
+                <Label htmlFor={`prompt-${task.id}`}>{task.name}</Label>
+                <Badge variant={custom ? "outline" : "secondary"}>
+                  {custom ? "edited" : "default"}
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-7"
+                  disabled={!custom}
+                  onClick={() => reset(task.id)}
+                  title="Replace the text with the built-in prompt"
+                >
+                  <RotateCcw />
+                  Reset to default
+                </Button>
+              </div>
+              <Textarea
+                id={`prompt-${task.id}`}
+                value={text}
+                onChange={(e) => edit(task.id, task.default_prompt, e.target.value)}
+                spellCheck={false}
+                aria-invalid={draft !== undefined}
+                className="max-h-[28rem] min-h-48 font-mono text-xs"
+              />
+              {draft && <p className="text-xs text-destructive">{draft.problem}</p>}
+            </div>
+          );
+        })}
+        {error && <p className="text-sm text-destructive">{error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** `null`: no form open; `""`: a new provider; else the id being edited. */
 type Editing = string | null;
 
@@ -319,14 +417,14 @@ function ProvidersCard({
     let defaultProvider = ai.default_provider ?? null;
     if (editing && defaultProvider === editing) defaultProvider = config.id;
     if (!defaultProvider && providers.length === 1) defaultProvider = config.id;
-    onChange({ providers, default_provider: defaultProvider });
+    onChange({ ...ai, providers, default_provider: defaultProvider });
     setEditing(null);
   }
 
   function remove(id: string) {
     const providers = ai.providers.filter((p) => p.id !== id);
     const defaultProvider = ai.default_provider === id ? null : (ai.default_provider ?? null);
-    onChange({ providers, default_provider: defaultProvider });
+    onChange({ ...ai, providers, default_provider: defaultProvider });
     if (editing === id) setEditing(null);
   }
 

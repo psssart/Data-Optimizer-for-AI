@@ -749,10 +749,11 @@ def test_token_estimates(client: TestClient, pdf_tree: Path, tmp_path: Path) -> 
 def test_ai_tasks_providers_and_results(client: TestClient, pdf_tree: Path, tmp_path: Path) -> None:
     tasks = client.get(f"{API_PREFIX}/ai/tasks").json()
     assert [t["id"] for t in tasks] == ["compress"]
+    assert "⟦0⟧" in tasks[0]["default_prompt"]
     assert client.get(f"{API_PREFIX}/ai/providers").json() == []
 
     settings = client.get(f"{API_PREFIX}/settings").json()
-    assert settings["ai"] == {"providers": [], "default_provider": None}
+    assert settings["ai"] == {"providers": [], "default_provider": None, "prompts": {}}
     settings["ai"] = {
         "providers": [
             {"id": "local", "base_url": "http://127.0.0.1:11434/v1", "model": "m"},
@@ -851,3 +852,10 @@ def test_ai_runs_and_export(client: TestClient, pdf_tree: Path, tmp_path: Path, 
     assert saved.status_code == 200, saved.text
     assert target.read_text(encoding="utf-8") == result["text"]
     assert (output / "Lecture1.md").read_text(encoding="utf-8") == exported
+
+    assert not result["stale"] and not result["record"]["custom_prompt"]
+    settings["ai"]["prompts"] = {"compress": "   "}
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 422
+    settings["ai"]["prompts"] = {"compress": "Shorten the paragraph."}
+    assert client.put(f"{API_PREFIX}/settings", json=settings).status_code == 200
+    assert client.get(f"{API_PREFIX}/results/file/ai", params=query).json()["stale"]

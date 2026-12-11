@@ -10,6 +10,7 @@ fit the same shape but need more than one paragraph at a time:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -24,11 +25,25 @@ class TaskInfo(BaseModel):
     name: str
     description: str
     version: int
-    """Changes when the prompt or the checks change: older results are then stale."""
+    """Changes when the default prompt or the checks change: older results are then stale."""
+    default_prompt: str
+    """The built-in system prompt; settings can replace it (``AISettings.prompts``)."""
 
 
 class AITask(Protocol):
     def info(self) -> TaskInfo: ...
+
+    @property
+    def prompt(self) -> str:
+        """The system prompt this task sends: the default or a custom one."""
+        ...
+
+    @property
+    def custom_prompt(self) -> bool: ...
+
+    def with_prompt(self, prompt: str | None) -> AITask:
+        """The same task with a custom system prompt (``None``: the default)."""
+        ...
 
     def messages(self, text: str) -> list[Message]:
         """The request for one masked paragraph."""
@@ -77,6 +92,20 @@ Answer with the shortened paragraph only: no explanation, no quotes, no code fen
 
 
 class CompressTask:
+    def __init__(self, prompt: str | None = None) -> None:
+        self._prompt = prompt
+
+    @property
+    def prompt(self) -> str:
+        return self._prompt if self._prompt is not None else _COMPRESS_PROMPT
+
+    @property
+    def custom_prompt(self) -> bool:
+        return self.prompt != _COMPRESS_PROMPT
+
+    def with_prompt(self, prompt: str | None) -> CompressTask:
+        return CompressTask(prompt)
+
     def info(self) -> TaskInfo:
         return TaskInfo(
             id="compress",
@@ -86,11 +115,12 @@ class CompressTask:
                 "mathematics, links and Markdown structure are checked; the meaning is not."
             ),
             version=3,
+            default_prompt=_COMPRESS_PROMPT,
         )
 
     def messages(self, text: str) -> list[Message]:
         return [
-            Message(role="system", content=_COMPRESS_PROMPT),
+            Message(role="system", content=self.prompt),
             Message(role="user", content=text),
         ]
 
@@ -102,3 +132,9 @@ class CompressTask:
 
 
 TASKS: dict[str, AITask] = {"compress": CompressTask()}
+"""The tasks with their default prompts."""
+
+
+def configured_task(task_id: str, prompts: Mapping[str, str]) -> AITask:
+    """A task with the custom prompt from settings, if there is one (``KeyError`` if unknown)."""
+    return TASKS[task_id].with_prompt(prompts.get(task_id))

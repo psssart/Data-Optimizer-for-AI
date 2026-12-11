@@ -16,6 +16,7 @@ from dataopt.core.ai import (
     AI_DIR,
     AI_NOTE,
     AI_NOTE_MEANING_CHECKED,
+    MAX_PROMPT_CHARS,
     AIRunConflict,
     AIRunManager,
     AIRunNotFound,
@@ -33,6 +34,7 @@ from dataopt.core.ai import (
     ScriptedProvider,
     Usage,
     check_rewrite,
+    configured_task,
     is_loopback_url,
     mask,
     paragraphs,
@@ -320,6 +322,50 @@ def test_repeated_failures_stop_the_run(tmp_path: Path) -> None:
     result = run_ai_task(raw_dir, CompressTask(), ScriptedProvider(busy), max_failures=2)
     assert result.record.status is RunStatus.FAILED
     assert "2 requests in a row failed" in (result.record.message or "")
+
+
+def test_custom_prompt_is_sent_recorded_and_makes_older_results_stale(tmp_path: Path) -> None:
+    raw_dir = _raw_dir(tmp_path)
+    default = CompressTask()
+    assert not default.custom_prompt and default.prompt == default.info().default_prompt
+    run_ai_task(raw_dir, default, ScriptedProvider(_shorter))
+
+    custom = configured_task("compress", {"compress": "Shorten it."})
+    assert custom.custom_prompt and custom.prompt == "Shorten it."
+    stored = read_ai_result(raw_dir, custom)
+    assert stored is not None and stored.stale  # made with the default prompt
+
+    provider = ScriptedProvider(_shorter)
+    result = run_ai_task(raw_dir, custom, provider)
+    assert provider.requests[0][0].content == "Shorten it."
+    assert result.record.prompt == "Shorten it." and result.record.custom_prompt
+    stored = read_ai_result(raw_dir, custom)
+    assert stored is not None and not stored.stale
+    stored = read_ai_result(raw_dir, default)  # prompt reset to the default
+    assert stored is not None and stored.stale
+
+    same_as_default = configured_task("compress", {"compress": default.prompt})
+    assert not same_as_default.custom_prompt
+    assert configured_task("compress", {}).prompt == default.prompt
+
+
+def test_record_without_prompt_counts_as_the_default(tmp_path: Path) -> None:
+    raw_dir = _raw_dir(tmp_path)
+    run_ai_task(raw_dir, CompressTask(), ScriptedProvider(_shorter))
+    path = raw_dir / AI_DIR / "compress.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["prompt"], data["custom_prompt"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    stored = read_ai_result(raw_dir, CompressTask())
+    assert stored is not None and not stored.stale
+    stored = read_ai_result(raw_dir, CompressTask("Other."))
+    assert stored is not None and stored.stale
+
+
+@pytest.mark.parametrize("prompt", ["", "  \n", "x" * (MAX_PROMPT_CHARS + 1)])
+def test_settings_reject_empty_or_huge_prompts(prompt: str) -> None:
+    with pytest.raises(ValidationError):
+        AISettings(prompts={"compress": prompt})
 
 
 def test_result_is_stale_when_the_input_changes(tmp_path: Path) -> None:

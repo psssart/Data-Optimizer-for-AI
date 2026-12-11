@@ -6,8 +6,10 @@ import {
   configOf,
   defaultAIPath,
   draftErrors,
+  editPrompt,
   emptyDraft,
   isLoopbackUrl,
+  MAX_PROMPT_CHARS,
   runPercent,
   usageText,
 } from "./ai";
@@ -84,5 +86,27 @@ describe("ai", () => {
     expect(defaultAIPath("/out", "Lecture1.pdf", "compress", "marker")).toBe(
       "/out/Lecture1 (marker).compress.md",
     );
+  });
+});
+
+describe("editPrompt", () => {
+  const base = { other: "Other prompt." };
+
+  it("saves edited text as the task's custom prompt", () => {
+    expect(editPrompt(base, "compress", "Default.", "Mine.")).toEqual({
+      prompts: { other: "Other prompt.", compress: "Mine." },
+    });
+  });
+
+  it("removes the custom prompt when the text equals the default", () => {
+    expect(editPrompt({ ...base, compress: "Mine." }, "compress", "Default.", "Default.")).toEqual({
+      prompts: base,
+    });
+  });
+
+  it("refuses empty and too long text", () => {
+    expect(editPrompt(base, "compress", "Default.", "  \n")).toHaveProperty("problem");
+    const long = "x".repeat(MAX_PROMPT_CHARS + 1);
+    expect(editPrompt(base, "compress", "Default.", long)).toHaveProperty("problem");
   });
 });

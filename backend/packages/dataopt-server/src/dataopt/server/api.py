@@ -40,6 +40,7 @@ from dataopt.core.ai import (
     ProviderError,
     ProviderStatus,
     TaskInfo,
+    configured_task,
     export_ai_result,
     open_provider,
     provider_statuses,
@@ -979,7 +980,11 @@ def create_app(config: ServerConfig) -> FastAPI:
         responses=result_errors,
     )
     def result_file_ai(
-        output: OutputParam, file: FileParam, task: str, variant: VariantParam = None
+        output: OutputParam,
+        file: FileParam,
+        task: str,
+        settings: Annotated[Settings, Depends(current_settings)],
+        variant: VariantParam = None,
     ) -> AIResult:
         """The stored result of an AI task on one converted file (never exported)."""
         if task not in TASKS:
@@ -988,7 +993,7 @@ def create_app(config: ServerConfig) -> FastAPI:
             raw_dir = result_dir(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
-        found = read_ai_result(raw_dir, TASKS[task])
+        found = read_ai_result(raw_dir, configured_task(task, settings.ai.prompts))
         if found is None:
             raise ApiError(404, "no_ai_result", f"No {task} result for {file}.")
         return found
@@ -1030,7 +1035,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 output=str(request.output),
                 file=request.file,
                 variant=request.variant,
-                task=TASKS[request.task],
+                task=configured_task(request.task, settings.ai.prompts),
                 provider=provider,
                 provider_id=config.id,
                 min_chars=request.min_chars,
@@ -1080,7 +1085,9 @@ def create_app(config: ServerConfig) -> FastAPI:
         tags=["results", "ai"],
         responses={400: {"model": ErrorResponse}, **result_errors},
     )
-    def export_result_ai(request: AIExportRequest) -> ReportExportResponse:
+    def export_result_ai(
+        request: AIExportRequest, settings: Annotated[Settings, Depends(current_settings)]
+    ) -> ReportExportResponse:
         """Save an AI result to a ``.md`` file the user chose (never a converted file)."""
         if request.task not in TASKS:
             raise ApiError(404, "unknown_task", f"Unknown AI task: {request.task}")
@@ -1089,7 +1096,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 services.data_dir,
                 request.output,
                 request.file,
-                TASKS[request.task],
+                configured_task(request.task, settings.ai.prompts),
                 request.path,
                 request.variant,
             )

@@ -106,6 +106,10 @@ class AIRecord(BaseModel):
     estimated_tokens_after: int
     meaning_checked: bool = False
     """Rewrites that passed the mechanical checks were also compared by the model."""
+    prompt: str | None = None
+    """The system prompt that was sent (absent in records older than custom prompts)."""
+    custom_prompt: bool = False
+    """The prompt was edited in settings rather than the task's default."""
     note: str = AI_NOTE
 
 
@@ -281,6 +285,8 @@ def run_ai_task(
         estimated_tokens_before=tokenizer.count(text),
         estimated_tokens_after=tokenizer.count(result_text),
         meaning_checked=check_meaning,
+        prompt=task.prompt,
+        custom_prompt=task.custom_prompt,
         note=AI_NOTE_MEANING_CHECKED if check_meaning else AI_NOTE,
     )
     markdown_path, record_path = _paths(raw_dir, info.id)
@@ -319,5 +325,6 @@ def read_ai_result(raw_dir: Path, task: AITask) -> AIResult | None:
         stale = _sha256(current) != record.input_sha256
     except AIInputError:
         stale = True
-    stale = stale or record.task_version != info.version
+    used = record.prompt if record.prompt is not None else info.default_prompt
+    stale = stale or record.task_version != info.version or used != task.prompt
     return AIResult(record=record, text=text, stale=stale)

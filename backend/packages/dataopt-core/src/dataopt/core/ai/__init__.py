@@ -11,6 +11,7 @@ from dataopt.core.ai.export import export_ai_result
 from dataopt.core.ai.meaning import MeaningCheck, MeaningVerdict, parse_meaning
 from dataopt.core.ai.paragraphs import Masked, Paragraph, check_rewrite, mask, paragraphs, unmask
 from dataopt.core.ai.providers import (
+    MAX_PROMPT_CHARS,
     AISettings,
     Completion,
     LLMProvider,
@@ -41,12 +42,13 @@ from dataopt.core.ai.runner import (
     run_ai_task,
 )
 from dataopt.core.ai.runs import AIRun, AIRunConflict, AIRunManager, AIRunNotFound, AIRunState
-from dataopt.core.ai.tasks import TASKS, AITask, CompressTask, TaskInfo
+from dataopt.core.ai.tasks import TASKS, AITask, CompressTask, TaskInfo, configured_task
 
 __all__ = [
     "AI_DIR",
     "AI_NOTE",
     "AI_NOTE_MEANING_CHECKED",
+    "MAX_PROMPT_CHARS",
     "TASKS",
     "AIInputError",
     "AIRecord",
@@ -79,6 +81,7 @@ __all__ = [
     "TaskInfo",
     "Usage",
     "check_rewrite",
+    "configured_task",
     "export_ai_result",
     "is_loopback_url",
     "mask",

@@ -774,6 +774,11 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /**
+             * Custom Prompt
+             * @default false
+             */
+            custom_prompt: boolean;
             /** Estimated Tokens After */
             estimated_tokens_after: number;
             /** Estimated Tokens Before */
@@ -809,6 +814,8 @@ export interface components {
              * @default []
              */
             paragraphs: components["schemas"]["ParagraphRecord"][];
+            /** Prompt */
+            prompt?: string | null;
             provider: components["schemas"]["ProviderInfo"];
             /**
              * Skipped
@@ -912,6 +919,13 @@ export interface components {
         AISettings: {
             /** Default Provider */
             default_provider?: string | null;
+            /**
+             * Prompts
+             * @default {}
+             */
+            prompts: {
+                [key: string]: string;
+            };
             /**
              * Providers
              * @default []
@@ -2545,6 +2559,7 @@ export interface components {
         Settings: {
             /**
              * @default {
+             *       "prompts": {},
              *       "providers": []
              *     }
              */
@@ -2630,6 +2645,8 @@ export interface components {
         Stage: "prepare" | "inspect" | "select_engine" | "convert" | "save_raw" | "optimize" | "quality" | "tokens" | "export";
         /** TaskInfo */
         TaskInfo: {
+            /** Default Prompt */
+            default_prompt: string;
             /** Description */
             description: string;
             /** Id */

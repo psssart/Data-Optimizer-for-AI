@@ -9,6 +9,12 @@ export const AI_NOTE =
   "structure were checked mechanically; the meaning was not. The raw conversion and the " +
   "exported Markdown are unchanged: the result is only saved where you choose.";
 
+export const AI_NOTE_MEANING_CHECKED =
+  "Rewritten by a language model. Numbers, inline code, mathematics, links and the Markdown " +
+  "structure were checked mechanically; the meaning was checked by the model itself, which can " +
+  "miss changes. The raw conversion and the exported Markdown are unchanged: the result is " +
+  "only saved where you choose.";
+
 const ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -147,4 +153,28 @@ export function defaultAIPath(
   const sep = output.includes("\\") && !output.includes("/") ? "\\" : "/";
   const root = output.replace(/[\\/]+$/, "");
   return `${root}${sep}${base.split("/").join(sep)}.${task}.md`;
+}
+
+/** Matches `MAX_PROMPT_CHARS` in the backend settings. */
+export const MAX_PROMPT_CHARS = 20_000;
+
+/**
+ * The custom prompts after editing one task's text, or the reason it cannot be saved.
+ *
+ * Text equal to the default removes the custom prompt, so the task follows future defaults.
+ */
+export function editPrompt(
+  prompts: Record<string, string>,
+  task: string,
+  defaultPrompt: string,
+  text: string,
+): { prompts: Record<string, string> } | { problem: string } {
+  if (!text.trim())
+    return { problem: "An empty prompt is not saved; the last saved prompt is used." };
+  if (text.length > MAX_PROMPT_CHARS)
+    return {
+      problem: `Too long: at most ${MAX_PROMPT_CHARS.toLocaleString("en")} characters. Not saved.`,
+    };
+  const { [task]: _, ...others } = prompts;
+  return { prompts: text === defaultPrompt ? others : { ...others, [task]: text } };
 }

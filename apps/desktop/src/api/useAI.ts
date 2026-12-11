@@ -9,6 +9,7 @@ import {
   type AIRun,
   type ApiClient,
   type ProviderStatus,
+  type TaskInfo,
 } from "./client";
 
 const POLL_MS = 1000;
@@ -33,6 +34,21 @@ export function useProviders(client: ApiClient | null, version?: unknown) {
   }, [load, version]);
 
   return { providers, error, reload: load };
+}
+
+/** The AI tasks, with their default prompts. */
+export function useAITasks(client: ApiClient | null) {
+  const [tasks, setTasks] = useState<TaskInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!client) return;
+    call(client.GET("/api/v1/ai/tasks")).then(setTasks, (exc: unknown) =>
+      setError(describeError(exc)),
+    );
+  }, [client]);
+
+  return { tasks, error };
 }
 
 /**

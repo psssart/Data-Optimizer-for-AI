@@ -1103,6 +1103,7 @@ def _cmd_ai(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
         AIInputError,
         ProviderConfig,
         ProviderError,
+        configured_task,
         open_provider,
         provider_statuses,
         read_ai_result,
@@ -1131,7 +1132,7 @@ def _cmd_ai(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
             print(f"{c.id}{mark}  {c.model} at {c.base_url} [{where}]  {state}", file=out)
         return EXIT_OK
 
-    task = TASKS[args.task]
+    task = configured_task(args.task, settings.ai.prompts)
     try:
         raw_dir = result_dir(default_data_dir(), args.output, args.file)
     except ResultError as exc:
@@ -1209,8 +1210,10 @@ def _print_ai_result(result: AIResult, as_json: bool, out: TextIO) -> None:
     print(f"Task: {r.task} (version {r.task_version}), {r.provider.model}", file=out)
     print(f"Status: {r.status.value}" + (f" - {r.message}" if r.message else ""), file=out)
     if result.stale:
-        print("Stale: the input or the task changed since this run.", file=out)
+        print("Stale: the input, the task or its prompt changed since this run.", file=out)
     print(f"Input: {r.input} Markdown", file=out)
+    if r.custom_prompt:
+        print("Prompt: custom (edited in settings)", file=out)
     if r.meaning_checked:
         print("Meaning check: on (judged by the model, which can miss changes)", file=out)
     counts = ", ".join(f"{n} {s}" for s, n in sorted(r.counts.items())) or "none sent"

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import {
   AI_NOTE,
+  AI_NOTE_MEANING_CHECKED,
   AI_TASK,
   defaultAIPath,
   isActive,
@@ -285,9 +286,14 @@ function ResultSummary({
         <Badge
           variant="outline"
           className="border-amber-500 text-amber-700 dark:text-amber-400"
-          title="The Markdown it was made from has changed since: run it again."
+          title="The Markdown, the task or its prompt has changed since: run it again."
         >
           outdated
+        </Badge>
+      )}
+      {record.custom_prompt && (
+        <Badge variant="outline" title="Made with a prompt edited in Settings">
+          custom prompt
         </Badge>
       )}
       <span className="text-muted-foreground">
@@ -334,12 +340,14 @@ function ResultDetails({ result, onPage }: { result: AIResult; onPage: (page: nu
         {record.message && <span>{record.message}</span>}
         {result.stale && (
           <span className="text-amber-700 dark:text-amber-400">
-            The Markdown it was made from has changed since (or the task was updated): run it again
+            The Markdown it was made from, the task or its prompt has changed since: run it again
             for a current result.
           </span>
         )}
       </div>
-      <p className="text-muted-foreground">{AI_NOTE}</p>
+      <p className="text-muted-foreground">
+        {record.meaning_checked ? AI_NOTE_MEANING_CHECKED : AI_NOTE}
+      </p>
       {sent.length > 0 && (
         <ul className="grid gap-2 border-t pt-2">
           {sent.slice(0, SHOWN).map((p, index) => (

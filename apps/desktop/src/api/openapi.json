@@ -52,6 +52,11 @@
             "title": "Counts",
             "type": "object"
           },
+          "custom_prompt": {
+            "default": false,
+            "title": "Custom Prompt",
+            "type": "boolean"
+          },
           "estimated_tokens_after": {
             "title": "Estimated Tokens After",
             "type": "integer"
@@ -109,6 +114,17 @@
             },
             "title": "Paragraphs",
             "type": "array"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
           },
           "provider": {
             "$ref": "#/components/schemas/ProviderInfo"
@@ -363,6 +379,14 @@
               }
             ],
             "title": "Default Provider"
+          },
+          "prompts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Prompts",
+            "type": "object"
           },
           "providers": {
             "default": [],
@@ -4194,6 +4218,7 @@
           "ai": {
             "$ref": "#/components/schemas/AISettings",
             "default": {
+              "prompts": {},
               "providers": []
             }
           },
@@ -4334,6 +4359,10 @@
       },
       "TaskInfo": {
         "properties": {
+          "default_prompt": {
+            "title": "Default Prompt",
+            "type": "string"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -4355,7 +4384,8 @@
           "id",
           "name",
           "description",
-          "version"
+          "version",
+          "default_prompt"
         ],
         "title": "TaskInfo",
         "type": "object"
