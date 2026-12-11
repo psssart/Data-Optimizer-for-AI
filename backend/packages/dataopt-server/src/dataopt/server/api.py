@@ -227,6 +227,9 @@ class AIRunRequest(BaseModel):
     """A configured provider id; the default provider when omitted."""
     min_chars: int = Field(default=200, ge=1, le=100_000)
     """Shorter paragraphs are not sent."""
+    check_meaning: bool = False
+    """Also ask the provider whether each rewrite kept the meaning (a second request
+    per paragraph); a rewrite it finds changed, or cannot judge, is rejected."""
 
 
 class AIExportRequest(BaseModel):
@@ -1031,6 +1034,7 @@ def create_app(config: ServerConfig) -> FastAPI:
                 provider=provider,
                 provider_id=config.id,
                 min_chars=request.min_chars,
+                check_meaning=request.check_meaning,
             )
         except AIRunConflict as exc:
             raise ApiError(409, "ai_run_active", str(exc)) from exc

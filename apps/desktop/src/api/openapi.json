@@ -77,6 +77,11 @@
             "title": "Input Sha256",
             "type": "string"
           },
+          "meaning_checked": {
+            "default": false,
+            "title": "Meaning Checked",
+            "type": "boolean"
+          },
           "message": {
             "anyOf": [
               {
@@ -278,6 +283,11 @@
       },
       "AIRunRequest": {
         "properties": {
+          "check_meaning": {
+            "default": false,
+            "title": "Check Meaning",
+            "type": "boolean"
+          },
           "file": {
             "title": "File",
             "type": "string"
@@ -3033,6 +3043,45 @@
         "title": "MarkdownSegment",
         "type": "object"
       },
+      "MeaningCheck": {
+        "properties": {
+          "issues": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/MeaningVerdict"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "MeaningCheck",
+        "type": "object"
+      },
+      "MeaningVerdict": {
+        "enum": [
+          "same",
+          "different",
+          "unclear"
+        ],
+        "title": "MeaningVerdict",
+        "type": "string"
+      },
       "MonospaceLine": {
         "description": "A line of the text layer set (mostly) in a monospace font: code, as a rule.",
         "properties": {
@@ -3353,6 +3402,16 @@
           "line": {
             "title": "Line",
             "type": "integer"
+          },
+          "meaning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeaningCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "page": {
             "anyOf": [

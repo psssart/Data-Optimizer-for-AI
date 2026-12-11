@@ -14,6 +14,8 @@ from pydantic import ValidationError
 
 from dataopt.core.ai import (
     AI_DIR,
+    AI_NOTE,
+    AI_NOTE_MEANING_CHECKED,
     AIRunConflict,
     AIRunManager,
     AIRunNotFound,
@@ -21,6 +23,7 @@ from dataopt.core.ai import (
     AISettings,
     Completion,
     CompressTask,
+    MeaningVerdict,
     Message,
     OpenAICompatibleProvider,
     ParagraphStatus,
@@ -33,6 +36,7 @@ from dataopt.core.ai import (
     is_loopback_url,
     mask,
     paragraphs,
+    parse_meaning,
     provider_statuses,
     read_ai_result,
     run_ai_task,
@@ -187,6 +191,106 @@ def test_not_shorter_is_rejected(tmp_path: Path) -> None:
     result = run_ai_task(raw_dir, CompressTask(), ScriptedProvider(lambda m: m[-1].content))
     assert result.record.counts == {"rejected": 2}
     assert result.record.paragraphs[0].reasons == ["Not shorter."]
+    assert result.text == DOCUMENT
+
+
+# --- meaning check ----------------------------------------------------------------------
+
+
+def _judging(verdict: str) -> ScriptedProvider:
+    """Shortens prose; answers a meaning check with ``verdict``."""
+
+    def answer(messages: Sequence[Message]) -> Completion:
+        if messages[-1].content.startswith("ORIGINAL:"):
+            return Completion(text=verdict, usage=Usage(prompt_tokens=7, completion_tokens=1))
+        return Completion(
+            text=_shorter(messages), usage=Usage(prompt_tokens=10, completion_tokens=5)
+        )
+
+    return ScriptedProvider(answer)
+
+
+@pytest.mark.parametrize(
+    ("text", "verdict", "issues"),
+    [
+        ("SAME", MeaningVerdict.SAME, []),
+        ("**Same.**", MeaningVerdict.SAME, []),
+        ("```\nSAME\n```", MeaningVerdict.SAME, []),
+        (
+            "DIFFERENT\n- 'should' became 'must'\n\n* drops 'well'",
+            MeaningVerdict.DIFFERENT,
+            ["'should' became 'must'", "drops 'well'"],
+        ),
+        ("Different", MeaningVerdict.DIFFERENT, []),
+        ("The rewrite looks the same to me.", MeaningVerdict.UNCLEAR, []),
+        ("SAMEISH", MeaningVerdict.UNCLEAR, []),
+        ("", MeaningVerdict.UNCLEAR, []),
+    ],
+)
+def test_parse_meaning(text: str, verdict: MeaningVerdict, issues: list[str]) -> None:
+    assert parse_meaning(text) == (verdict, issues)
+
+
+def test_meaning_check_is_off_by_default(tmp_path: Path) -> None:
+    provider = _judging("DIFFERENT")
+    result = run_ai_task(_raw_dir(tmp_path), CompressTask(), provider, min_chars=100)
+    assert len(provider.requests) == 2 and result.record.counts == {"rewritten": 2}
+    assert not result.record.meaning_checked and result.record.note == AI_NOTE
+    assert all(p.meaning is None for p in result.record.paragraphs)
+
+
+def test_meaning_check_accepts_same(tmp_path: Path) -> None:
+    provider = _judging("SAME")
+    result = run_ai_task(
+        _raw_dir(tmp_path), CompressTask(), provider, min_chars=100, check_meaning=True
+    )
+    record = result.record
+    assert record.counts == {"rewritten": 2}
+    assert record.meaning_checked and record.note == AI_NOTE_MEANING_CHECKED
+    assert all(p.meaning and p.meaning.verdict is MeaningVerdict.SAME for p in record.paragraphs)
+    # Both requests counted; the check compares the masked texts.
+    assert record.usage == Usage(prompt_tokens=34, completion_tokens=12)
+    checks = [r[-1].content for r in provider.requests if r[-1].content.startswith("ORIGINAL:")]
+    assert len(checks) == 2 and all("`" not in c and "\nREWRITE:\n" in c for c in checks)
+
+
+def test_meaning_check_rejects_different_and_unclear(tmp_path: Path) -> None:
+    raw_dir = _raw_dir(tmp_path)
+    different = run_ai_task(
+        raw_dir, CompressTask(), _judging("DIFFERENT\n- drops 'really'"), check_meaning=True
+    )
+    assert different.record.counts == {"rejected": 2}
+    assert different.record.paragraphs[0].reasons == ["Meaning changed: drops 'really'"]
+    assert different.record.paragraphs[0].meaning.issues == ["drops 'really'"]  # type: ignore[union-attr]
+    assert different.text == DOCUMENT
+
+    unclear = run_ai_task(raw_dir, CompressTask(), _judging("Hmm."), check_meaning=True)
+    assert unclear.record.paragraphs[0].reasons == ["Meaning check gave no clear answer."]
+    assert unclear.text == DOCUMENT
+
+
+def test_meaning_check_skips_answers_already_rejected(tmp_path: Path) -> None:
+    provider = ScriptedProvider(lambda m: m[-1].content)  # never shorter
+    result = run_ai_task(_raw_dir(tmp_path), CompressTask(), provider, check_meaning=True)
+    assert result.record.paragraphs[0].reasons == ["Not shorter."]
+    assert result.record.paragraphs[0].meaning is None and len(provider.requests) == 2
+
+
+def test_meaning_check_failure_keeps_the_original(tmp_path: Path) -> None:
+    def answer(messages: Sequence[Message]) -> str:
+        if messages[-1].content.startswith("ORIGINAL:"):
+            raise ProviderError("timeout", "Timed out.")
+        return _shorter(messages)
+
+    result = run_ai_task(
+        _raw_dir(tmp_path),
+        CompressTask(),
+        ScriptedProvider(answer),
+        check_meaning=True,
+        max_failures=2,
+    )
+    assert result.record.status is RunStatus.FAILED
+    assert result.record.paragraphs[0].reasons == ["Meaning check failed: Timed out."]
     assert result.text == DOCUMENT
 
 

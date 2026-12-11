@@ -75,13 +75,20 @@ _STATES = {
 
 class _Work:
     def __init__(
-        self, run_id: str, raw_dir: Path, task: AITask, provider: LLMProvider, min_chars: int
+        self,
+        run_id: str,
+        raw_dir: Path,
+        task: AITask,
+        provider: LLMProvider,
+        min_chars: int,
+        check_meaning: bool = False,
     ) -> None:
         self.run_id = run_id
         self.raw_dir = raw_dir
         self.task = task
         self.provider = provider
         self.min_chars = min_chars
+        self.check_meaning = check_meaning
         self.cancel = threading.Event()
 
 
@@ -108,6 +115,7 @@ class AIRunManager:
         provider: LLMProvider,
         provider_id: str,
         min_chars: int = 200,
+        check_meaning: bool = False,
     ) -> AIRun:
         task_id = task.info().id
         with self._lock:
@@ -132,7 +140,7 @@ class AIRunManager:
                 created_at=datetime.now(UTC),
             )
             self._runs[run.id] = run
-            work = _Work(run.id, raw_dir, task, provider, min_chars)
+            work = _Work(run.id, raw_dir, task, provider, min_chars, check_meaning)
             self._work[run.id] = work
             self._forget_old()
             if self._thread is None:
@@ -240,6 +248,7 @@ class AIRunManager:
                 work.task,
                 work.provider,
                 min_chars=work.min_chars,
+                check_meaning=work.check_meaning,
                 cancel=work.cancel.is_set,
                 progress=progress,
             )

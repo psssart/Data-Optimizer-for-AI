@@ -7,6 +7,7 @@ import { useAITask, useProviders } from "@/api/useAI";
 import { Disclosure } from "@/components/Disclosure";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import {
   Select,
@@ -65,6 +66,7 @@ export function AIPanel({
     variant,
   );
   const [provider, setProvider] = useState<string | null>(null);
+  const [checkMeaning, setCheckMeaning] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => setNotice(null), [output, file, variant]);
@@ -171,12 +173,23 @@ export function AIPanel({
             <Button
               size="sm"
               disabled={!chosen?.usable || starting}
-              onClick={() => start(provider)}
+              onClick={() => start(provider, checkMeaning)}
             >
               {starting ? <Loader2 className="animate-spin" /> : <Play />}
               {result ? "Run again" : "Run"}
             </Button>
           )}
+          <label
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            title="Sends a second request per rewritten paragraph asking the model whether the meaning changed, and rejects the rewrite if it says so. The model can miss changes."
+          >
+            <Checkbox
+              checked={checkMeaning}
+              onCheckedChange={(v) => setCheckMeaning(v === true)}
+              disabled={running}
+            />
+            Check meaning
+          </label>
           {result && (
             <>
               <Button size="sm" variant="outline" onClick={copy}>

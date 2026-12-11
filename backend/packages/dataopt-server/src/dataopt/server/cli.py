@@ -187,6 +187,12 @@ def build_parser() -> argparse.ArgumentParser:
     ai_run.add_argument(
         "--min-chars", type=int, default=200, help="send only paragraphs at least this long"
     )
+    ai_run.add_argument(
+        "--check-meaning",
+        action="store_true",
+        help="also ask the model whether each rewrite kept the meaning (a second request per "
+        "paragraph); rewrites it finds changed, or cannot judge, are rejected",
+    )
 
     commands.add_parser("settings", help="show the settings file location and values")
 
@@ -1184,6 +1190,7 @@ def _cmd_ai(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
                 task,
                 provider,
                 min_chars=args.min_chars,
+                check_meaning=args.check_meaning,
                 cancel=cancel.is_set,
                 progress=progress,
             )
@@ -1204,6 +1211,8 @@ def _print_ai_result(result: AIResult, as_json: bool, out: TextIO) -> None:
     if result.stale:
         print("Stale: the input or the task changed since this run.", file=out)
     print(f"Input: {r.input} Markdown", file=out)
+    if r.meaning_checked:
+        print("Meaning check: on (judged by the model, which can miss changes)", file=out)
     counts = ", ".join(f"{n} {s}" for s, n in sorted(r.counts.items())) or "none sent"
     print(f"Paragraphs: {counts}", file=out)
     if r.skipped:

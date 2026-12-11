@@ -790,6 +790,11 @@ export interface components {
             input: "raw" | "optimized";
             /** Input Sha256 */
             input_sha256: string;
+            /**
+             * Meaning Checked
+             * @default false
+             */
+            meaning_checked: boolean;
             /** Message */
             message?: string | null;
             /**
@@ -874,6 +879,11 @@ export interface components {
         };
         /** AIRunRequest */
         AIRunRequest: {
+            /**
+             * Check Meaning
+             * @default false
+             */
+            check_meaning: boolean;
             /** File */
             file: string;
             /**
@@ -2072,6 +2082,21 @@ export interface components {
             /** Page */
             page: number | null;
         };
+        /** MeaningCheck */
+        MeaningCheck: {
+            /**
+             * Issues
+             * @default []
+             */
+            issues: string[];
+            usage?: components["schemas"]["Usage"] | null;
+            verdict: components["schemas"]["MeaningVerdict"];
+        };
+        /**
+         * MeaningVerdict
+         * @enum {string}
+         */
+        MeaningVerdict: "same" | "different" | "unclear";
         /**
          * MonospaceLine
          * @description A line of the text layer set (mostly) in a monospace font: code, as a rule.
@@ -2211,6 +2236,7 @@ export interface components {
             end_line: number;
             /** Line */
             line: number;
+            meaning?: components["schemas"]["MeaningCheck"] | null;
             /** Page */
             page?: number | null;
             /**

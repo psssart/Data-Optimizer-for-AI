@@ -20,6 +20,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from dataopt.core.ai.meaning import (
+    MEANING_MAX_TOKENS,
+    MeaningCheck,
+    meaning_messages,
+    meaning_reasons,
+    parse_meaning,
+)
 from dataopt.core.ai.paragraphs import check_rewrite, clean_answer, mask, paragraphs, unmask
 from dataopt.core.ai.providers import LLMProvider, ProviderError, ProviderInfo, Usage
 from dataopt.core.ai.tasks import AITask
@@ -34,6 +41,12 @@ AI_NOTE = (
     "Rewritten by a language model. Numbers, inline code and mathematics, links and the "
     "Markdown structure were checked mechanically; the meaning was not verified. This "
     "result is never exported automatically; raw.md and the exported Markdown are unchanged."
+)
+AI_NOTE_MEANING_CHECKED = (
+    "Rewritten by a language model. Numbers, inline code and mathematics, links and the "
+    "Markdown structure were checked mechanically; the meaning was checked by a language "
+    "model, which can miss changes. This result is never exported automatically; raw.md "
+    "and the exported Markdown are unchanged."
 )
 _RAW_MARKDOWN = "raw.md"
 _DOCUMENT_JSON = "document.json"
@@ -60,6 +73,8 @@ class ParagraphRecord(BaseModel):
     after: str | None = None
     """The model's answer with the kept parts restored (also when rejected)."""
     usage: Usage | None = None
+    meaning: MeaningCheck | None = None
+    """The meaning check, when the run asked for one and the answer reached it."""
 
 
 class RunStatus(StrEnum):
@@ -89,6 +104,8 @@ class AIRecord(BaseModel):
     estimated_tokens_before: int
     """Local approximation of the input; an estimate, not measured API usage."""
     estimated_tokens_after: int
+    meaning_checked: bool = False
+    """Rewrites that passed the mechanical checks were also compared by the model."""
     note: str = AI_NOTE
 
 
@@ -137,6 +154,7 @@ def run_ai_task(
     provider: LLMProvider,
     *,
     min_chars: int = 200,
+    check_meaning: bool = False,
     max_failures: int = 3,
     cancel: Callable[[], bool] | None = None,
     progress: Callable[[int, int], None] | None = None,
@@ -145,7 +163,8 @@ def run_ai_task(
 
     ``max_failures`` failed requests in a row stop the run, as does a fatal provider
     error; paragraphs not reached are recorded as not sent. ``progress(done, total)``
-    counts paragraphs to send.
+    counts paragraphs to send. ``check_meaning`` sends every rewrite that passed the
+    mechanical checks back to the provider for a meaning comparison (a second request).
     """
     started = datetime.now(UTC)
     text, source = _read_input(raw_dir)
@@ -193,11 +212,8 @@ def run_ai_task(
             record.status, record.reasons = ParagraphStatus.FAILED, [exc.message]
             failures += 1
             if exc.fatal or failures >= max_failures:
-                status, message = RunStatus.FAILED, exc.message
-                if not exc.fatal:
-                    message = f"{max_failures} requests in a row failed; last: {exc.message}"
+                status, message = _failed(exc, max_failures)
             continue
-        failures = 0
         record.usage = completion.usage
         if completion.usage is not None:
             usage = usage + completion.usage
@@ -207,6 +223,24 @@ def run_ai_task(
             reasons = ["The answer was cut off at the output limit."]
         else:
             reasons = check_rewrite(masked, answer) or task.check(masked, answer)
+        if not reasons and check_meaning:
+            try:
+                judged = provider.complete(
+                    meaning_messages(masked.text, answer), max_tokens=MEANING_MAX_TOKENS
+                )
+            except ProviderError as exc:
+                record.status = ParagraphStatus.FAILED
+                record.reasons = [f"Meaning check failed: {exc.message}"]
+                failures += 1
+                if exc.fatal or failures >= max_failures:
+                    status, message = _failed(exc, max_failures)
+                continue
+            if judged.usage is not None:
+                usage = usage + judged.usage
+            verdict, issues = parse_meaning(judged.text)
+            record.meaning = MeaningCheck(verdict=verdict, issues=issues, usage=judged.usage)
+            reasons = meaning_reasons(record.meaning)
+        failures = 0
         if reasons:
             record.status, record.reasons = ParagraphStatus.REJECTED, reasons
         else:
@@ -246,6 +280,8 @@ def run_ai_task(
         usage=usage,
         estimated_tokens_before=tokenizer.count(text),
         estimated_tokens_after=tokenizer.count(result_text),
+        meaning_checked=check_meaning,
+        note=AI_NOTE_MEANING_CHECKED if check_meaning else AI_NOTE,
     )
     markdown_path, record_path = _paths(raw_dir, info.id)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
@@ -253,6 +289,13 @@ def run_ai_task(
     # The record last: a result counts only when its record names it.
     atomic_write_text(record_path, ai_record.model_dump_json(indent=2))
     return AIResult(record=ai_record, text=result_text, stale=False)
+
+
+def _failed(exc: ProviderError, max_failures: int) -> tuple[RunStatus, str]:
+    """The run's status and message once a request failure stops it."""
+    if exc.fatal:
+        return RunStatus.FAILED, exc.message
+    return RunStatus.FAILED, f"{max_failures} requests in a row failed; last: {exc.message}"
 
 
 def _budget(text: str) -> int:

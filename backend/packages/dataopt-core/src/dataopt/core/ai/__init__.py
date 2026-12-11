@@ -8,6 +8,7 @@ user chooses.
 """
 
 from dataopt.core.ai.export import export_ai_result
+from dataopt.core.ai.meaning import MeaningCheck, MeaningVerdict, parse_meaning
 from dataopt.core.ai.paragraphs import Masked, Paragraph, check_rewrite, mask, paragraphs, unmask
 from dataopt.core.ai.providers import (
     AISettings,
@@ -29,6 +30,7 @@ from dataopt.core.ai.providers import (
 from dataopt.core.ai.runner import (
     AI_DIR,
     AI_NOTE,
+    AI_NOTE_MEANING_CHECKED,
     AIInputError,
     AIRecord,
     AIResult,
@@ -44,6 +46,7 @@ from dataopt.core.ai.tasks import TASKS, AITask, CompressTask, TaskInfo
 __all__ = [
     "AI_DIR",
     "AI_NOTE",
+    "AI_NOTE_MEANING_CHECKED",
     "TASKS",
     "AIInputError",
     "AIRecord",
@@ -59,6 +62,8 @@ __all__ = [
     "CompressTask",
     "LLMProvider",
     "Masked",
+    "MeaningCheck",
+    "MeaningVerdict",
     "Message",
     "OpenAICompatibleProvider",
     "Paragraph",
@@ -79,6 +84,7 @@ __all__ = [
     "mask",
     "open_provider",
     "paragraphs",
+    "parse_meaning",
     "provider_statuses",
     "read_ai_result",
     "run_ai_task",

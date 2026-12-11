@@ -127,7 +127,7 @@ export function useAITask(
   }, [client, runId, active, loadResult]);
 
   const start = useCallback(
-    async (provider: string | null) => {
+    async (provider: string | null, checkMeaning = false) => {
       if (!client) return;
       setStarting(true);
       setRunError(null);
@@ -135,7 +135,15 @@ export function useAITask(
         setRun(
           await call(
             client.POST("/api/v1/ai/runs", {
-              body: { output, file, variant, task, provider, min_chars: 200 },
+              body: {
+                output,
+                file,
+                variant,
+                task,
+                provider,
+                min_chars: 200,
+                check_meaning: checkMeaning,
+              },
             }),
           ),
         );
