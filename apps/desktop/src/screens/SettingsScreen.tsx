@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Download,
+  Info,
   Loader2,
   Pencil,
   Plus,
@@ -39,6 +40,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import {
   configOf,
@@ -287,6 +289,37 @@ function TokenizerRow({
   );
 }
 
+/** Tips for writing a prompt and what the default one does. */
+function PromptTips() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-6" aria-label="Prompt tips">
+          <Info className="size-4 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-96 text-sm">
+        <p className="font-medium">The default prompt</p>
+        <p className="mt-1 text-muted-foreground">
+          Shortens each paragraph by cutting filler and redundancy while keeping facts, numbers,
+          terms and qualifiers like “most” or “may” exactly. Markers like ⟦0⟧ stand for code,
+          formulas and links and must come back unchanged.
+        </p>
+        <p className="mt-3 font-medium">Writing your own</p>
+        <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+          <li>Start from the default and change one thing at a time.</li>
+          <li>Keep the rule about ⟦0⟧ markers, or rewrites will be rejected.</li>
+          <li>Say what must not change, not only what to cut.</li>
+          <li>
+            Short concrete examples work better than long rule lists, especially for small models.
+          </li>
+          <li>Run a test file after editing and compare with the previous result.</li>
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function PromptsCard({
   client,
   prompts,
@@ -317,12 +350,12 @@ function PromptsCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">AI prompts</CardTitle>
+        <CardTitle className="flex items-center gap-1.5 text-base">
+          AI prompts
+          <PromptTips />
+        </CardTitle>
         <CardDescription>
-          The instructions sent to the model before each paragraph. Code, formulas and links reach
-          the model as markers like ⟦0⟧ that must come back unchanged. Numbers, markers and the
-          Markdown structure are checked whatever the prompt says. Results made with another prompt
-          are marked outdated.
+          Instructions sent to the model. Changing them marks earlier results outdated.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
