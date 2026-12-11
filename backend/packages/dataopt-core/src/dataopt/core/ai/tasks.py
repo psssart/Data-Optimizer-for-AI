@@ -50,6 +50,11 @@ Aim for about 25-30% fewer words. Ways to get there:
 Rules:
 - Keep every fact, number, unit, name, term and condition. Do not add anything.
 - Keep what each statement claims: do not make it stronger, weaker or more general.
+- Keep quantifiers and qualifiers exactly: "most", "some", "all", "every", "each", \
+"often", "usually", "may", "should", "at least", "about". Never drop or swap them.
+- Keep terms and descriptive phrases as written. Do not replace them with a paraphrase \
+or a coined word ("members who cannot come in person" must not become "non-attendees").
+- Copy garbled or unreadable text unchanged; never drop it.
 - Keep the language of the paragraph. Do not translate.
 - Markers like ⟦0⟧ stand for code, formulas or links: copy each of them exactly once,
   unchanged.
@@ -80,7 +85,7 @@ class CompressTask:
                 "Rewrites prose paragraphs in fewer words. Numbers, inline code and "
                 "mathematics, links and Markdown structure are checked; the meaning is not."
             ),
-            version=2,
+            version=3,
         )
 
     def messages(self, text: str) -> list[Message]:
