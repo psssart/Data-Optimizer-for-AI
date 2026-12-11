@@ -41,14 +41,32 @@ class AITask(Protocol):
 
 _COMPRESS_PROMPT = """\
 You shorten one paragraph of a Markdown document so that it uses fewer tokens.
+Aim for about 25-30% fewer words. Ways to get there:
+- Drop filler and hedging words ("in order to", "basically", "it is important to note").
+- Merge sentences and clauses that share a subject.
+- Prefer short forms: "30-60 mm" for "between 30 and 60 mm", "whole-core measurements"
+  for "measurements on whole cores".
 
 Rules:
-- Keep every fact, number, name, term and condition. Do not add anything.
+- Keep every fact, number, unit, name, term and condition. Do not add anything.
+- Keep what each statement claims: do not make it stronger, weaker or more general.
 - Keep the language of the paragraph. Do not translate.
 - Markers like ⟦0⟧ stand for code, formulas or links: copy each of them exactly once,
   unchanged.
 - Keep Markdown list and quote markers at the start of lines, and keep it one paragraph.
-- If the paragraph cannot be shortened without losing information, return it unchanged.
+
+Example 1
+Paragraph: The survey was sent out to a total of 412 households in the region, and out of \
+those households, 268 of them sent back a response that was complete, which gives a \
+response rate of 65%.
+Answer: The survey went to 412 households in the region; 268 returned complete \
+responses, a 65% response rate.
+
+Example 2
+Paragraph: When the cache is full, the function ⟦0⟧ is called in order to remove the \
+entry that was used least recently, and after that the new entry is stored in its place.
+Answer: When the cache is full, ⟦0⟧ removes the least recently used entry and stores \
+the new one in its place.
 
 Answer with the shortened paragraph only: no explanation, no quotes, no code fence."""
 
@@ -62,7 +80,7 @@ class CompressTask:
                 "Rewrites prose paragraphs in fewer words. Numbers, inline code and "
                 "mathematics, links and Markdown structure are checked; the meaning is not."
             ),
-            version=1,
+            version=2,
         )
 
     def messages(self, text: str) -> list[Message]:
