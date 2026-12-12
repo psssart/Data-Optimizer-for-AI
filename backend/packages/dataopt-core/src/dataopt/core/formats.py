@@ -15,6 +15,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+from pydantic import BaseModel
+
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
     InspectionResult,
@@ -56,6 +58,30 @@ class SourceFormat:
     previewable: bool
     """The desktop app can draw the source next to its Markdown."""
     inspect: Inspector
+
+    def info(self) -> FormatInfo:
+        return FormatInfo(
+            id=self.id,
+            name=self.name,
+            extensions=list(self.extensions),
+            media_type=self.media_type,
+            unit=self.unit,
+            previewable=self.previewable,
+        )
+
+
+class FormatInfo(BaseModel):
+    """A source format as the API lists it (``SourceFormat`` without its inspector)."""
+
+    id: str
+    name: str
+    extensions: list[str]
+    """Lower-case, with the dot; the first one the usual."""
+    media_type: str
+    unit: PageUnit
+    """What the format's numbered units are called: ``page`` or ``slide``."""
+    previewable: bool
+    """The desktop app can draw the source next to its Markdown."""
 
 
 PDF = SourceFormat(

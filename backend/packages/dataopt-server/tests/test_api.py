@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from dataopt.core.ai import CompressTask, ScriptedProvider, run_ai_task
 from dataopt.core.results import result_dir
-from dataopt.core.testing import build_pdf, openai_stub
+from dataopt.core.testing import Slide, build_pdf, build_pptx, openai_stub
 from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
     API_PREFIX,
@@ -162,6 +162,37 @@ def test_inspect(client: TestClient, pdf_tree: Path) -> None:
     body = response.json()
     assert body["properties"]["text_layer"] == "partial"
     assert "lecture text" in body["baseline_text"][0]["text"]
+
+
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+def test_formats(client: TestClient) -> None:
+    response = client.get(f"{API_PREFIX}/formats")
+    assert response.status_code == 200
+    by_id = {f["id"]: f for f in response.json()}
+    assert by_id["pdf"] == {
+        "id": "pdf",
+        "name": "PDF",
+        "extensions": [".pdf"],
+        "media_type": "application/pdf",
+        "unit": "page",
+        "previewable": True,
+    }
+    assert by_id["pptx"]["extensions"] == [".pptx"]
+    assert by_id["pptx"]["media_type"] == PPTX_TYPE
+    assert (by_id["pptx"]["unit"], by_id["pptx"]["previewable"]) == ("slide", False)
+
+
+def test_inspect_a_presentation(client: TestClient, tmp_path: Path) -> None:
+    deck = tmp_path / "Talk.pptx"
+    deck.write_bytes(build_pptx([Slide(title="Overview", body=["First point"], notes="Hi")]))
+    response = client.post(f"{API_PREFIX}/inspect", json={"path": str(deck), "extract_text": True})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["properties"]["format"] == "pptx"
+    assert body["baseline_source"] == "pptx_text"
+    assert "First point" in body["baseline_text"][0]["text"]
 
 
 def test_inspect_rejects_non_files(client: TestClient, pdf_tree: Path) -> None:
@@ -512,6 +543,22 @@ def test_rule_based_result(client: TestClient, pdf_tree: Path) -> None:
     assert [(c["page"], c["before"]) for c in removed][:2] == [(1, "Handout"), (1, "1")]
 
 
+def test_presentation_results(client: TestClient, tmp_path: Path) -> None:
+    source = tmp_path / "deck"
+    source.mkdir()
+    (source / "Talk.pptx").write_bytes(
+        build_pptx([Slide(title="Overview", body=TEXT), Slide(title="End", notes="Bye")])
+    )
+    assert _wait(client, _submit(client, source).json()["id"])["status"] == "completed"
+    query = {"output": str(tmp_path / "out"), "file": "Talk.pptx"}
+    detail = client.get(f"{API_PREFIX}/results/file", params=query).json()
+    assert (detail["source_format"], detail["unit"], detail["page_count"]) == ("pptx", "slide", 2)
+    served = client.get(f"{API_PREFIX}/results/source", params=query)
+    assert served.status_code == 200
+    assert served.headers["content-type"] == PPTX_TYPE
+    assert served.content == (source / "Talk.pptx").read_bytes()
+
+
 def test_results(client: TestClient, pdf_tree: Path) -> None:
     output = pdf_tree.parent / "out"
     assert _wait(client, _submit(client, pdf_tree).json()["id"])["status"] == "completed"
@@ -535,6 +582,8 @@ def test_results(client: TestClient, pdf_tree: Path) -> None:
     assert source.headers["content-type"] == "application/pdf"
     assert source.headers["cache-control"] == "no-store"
     assert source.content == (pdf_tree / "Math" / "Calculus.pdf").read_bytes()
+
+    assert (detail["source_format"], detail["unit"]) == ("pdf", "page")
 
     (raw_dir / "fig.jpg").write_bytes(b"jpeg")
     asset = client.get(f"{API_PREFIX}/results/asset", params={**query, "path": "fig.jpg"})

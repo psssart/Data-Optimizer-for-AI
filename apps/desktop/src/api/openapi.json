@@ -400,6 +400,15 @@
         "title": "AISettings",
         "type": "object"
       },
+      "BaselineSource": {
+        "description": "Where a document's baseline text comes from, and so what it can confirm.\n\nThe value is stored as ``source`` in ``baseline.json``. The checks and the\noptimization word their findings after it, and use it to tell an empty page from\none whose text is unknown.",
+        "enum": [
+          "pdf_text_layer",
+          "pptx_text"
+        ],
+        "title": "BaselineSource",
+        "type": "string"
+      },
       "Capabilities": {
         "properties": {
           "bbox": {
@@ -2173,7 +2182,7 @@
             "type": "integer"
           },
           "note": {
-            "default": "Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the PDF's own text layer; pages without one (scanned pages) add nothing to it.",
+            "default": "Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes; PDF pages without a text layer (scanned pages) add nothing to it.",
             "title": "Note",
             "type": "string"
           },
@@ -2279,6 +2288,47 @@
         "title": "FollowedLink",
         "type": "object"
       },
+      "FormatInfo": {
+        "description": "A source format as the API lists it (``SourceFormat`` without its inspector).",
+        "properties": {
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previewable": {
+            "title": "Previewable",
+            "type": "boolean"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/PageUnit"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "extensions",
+          "media_type",
+          "unit",
+          "previewable"
+        ],
+        "title": "FormatInfo",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2358,6 +2408,16 @@
       },
       "InspectionResult": {
         "properties": {
+          "baseline_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "baseline_text": {
             "anyOf": [
               {
@@ -3409,12 +3469,18 @@
       "PageText": {
         "properties": {
           "monospace": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/MonospaceLine"
-            },
-            "title": "Monospace",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MonospaceLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monospace"
           },
           "number": {
             "title": "Number",
@@ -3431,6 +3497,15 @@
         ],
         "title": "PageText",
         "type": "object"
+      },
+      "PageUnit": {
+        "description": "What a format's numbered units are called. Blocks' ``page`` counts them.",
+        "enum": [
+          "page",
+          "slide"
+        ],
+        "title": "PageUnit",
+        "type": "string"
       },
       "ParagraphRecord": {
         "properties": {
@@ -3928,6 +4003,17 @@
             "title": "Segments",
             "type": "array"
           },
+          "source_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Format"
+          },
           "source_modified_at": {
             "format": "date-time",
             "title": "Source Modified At",
@@ -3957,6 +4043,10 @@
           },
           "source_state": {
             "$ref": "#/components/schemas/SourceState"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/PageUnit",
+            "default": "page"
           },
           "variant": {
             "anyOf": [
@@ -4074,6 +4164,17 @@
             "title": "Requested Engine",
             "type": "string"
           },
+          "source_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Format"
+          },
           "source_modified_at": {
             "format": "date-time",
             "title": "Source Modified At",
@@ -4089,6 +4190,10 @@
               }
             ],
             "title": "Source Size Bytes"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/PageUnit",
+            "default": "page"
           },
           "variant": {
             "anyOf": [
@@ -6027,6 +6132,67 @@
         ]
       }
     },
+    "/api/v1/formats": {
+      "get": {
+        "description": "The source formats the application converts. Which engines read each one is in\n``GET /engines`` (``capabilities.formats``).",
+        "operationId": "formats_api_v1_formats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FormatInfo"
+                  },
+                  "title": "Response Formats Api V1 Formats Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Formats",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
@@ -7958,7 +8124,7 @@
     },
     "/api/v1/results/source": {
       "get": {
-        "description": "The source PDF of a converted file. Only the path recorded by its job is served.",
+        "description": "The source document of a converted file, served as its format's media type.\nOnly the path recorded by its job is served.",
         "operationId": "result_source_api_v1_results_source_get",
         "parameters": [
           {
@@ -8007,7 +8173,19 @@
         "responses": {
           "200": {
             "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
                 "schema": {
                   "format": "binary",
                   "type": "string"
