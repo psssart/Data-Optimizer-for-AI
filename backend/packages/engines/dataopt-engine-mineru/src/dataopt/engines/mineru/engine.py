@@ -23,6 +23,12 @@ cancel hook. The adapter wraps the function that announces each window, reports
 progress from it and raises ``ConversionCancelled`` there; MinerU cleans up the
 window and lets the exception through. Inside a window (or on the flash path) the
 application kills the worker after its grace period.
+
+Presentations: MinerU reads PPTX with its own reader, without models or OCR, one page
+per slide, hidden slides included. It parses a presentation whole (it rejects page
+ranges for anything but PDF), so the adapter drops the slides outside the requested
+range afterwards. Speaker notes come as page footnotes, which MinerU renders as HTML;
+the adapter turns them into plain paragraphs, marked with the ``notes`` content layer.
 """
 
 from __future__ import annotations
@@ -64,6 +70,7 @@ from dataopt.engine_sdk import (
     download_with_retries,
     models_dir,
     replace_image_links,
+    source_format_of,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
@@ -78,11 +85,14 @@ from dataopt.engines.mineru.options import (
 if TYPE_CHECKING:
     from docvortex.schema import MiddleJson
 
+    from mineru.parser import MinerUParser
+
 ENGINE_ID = "mineru"
 PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
 ONNX_MODELS = "MinerU-4_models_onnx"
 TORCH_MODELS = "MinerU-4_models_torch"
+FORMATS = ("pdf", "pptx")
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
@@ -181,6 +191,7 @@ class MinerUEngine(ConversionEngine):
                 gpu=True,
                 bbox=True,
                 page_refs=True,
+                formats=FORMATS,
             ),
             # MinerU picks its GPU backend itself (WebGPU or DirectML for the small
             # models, Vulkan or Metal for the VLM), so the choice is auto or cpu.
@@ -252,6 +263,11 @@ class MinerUEngine(ConversionEngine):
             settings = resolve_settings(request.options)
         except (ValidationError, InvalidOptions) as exc:
             raise EngineError(ErrorCode.INVALID_OPTIONS, str(exc)) from exc
+        source_format = source_format_of(request)
+        if source_format not in FORMATS:
+            raise EngineError(
+                ErrorCode.UNSUPPORTED_FORMAT, f"MinerU does not read {source_format} files here."
+            )
         mineru_version = _mineru_version()
         if mineru_version == "not installed":
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, "The mineru package is not installed.")
@@ -259,8 +275,10 @@ class MinerUEngine(ConversionEngine):
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
 
-        warnings = _option_warnings(request, settings)
+        warnings = _option_warnings(request, settings, source_format)
         warnings += self._configure(settings.device)
+        if source_format == "pptx":
+            return _convert_presentation(request, settings, warnings, context)
         problem = _backend_models_problem()
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
@@ -268,7 +286,6 @@ class MinerUEngine(ConversionEngine):
         pages = request.options.pages
         page_range = f"{pages.first}-{pages.last or 'r1'}" if pages else ""
 
-        from mineru.errors import MineruError
         from mineru.parser import MinerUParser
 
         context.raise_if_cancelled()
@@ -278,29 +295,111 @@ class MinerUEngine(ConversionEngine):
             image_analysis=settings.image_analysis,
         )
         with _log_to(context), _window_hook(context):
-            try:
-                result = parser.parse(request.input_path, page_range=page_range)
-            except ConversionCancelled:
-                raise
-            except MineruError as exc:
-                if exc.code == "file_encrypted" and request.options.password is not None:
-                    message = f"MinerU cannot open password-protected PDFs. ({exc.message})"
-                else:
-                    message = exc.message
-                code = _ERROR_CODES.get(exc.code, ErrorCode.CONVERSION_FAILED)
-                raise EngineError(code, message) from exc
-            except FileNotFoundError as exc:
-                raise EngineError(ErrorCode.INVALID_REQUEST, f"File not found: {exc}") from exc
-            except Exception as exc:
-                raise EngineError(
-                    ErrorCode.CONVERSION_FAILED, f"{type(exc).__name__}: {exc}"
-                ) from exc
-            finally:
-                parser.close()
+            middle = _parse(parser, request, page_range)
         context.raise_if_cancelled()
         device = _device_used()
         warnings += _device_warnings(device, settings.device)
-        return _to_document(result.middle_json, request, settings, warnings, context, device)
+        effective = {
+            **settings.model_dump(mode="json"),
+            "small_backend": "onnx",
+            **device,
+            "vlm_engine": "llama-cpp",
+        }
+        sizes = _page_sizes(request.input_path, request.options.password)
+        return _to_document(middle, request, warnings, context, effective, sizes, frozenset())
+
+
+def _parse(parser: MinerUParser, request: ConvertRequest, page_range: str) -> MiddleJson:
+    """Run MinerU, turning its errors into engine errors; the parser is closed afterwards."""
+    from mineru.errors import MineruError
+
+    try:
+        return parser.parse(request.input_path, page_range=page_range).middle_json
+    except ConversionCancelled:
+        raise
+    except MineruError as exc:
+        if exc.code == "file_encrypted" and request.options.password is not None:
+            message = f"MinerU cannot open password-protected files. ({exc.message})"
+        else:
+            message = exc.message
+        code = _ERROR_CODES.get(exc.code, ErrorCode.CONVERSION_FAILED)
+        raise EngineError(code, message) from exc
+    except FileNotFoundError as exc:
+        raise EngineError(ErrorCode.INVALID_REQUEST, f"File not found: {exc}") from exc
+    except Exception as exc:
+        raise EngineError(ErrorCode.CONVERSION_FAILED, f"{type(exc).__name__}: {exc}") from exc
+    finally:
+        parser.close()
+
+
+def _convert_presentation(
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    """A PPTX through MinerU's own reader: no models, no OCR, the whole deck at once."""
+    from mineru.parser import MinerUParser
+
+    context.raise_if_cancelled()
+    context.report_progress(0, None, "reading slides")
+    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
+    with _log_to(context):
+        middle = _parse(parser, request, "")
+    context.raise_if_cancelled()
+    middle = _slide_range(middle, request)
+    middle, notes = _notes_as_text(middle)
+    effective = {
+        "profile": settings.profile.value,
+        "backend": "MinerU PowerPoint reader (no models, no OCR)",
+        "markdown_includes_notes": True,
+        "markdown_includes_hidden_slides": True,
+    }
+    return _to_document(middle, request, warnings, context, effective, {}, notes, unit="slide")
+
+
+def _slide_range(middle: MiddleJson, request: ConvertRequest) -> MiddleJson:
+    """Keep the slides of the requested range; MinerU parses a presentation whole."""
+    pages = request.options.pages
+    if pages is None:
+        return middle
+    count = len(middle.pages)
+    if pages.first > count:
+        raise EngineError(
+            ErrorCode.INVALID_OPTIONS,
+            f"The slide range starts at slide {pages.first}, but the presentation has "
+            f"{count} slide(s).",
+        )
+    last = count if pages.last is None else min(pages.last, count)
+    kept = [page for page in middle.pages if pages.first <= page.page_idx + 1 <= last]
+    return middle.model_copy(update={"pages": kept})
+
+
+def _notes_as_text(middle: MiddleJson) -> tuple[MiddleJson, frozenset[tuple[int, int]]]:
+    """Speaker notes (page footnotes in a presentation) as plain text blocks.
+
+    MinerU renders page footnotes as HTML spans; notes are ordinary text here. Returns the
+    (0-based page, block position) of each converted block.
+    """
+    from docvortex.schema import BlockType as MinerUBlockType
+    from docvortex.schema import TextBlock
+
+    notes: set[tuple[int, int]] = set()
+    pages = []
+    for page in middle.pages:
+        blocks = list(page.blocks)
+        for position, block in enumerate(blocks):
+            if str(block.type) != "page_footnote":
+                continue
+            blocks[position] = TextBlock(
+                type=MinerUBlockType.TEXT,
+                index=block.index,
+                bbox=block.bbox,
+                content=block.content,
+            )
+            notes.add((page.page_idx, position))
+        pages.append(page.model_copy(update={"blocks": blocks}))
+    return middle.model_copy(update={"pages": pages}), frozenset(notes)
 
 
 # --- environment and models -----------------------------------------------------------------
@@ -404,7 +503,9 @@ def _device_warnings(device: dict[str, str], requested: Device) -> list[EngineWa
     return [] if message is None else [EngineWarning(code="gpu_unused", message=message)]
 
 
-def _option_warnings(request: ConvertRequest, settings: MinerUSettings) -> list[EngineWarning]:
+def _option_warnings(
+    request: ConvertRequest, settings: MinerUSettings, source_format: str = "pdf"
+) -> list[EngineWarning]:
     options = request.options
     warnings: list[EngineWarning] = []
     if options.languages:
@@ -422,7 +523,7 @@ def _option_warnings(request: ConvertRequest, settings: MinerUSettings) -> list[
                 "was treated as auto.",
             )
         )
-    if settings.image_analysis:
+    if settings.image_analysis and source_format == "pdf":
         warnings.append(
             EngineWarning(
                 code="generated_image_descriptions",
@@ -489,10 +590,12 @@ def _window_hook(context: ConversionContext) -> Iterator[None]:
 def _to_document(
     middle: MiddleJson,
     request: ConvertRequest,
-    settings: MinerUSettings,
     warnings: list[EngineWarning],
     context: ConversionContext,
-    device: dict[str, str],
+    effective_options: dict[str, Any],
+    sizes: dict[int, tuple[float, float]],
+    notes: frozenset[tuple[int, int]],
+    unit: str = "page",
 ) -> ConvertedDocument:
     from docvortex.export import materialize_middle, validate_materialized_assets
 
@@ -505,8 +608,7 @@ def _to_document(
     kept = {name: payload for name, payload in payloads.items() if name not in pictures}
     assets = _write_assets(materialized, kept, request.workdir)
 
-    sizes = _page_sizes(request.input_path, request.options.password)
-    blocks = _blocks(materialized, sizes)
+    blocks = _blocks(materialized, sizes, notes)
     markdown = ParseResult(middle_json=materialized).markdown()
     if pictures:
         # Pictures are detected as usual; only their links change. Formula and table
@@ -524,9 +626,12 @@ def _to_document(
     for page_number in empty_pages:
         warnings.append(
             EngineWarning(
-                code="empty_page",
-                message="MinerU found no content on this page (blank, or it could not be "
-                "rendered).",
+                code=f"empty_{unit}",
+                message=(
+                    "MinerU found no content on this page (blank, or it could not be rendered)."
+                    if unit == "page"
+                    else f"MinerU found no content on this {unit}."
+                ),
                 page=page_number,
             )
         )
@@ -550,10 +655,7 @@ def _to_document(
         assets=assets,
         warnings=warnings,
         effective_options={
-            **settings.model_dump(mode="json"),
-            "small_backend": "onnx",
-            **device,
-            "vlm_engine": "llama-cpp",
+            **effective_options,
             "markdown_excludes_furniture": True,
             "images": images.value,
         },
@@ -635,8 +737,15 @@ def _asset_pages(middle: MiddleJson) -> dict[str, int]:
     return pages
 
 
-def _blocks(middle: MiddleJson, sizes: dict[int, tuple[float, float]]) -> list[Block]:
-    """Every top-level block in reading order, page furniture included."""
+def _blocks(
+    middle: MiddleJson,
+    sizes: dict[int, tuple[float, float]],
+    notes: frozenset[tuple[int, int]] = frozenset(),
+) -> list[Block]:
+    """Every top-level block in reading order, page furniture included.
+
+    ``notes`` holds the (0-based page, position) of blocks that are speaker notes.
+    """
     from docvortex.options import LatexDelimitersConfig
     from docvortex.render.markdown import render_single_block
 
@@ -644,7 +753,7 @@ def _blocks(middle: MiddleJson, sizes: dict[int, tuple[float, float]]) -> list[B
     blocks: list[Block] = []
     for page in middle.pages:
         size = sizes.get(page.page_idx)
-        for item in page.blocks:
+        for position, item in enumerate(page.blocks):
             mineru_type = str(item.type)
             text = render_single_block(item, delimiters=delimiters, asset_base_url="").strip()
             if not text:
@@ -664,6 +773,8 @@ def _blocks(middle: MiddleJson, sizes: dict[int, tuple[float, float]]) -> list[B
                 metadata["continues_prev"] = True
             if mineru_type in _PAGE_FURNITURE or mineru_type == "aside_text":
                 metadata["in_markdown"] = False
+            if (page.page_idx, position) in notes:
+                metadata["content_layer"] = "notes"
             blocks.append(
                 Block(
                     id=f"b{len(blocks)}",

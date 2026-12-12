@@ -45,9 +45,18 @@ def test_info_without_mineru() -> None:
     assert info.problems == ["The mineru package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
+    assert info.capabilities.formats == ("pdf", "pptx")
+
+
+def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
+    request = ConvertRequest(input_path=tmp_path / "a.docx", workdir=tmp_path, source_format="docx")
+    with pytest.raises(EngineError) as raised:
+        MinerUEngine().convert(request, ConversionContext(workdir=tmp_path))
+    assert raised.value.code == ErrorCode.UNSUPPORTED_FORMAT
 
 
 def test_models_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "_torch_installed", lambda: False)  # see the next test
     monkeypatch.delenv("DATAOPT_ENGINE_MODELS_DIR", raising=False)
     assert _models_problem("4.3.0") is None  # outside the application
 
@@ -137,6 +146,14 @@ def test_option_warnings(tmp_path: Path) -> None:
     assert codes == ["ocr_languages_ignored", "device_auto"]
 
 
+def test_no_generated_descriptions_warning_for_presentations(tmp_path: Path) -> None:
+    options = ConvertOptions(engine_options={"tier": "advanced", "image_analysis": True})
+    request = ConvertRequest(input_path=tmp_path / "a.pptx", workdir=tmp_path, options=options)
+    settings = resolve_settings(options)
+    assert [w.code for w in _option_warnings(request, settings)] == ["generated_image_descriptions"]
+    assert _option_warnings(request, settings, "pptx") == []
+
+
 def test_bbox_is_scaled_to_points() -> None:
     box = _bbox((0.1, 0.2, 0.5, 1.0), (600.0, 800.0))
     assert box is not None
@@ -177,7 +194,7 @@ def test_blocks_map_types(monkeypatch: pytest.MonkeyPatch) -> None:
             _block("aside_text", "arXiv:1234", (0, 0.3, 0.05, 0.7)),
         ],
     )
-    blocks = _blocks(SimpleNamespace(pages=[page]), {4: (100.0, 200.0)})
+    blocks = _blocks(SimpleNamespace(pages=[page]), {4: (100.0, 200.0)}, frozenset({(4, 0)}))
     assert [(b.type, b.page, b.text) for b in blocks] == [
         (BlockType.HEADING, 5, "Intro"),
         (BlockType.PAGE_FOOTER, 5, "5"),
@@ -185,4 +202,6 @@ def test_blocks_map_types(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     assert blocks[0].level == 2 and blocks[0].metadata["mineru_type"] == "paragraph_title"
     assert blocks[1].metadata["in_markdown"] is False
+    assert blocks[0].metadata["content_layer"] == "notes"
+    assert "content_layer" not in blocks[1].metadata
     assert blocks[2].bbox is not None and blocks[2].bbox.y1 == pytest.approx(140)
