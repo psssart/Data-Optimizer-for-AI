@@ -14,6 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from dataopt.core.formats import PageUnit
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.qa import QA_VERSION, CheckStatus, QualityReport
 from dataopt.core.qa.models import worst
@@ -38,6 +39,8 @@ class FileQuality(BaseModel):
     output_relative_path: str
     engine_id: str
     page_count: int
+    unit: PageUnit = PageUnit.PAGE
+    """What ``page_count`` counts: pages or slides."""
     converted_at: datetime
     status: CheckStatus | None
     """``None`` when the file was never checked."""
@@ -95,6 +98,7 @@ def _file(summary: ResultSummary, report: QualityReport | None) -> FileQuality:
         output_relative_path=summary.output_relative_path,
         engine_id=summary.engine_id,
         page_count=summary.page_count,
+        unit=summary.unit,
         converted_at=summary.converted_at,
         status=report.status if report else None,
         qa_version=report.qa_version if report else None,
@@ -233,6 +237,10 @@ def _status(status: CheckStatus | None) -> str:
     return "not checked" if status is None else status.value
 
 
+def _count(number: int, unit: str) -> str:
+    return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
+
+
 def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityReport]) -> str:
     lines: list[str] = [
         "# Quality report",
@@ -305,7 +313,7 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         lines += [
             f"### {_label(file)} ({_status(file.status)})",
             "",
-            f"Markdown: {_code(file.output_relative_path)}, {file.page_count} pages, "
+            f"Markdown: {_code(file.output_relative_path)}, {_count(file.page_count, file.unit)}, "
             f"engine {file.engine_id}, checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
             "",
         ]

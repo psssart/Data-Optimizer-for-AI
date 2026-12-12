@@ -22,7 +22,9 @@ import {
   type JobFile,
   type JobFileStatus,
   type JobStatus,
+  type PageUnit,
 } from "@/api/client";
+import { useFormats } from "@/api/useFormats";
 import { resultLabel } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { QualityBadge } from "@/components/QualityBadge";
@@ -34,6 +36,7 @@ import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
 import { isActive, processedFiles, skipText } from "@/jobs/state";
 import { baseName, formatDuration, plural } from "@/lib/format";
+import { formatOfPath } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 
 import { PROFILE_LABELS } from "./ConversionScreen";
@@ -284,6 +287,7 @@ function JobFiles({
   client: ApiClient;
   onPreview: PreviewFile;
 }) {
+  const formats = useFormats(client);
   const [files, setFiles] = useState<JobFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastLoad = useRef(0);
@@ -316,17 +320,30 @@ function JobFiles({
   return (
     <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 rounded-md border p-2 text-xs">
       {files.map((file) => (
-        <FileRow key={file.index} file={file} onPreview={onPreview} />
+        <FileRow
+          key={file.index}
+          file={file}
+          unit={formatOfPath(file.relative_path, formats ?? [])?.unit ?? "page"}
+          onPreview={onPreview}
+        />
       ))}
     </ul>
   );
 }
 
-function FileRow({ file, onPreview }: { file: JobFile; onPreview: PreviewFile }) {
+function FileRow({
+  file,
+  unit,
+  onPreview,
+}: {
+  file: JobFile;
+  unit: PageUnit;
+  onPreview: PreviewFile;
+}) {
   const result = file.result;
   const warnings = (result?.warnings.length ?? 0) + (result?.engine_warnings.length ?? 0);
   const details = [
-    result?.page_count != null ? plural(result.page_count, "page") : null,
+    result?.page_count != null ? plural(result.page_count, unit) : null,
     result && result.duration_s > 0 ? formatDuration(result.duration_s * 1000) : null,
   ]
     .filter(Boolean)

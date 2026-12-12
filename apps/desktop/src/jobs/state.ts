@@ -77,7 +77,7 @@ export const SKIP_REASONS: Record<string, string> = {
     "engine's name for its copy, which the app did not write.",
   variant_name_taken:
     "the Markdown is already there from another engine, and the name for this engine's " +
-    "copy belongs to another PDF.",
+    "copy belongs to another source file.",
 };
 
 export function skipText(reason: string): string {

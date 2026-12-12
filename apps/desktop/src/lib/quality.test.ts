@@ -10,6 +10,7 @@ function file(path: string, extra: Partial<FileQuality> = {}): FileQuality {
     output_relative_path: path.replace(/\.pdf$/, ".md"),
     engine_id: "fake",
     page_count: 1,
+    unit: "page",
     converted_at: "2026-12-01T09:30:00Z",
     status: "pass",
     qa_version: 5,

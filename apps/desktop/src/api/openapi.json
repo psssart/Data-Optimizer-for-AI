@@ -1685,6 +1685,10 @@
               }
             ]
           },
+          "unit": {
+            "$ref": "#/components/schemas/PageUnit",
+            "default": "page"
+          },
           "variant": {
             "anyOf": [
               {

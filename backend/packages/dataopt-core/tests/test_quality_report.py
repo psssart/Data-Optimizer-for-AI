@@ -21,7 +21,7 @@ from dataopt.core.qa import (
 from dataopt.core.quality_report import export_report, folder_quality, render_markdown
 from dataopt.core.results import ResultError, stored_report
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import build_pdf
+from dataopt.core.testing import Slide, build_pdf, build_pptx
 from dataopt.core.workspace import workspace_for
 
 TEXT = "Some lecture text that is long enough to count as a text layer."
@@ -128,6 +128,31 @@ def test_folder_totals(converted: tuple[Path, Path]) -> None:
     assert coverage.findings == 4
     assert coverage.codes == {"page_text_missing": 1}
     assert numbers.codes == {"number_missing": 2}
+
+
+def test_presentations_count_slides(tmp_path: Path) -> None:
+    source = tmp_path / "Talks"
+    source.mkdir()
+    (source / "Talk.pptx").write_bytes(
+        build_pptx([Slide(title="Overview", body=[TEXT]), Slide(title="End", body=["9.5 %"])])
+    )
+    output, data = tmp_path / "Talks_MD", tmp_path / "data"
+    manager = EngineManager(
+        data,
+        specs={
+            "fake": EngineSpec(
+                "fake", "Fake", "dataopt.engines.fake", "dataopt-engine-fake", testing=True
+            )
+        },
+    )
+    run_job(scan_directory(source, output, ScanOptions()), JobOptions(engine="fake"), manager)
+    write_report(workspace_for(data, output).raw_dir("Talk.pptx"), _report(NUMBERS_WARN))
+
+    folder = folder_quality(data, output)
+    [talk] = folder.files
+    assert (talk.page_count, talk.unit) == (2, "slide")
+    markdown = render_markdown(data, output)
+    assert "`Talk.md`, 2 slides, engine fake" in markdown
 
 
 def test_folder_without_checks(converted: tuple[Path, Path], tmp_path: Path) -> None:

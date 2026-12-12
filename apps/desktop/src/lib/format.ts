@@ -1,3 +1,7 @@
+import type { FormatInfo } from "@/api/client";
+
+import { isDocumentPath } from "./formats";
+
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 export function humanSize(bytes: number): string {
@@ -20,17 +24,15 @@ export function baseName(path: string): string {
   return trimmed.split(/[\\/]/).pop() ?? trimmed;
 }
 
-/** Suggested output folder next to the input one: `University` → `University_MD`. */
-export function suggestOutputDir(input: string): string {
+/**
+ * Suggested output folder next to the input one: `University` → `University_MD`. A single
+ * document (of one of `formats`) goes next to its folder's Markdown twin: `Docs/a.pdf` →
+ * `Docs_MD`.
+ */
+export function suggestOutputDir(input: string, formats: readonly FormatInfo[] | null): string {
   let trimmed = input.trim().replace(/[\\/]+$/, "");
-  // A single document goes next to its folder's Markdown twin: `Docs/a.pdf` → `Docs_MD`.
-  if (isDocumentPath(trimmed)) trimmed = trimmed.replace(/[\\/][^\\/]*$/, "");
+  if (isDocumentPath(trimmed, formats)) trimmed = trimmed.replace(/[\\/][^\\/]*$/, "");
   return trimmed ? `${trimmed}_MD` : "";
-}
-
-/** Whether the path names a PDF rather than a folder. */
-export function isDocumentPath(path: string): boolean {
-  return /\.pdf$/i.test(path.trim());
 }
 
 /** Short human duration: `850 ms`, `12.3 s`, `4 min 5 s`, `2 h 3 min`. */

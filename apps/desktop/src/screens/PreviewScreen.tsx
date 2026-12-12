@@ -3,6 +3,7 @@ import { AlertTriangle, FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { call, describeError, type ResultDetail } from "@/api/client";
+import { useFormats } from "@/api/useFormats";
 import { resultKey, resultLabel, useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { plural } from "@/lib/format";
+import { isPreviewable } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import { AIPanel } from "@/preview/AIPanel";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
@@ -39,7 +41,10 @@ export interface PreviewTarget {
 
 type Pane = "pdf" | "markdown";
 
-/** Original PDF next to the raw Markdown of one converted file, aligned by source page. */
+/**
+ * Original PDF next to the raw Markdown of one converted file, aligned by source page. A
+ * source the app cannot draw (a presentation) leaves the Markdown on its own.
+ */
 export function PreviewScreen({
   target,
   onTargetChange,
@@ -54,6 +59,7 @@ export function PreviewScreen({
   const [outputDraft, setOutputDraft] = useState(target.output);
   const output = target.output || null;
   const { results, error: listError, reload } = useResults(client, output);
+  const formats = useFormats(client);
   const [detail, setDetail] = useState<ResultDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<Uint8Array | null>(null);
@@ -109,19 +115,7 @@ export function PreviewScreen({
     let cancelled = false;
     const query = { output, file, variant };
     call(client.GET("/api/v1/results/file", { params: { query } })).then(
-      (next) => {
-        if (cancelled) return;
-        setDetail(next);
-        if (next.source_state === "missing" || next.source_state === "unknown") return;
-        client
-          .GET("/api/v1/results/source", { params: { query }, parseAs: "arrayBuffer" })
-          .then(({ data, error, response }) => {
-            if (cancelled) return;
-            if (data instanceof ArrayBuffer) setPdf(new Uint8Array(data));
-            else setPdfError(error ? describeError(error) : `HTTP ${response.status}`);
-          })
-          .catch((exc: unknown) => !cancelled && setPdfError(describeError(exc)));
-      },
+      (next) => !cancelled && setDetail(next),
       (exc: Error) => !cancelled && setDetailError(exc.message),
     );
     return () => {
@@ -129,6 +123,32 @@ export function PreviewScreen({
     };
     // `loadedAt` reloads the file after it was converted again.
   }, [client, output, file, variant, loadedAt]);
+
+  // The source is fetched only when it can be drawn, and once per loaded result (a
+  // rechecked report replaces `detail` but not its source).
+  const previewable = isPreviewable(detail?.source_format, formats);
+  const sourceState = detail?.source_state;
+  const sourceKey = detail
+    ? `${detail.relative_path}\0${detail.variant ?? ""}\0${detail.converted_at}`
+    : null;
+  useEffect(() => {
+    if (!client || !output || !detail || !previewable) return;
+    if (sourceState === "missing" || sourceState === "unknown") return;
+    let cancelled = false;
+    const query = { output, file: detail.relative_path, variant: detail.variant };
+    client
+      .GET("/api/v1/results/source", { params: { query }, parseAs: "arrayBuffer" })
+      .then(({ data, error, response }) => {
+        if (cancelled) return;
+        if (data instanceof ArrayBuffer) setPdf(new Uint8Array(data));
+        else setPdfError(error ? describeError(error) : `HTTP ${response.status}`);
+      })
+      .catch((exc: unknown) => !cancelled && setPdfError(describeError(exc)));
+    return () => {
+      cancelled = true;
+    };
+    // `sourceKey` stands for `detail`: a rechecked report must not fetch the source again.
+  }, [client, output, sourceKey, previewable, sourceState]);
 
   async function browse() {
     const selected = await open({
@@ -254,7 +274,11 @@ export function PreviewScreen({
 
       {detail && output && client && (
         <>
-          <ResultInfo detail={detail} />
+          <ResultInfo
+            detail={detail}
+            formatName={formats?.find((f) => f.id === detail.source_format)?.name ?? null}
+            previewable={previewable}
+          />
           {detail.optimization_record && (
             <OptimizationPanel record={detail.optimization_record} onPage={showPage} />
           )}
@@ -274,19 +298,26 @@ export function PreviewScreen({
             onRecheck={recheck}
             onPage={showPage}
           />
-          <div className="grid min-h-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border">
-            <div className="min-h-0 border-r" {...drive("pdf")}>
-              {pdf ? (
-                <PdfView
-                  ref={pdfRef}
-                  data={pdf}
-                  initialPage={startPage}
-                  onPageChange={(page) => follow("pdf", page)}
-                />
-              ) : (
-                <SourceUnavailable detail={detail} error={pdfError} />
-              )}
-            </div>
+          <div
+            className={cn(
+              "grid min-h-0 flex-1 overflow-hidden rounded-lg border",
+              previewable ? "grid-cols-2" : "grid-cols-1",
+            )}
+          >
+            {previewable && (
+              <div className="min-h-0 border-r" {...drive("pdf")}>
+                {pdf ? (
+                  <PdfView
+                    ref={pdfRef}
+                    data={pdf}
+                    initialPage={startPage}
+                    onPageChange={(page) => follow("pdf", page)}
+                  />
+                ) : (
+                  <SourceUnavailable detail={detail} error={pdfError} />
+                )}
+              </div>
+            )}
             <div className="flex min-h-0 flex-col" {...drive("markdown")}>
               <div className="flex items-center gap-3 border-b px-2 py-1 text-xs text-muted-foreground">
                 <div className="flex rounded-md border">
@@ -324,10 +355,12 @@ export function PreviewScreen({
                     ))}
                   </div>
                 )}
-                <label className="ml-auto flex cursor-pointer items-center gap-1.5">
-                  <Switch checked={sync} onCheckedChange={setSync} size="sm" />
-                  Sync scrolling
-                </label>
+                {previewable && (
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5">
+                    <Switch checked={sync} onCheckedChange={setSync} size="sm" />
+                    Sync scrolling
+                  </label>
+                )}
               </div>
               <div className="min-h-0 flex-1">
                 <MarkdownView
@@ -336,7 +369,10 @@ export function PreviewScreen({
                   mode={mode}
                   assets={{ client, output, file: detail.relative_path, variant: detail.variant }}
                   onPageChange={(page) => follow("markdown", page)}
-                  onPageClick={(page) => pdfRef.current?.scrollToPage(page)}
+                  unit={detail.unit}
+                  onPageClick={
+                    previewable ? (page) => pdfRef.current?.scrollToPage(page) : undefined
+                  }
                 />
               </div>
             </div>
@@ -357,10 +393,20 @@ function ErrorAlert({ title, message }: { title: string; message: string }) {
   );
 }
 
-function ResultInfo({ detail }: { detail: ResultDetail }) {
+function ResultInfo({
+  detail,
+  formatName,
+  previewable,
+}: {
+  detail: ResultDetail;
+  /** The source format's name, once the formats are loaded. */
+  formatName: string | null;
+  previewable: boolean;
+}) {
+  const unit = detail.unit ?? "page";
   const warnings = [
     ...detail.pipeline_warnings.map((w) => w.message),
-    ...detail.engine_warnings.map((w) => (w.page != null ? `page ${w.page}: ` : "") + w.message),
+    ...detail.engine_warnings.map((w) => (w.page != null ? `${unit} ${w.page}: ` : "") + w.message),
   ];
   const profile = detail.profile
     ? (PROFILE_LABELS[detail.profile as keyof typeof PROFILE_LABELS] ?? detail.profile)
@@ -378,13 +424,20 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
           </Badge>
         )}
         {profile && <Badge variant="secondary">{profile}</Badge>}
-        <span>{plural(detail.page_count, "page")}</span>
+        <span>{plural(detail.page_count, unit)}</span>
         <span>· converted {new Date(detail.converted_at).toLocaleString()}</span>
       </div>
       {detail.source_state === "modified" && (
         <p className="text-amber-700 dark:text-amber-400">
-          The PDF has changed since it was converted: the pages shown may not match this Markdown.
-          Convert it again to refresh.
+          The source file has changed since it was converted
+          {previewable ? `: the ${unit}s shown may not match this Markdown` : ""}. Convert it again
+          to refresh.
+        </p>
+      )}
+      {!previewable && (
+        <p className="text-muted-foreground">
+          {formatName ? `${formatName} files` : "Files of this format"} cannot be shown here yet:
+          the Markdown is shown on its own, split by {unit}.
         </p>
       )}
       {detail.export_state !== "same" && (
@@ -412,9 +465,9 @@ function ResultInfo({ detail }: { detail: ResultDetail }) {
 function SourceUnavailable({ detail, error }: { detail: ResultDetail; error: string | null }) {
   let message: string | null = error;
   if (detail.source_state === "missing") {
-    message = `The source PDF no longer exists: ${detail.source_path ?? detail.relative_path}`;
+    message = `The source file no longer exists: ${detail.source_path ?? detail.relative_path}`;
   } else if (detail.source_state === "unknown") {
-    message = "The job report of this conversion is missing, so its source PDF is unknown.";
+    message = "The job report of this conversion is missing, so its source file is unknown.";
   }
   return (
     <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">

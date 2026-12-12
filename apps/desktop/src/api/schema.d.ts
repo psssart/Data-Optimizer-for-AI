@@ -1525,6 +1525,8 @@ export interface components {
             /** Relative Path */
             relative_path: string;
             status: components["schemas"]["CheckStatus"] | null;
+            /** @default page */
+            unit: components["schemas"]["PageUnit"];
             /** Variant */
             variant?: string | null;
         };
