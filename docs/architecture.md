@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) continuous integration (GitHub Actions on Linux, Windows and macOS) packaging (a bundled relocatable Python backend, installers for each OS, a release workflow) and the license audit (a policy check in CI and release, third-party notices in the installers, see `docs/licenses.md`) are done. Requirements live in `CLAUDE.md`.
+Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake engine, engine manager, conversion pipeline, engine installer, the Docling, MinerU and Marker adapters and the job queue (SQLite history, jobs API with live progress, queue and conversion-settings screens) are done. Phase 3: the results API and the Preview screen (pdf.js next to the raw Markdown, synced by page) are done. Phase 4 is done: the check framework, text coverage, numbers, formulas, tables, code and the quality report of an output folder (screen, CLI, export). Phase 5 is done: lossless formatting (verified, every change recorded; Preview shows the optimized or raw Markdown) and rule-based optimization (page headers and footers confirmed by the PDF text layer, heading levels; duplicates flagged) and token analytics (local estimates of source, converted and exported Markdown; Settings, Dashboard, Preview and Quality Report) are done, and AI-assisted optimization (providers, the `compress` task with mechanical checks, results stored apart; background runs with progress and cancel, provider settings and a review panel with Copy and Save as in the Preview). Phase 6: the reproducible benchmark (LaTeX-generated dataset with exact ground truth, `dataopt bench`, comparison reports) continuous integration (GitHub Actions on Linux, Windows and macOS) packaging (a bundled relocatable Python backend, installers for each OS, a release workflow) and the license audit (a policy check in CI and release, third-party notices in the installers, see `docs/licenses.md`) are done. Source formats: PowerPoint (`.pptx`) next to PDF, behind a format registry (inspection, engine capabilities, `GET /formats`, a desktop app driven by that list) and read by all three engines. Requirements live in `CLAUDE.md`.
 
 ## Key decisions
 
@@ -15,6 +15,7 @@ Status: Phase 1 done. Phase 2 in progress: engine SDK, worker protocol, fake eng
 | Default engine | None until reproducible benchmarks exist; chosen from `dataopt bench` reports, never from claims. | Requirement §9. |
 | Benchmark ground truth | Hand-written Markdown typeset by pdflatex (pinned TeX Live in Docker); PDFs and manifest committed. | The truth is exact, the PDFs reproducible byte for byte, and running needs no TeX. |
 | AI-assisted optimization | Optional; OpenAI-compatible HTTP via the standard library; loopback servers only unless a provider sets `allow_remote`; keys only from environment variables; only prose paragraphs sent, with code, math and links masked; every answer checked mechanically; results stored apart in `ai/` and never exported automatically. | Local first, no mandatory external API, no new dependency; the original conversion is never overwritten and the meaning of a rewrite cannot be verified, so it is never applied silently. |
+| Source formats | One registry (`dataopt.core.formats`) names every input format: extensions, media type, unit (page or slide), inspector, whether the app can preview it. Engines declare the format ids they read. The API lists the formats; the desktop app takes picker filters, labels and units from that list. | New formats are a backend change: a registry entry, an inspector and engine support, with no format named anywhere else in the core and no frontend change for the basics. |
 | First adapter | Docling (MIT code; Apache-2.0 / CDLA-Permissive-2.0 models, CPU-friendly). | Lowest license and install risk. |
 
 ## Repository layout
@@ -84,6 +85,59 @@ Development (from `apps/desktop`):
 | `npm run check` | Type check, Prettier, and unit tests (vitest). |
 | `cargo test` / `cargo clippy` (in `src-tauri`) | Sidecar launcher tests. |
 
+## Source formats (`dataopt.core.formats`)
+
+The registry is the only place that knows which document formats exist. Each `SourceFormat`
+has a stable `id`, a display `name`, lower-case `extensions`, a `media_type`, a `unit` (`page`
+or `slide`: what `page_count` and the blocks' `page` count), `previewable` (the desktop app can
+draw the source next to its Markdown) and an inspector that returns page count, text-layer
+class and baseline text.
+
+| Format | Extensions | Unit | Inspector | Preview | Engines |
+|---|---|---|---|---|---|
+| PDF | `.pdf` | page | `inspection.inspect_pdf` (pypdfium2 text layer) | pdf.js | Docling, MinerU, Marker |
+| PowerPoint | `.pptx` | slide | `pptx_inspection.inspect_pptx` (standard library only) | Markdown only | Docling, MinerU, Marker |
+
+- **Scanning:** the scanner collects every registered extension (any letter case). The
+  `scan.extensions` setting is `null` (every supported format) unless the user narrowed it;
+  settings v3 turned the old `[".pdf"]` default into `null`, so new formats are picked up.
+- **Engines:** `Capabilities.formats` lists the format ids an engine reads (default `("pdf",)`)
+  and `ConvertRequest.format` names the input's format. A file goes only to the engines of the
+  chain that read its format; each one left out is an attempt failed with `unsupported_format`,
+  a fallback that reads it is reported as a fallback, and a file no chosen engine reads fails
+  at `select_engine` with the engines that would read it.
+- **API:** `GET /api/v1/formats` returns `FormatInfo` for each format. Result summaries carry
+  `source_format` and `unit`; `/results/source` serves the source as its format's media type.
+- **Desktop app:** `useFormats` loads the list once per client. `src/lib/formats.ts` builds the
+  file picker filter, names ("PDF or PowerPoint"), counts ("3 files (2 PDF, 1 PowerPoint)"), the
+  unit labels of preview markers, queue rows and quality rows, and decides whether a source is
+  previewable. A source that is not shows its Markdown on its own, split by unit, with a note.
+
+### PowerPoint presentations
+
+A `.pptx` is a zip of XML parts; the inspector reads it with `zipfile` and `ElementTree`, so the
+core needs no Office dependency.
+
+- **Slides** are numbered in the order of the presentation's slide list, as PowerPoint shows
+  them. Hidden slides are converted and keep their number; the inspector marks them `hidden`.
+- **Baseline:** each slide's text (text boxes, placeholders, tables and groups in drawing
+  order) followed by its speaker notes. Speaker notes are content: every engine puts them in the
+  Markdown. Text in charts, SmartArt and embedded objects lives in other parts and is not in
+  the baseline. Encrypted presentations (an OLE container) fail inspection as password protected.
+- **Exact baseline:** unlike a PDF text layer, slide text has no OCR threshold. A slide has text
+  when it has any character, and a blank slide passes text coverage and numbers instead of
+  being `unverifiable`.
+- **Code** on slides is found by its monospace typeface (Consolas, Courier New, ...), recorded
+  as monospace lines like a PDF's.
+- **Rule-based optimization** never removes repeated lines on slides: slide text has no layout
+  to confirm a header or footer, so every occurrence is kept and flagged `header_footer_kept`.
+- **Content layers:** engines tag blocks of speaker notes `content_layer: notes` and blocks of
+  hidden slides `invisible` in their metadata; `effective_options` reports
+  `markdown_includes_hidden_slides`.
+- **Tests:** `dataopt.core.testing.build_pptx` writes small but complete presentations from
+  Python data (title, body, Consolas code, a table, notes, hidden slides) with the standard
+  library, so no package ships binary fixtures.
+
 ## Engine workers (`dataopt.engine_sdk`, `dataopt.core.engines`)
 
 An engine is a `ConversionEngine` subclass (`get_info()`, `prepare(context)`, `convert(request, context)`) whose
@@ -131,7 +185,7 @@ Which Python runs an engine (`EngineManager`, first match wins):
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer; `untidy=true` adds the
+Registered engines: `fake` (testing only; copies the source's baseline text, PDF or PPTX; `untidy=true` adds the
 trailing whitespace and blank-line runs real engines leave), `docling`, `mineru`, `marker`.
 
 ## Engine installation (`dataopt.core.engines.installer`)
@@ -263,6 +317,9 @@ names the NVIDIA GPU when `auto` ended on the CPU (a CPU-only PyTorch build, or 
   text is not escaped). Page headers/footers are excluded from the Markdown but kept as blocks.
   Converters are cached per settings (models load once per worker), except for password-
   protected files.
+- **PowerPoint:** read by Docling's PowerPoint backend (python-pptx, no models, so profiles,
+  OCR and device do not apply). Each slide is a page; speaker notes and hidden slides are in the
+  Markdown and tagged by content layer, and tables render whatever their layer.
 
 ## MinerU adapter (`dataopt-engine-mineru`)
 
@@ -316,6 +373,9 @@ Passwords are not supported by MinerU: encrypted PDFs fail with `password_requir
   text left out); every top-level block is kept with its page and bbox (MinerU's normalized
   boxes scaled to points), margin text with a warning. Images are written to `images/` in the
   raw directory. Measured on CPU (WSL, mathematics profile): a 95-page lecture in 187 s.
+- **PowerPoint:** read by MinerU's own PowerPoint reader (no models). Slides are pages, hidden
+  slides included, speaker notes become plain paragraphs tagged `content_layer: notes`. MinerU
+  parses the whole presentation; a slide range (`--pages`) is applied afterwards.
 
 ## Marker adapter (`dataopt-engine-marker`)
 
@@ -372,6 +432,17 @@ runs (Marker takes no password).
   stay in the blocks with `in_markdown=false` and one `hidden_text_not_in_markdown` warning
   listing the pages. Images are JPEG files next to the Markdown, named as Marker links them.
   Measured on CPU (WSL, fast profile): the 95-page lecture in 17 s.
+- **PowerPoint** (`presentation.py`): Marker only reads PDFs, so the adapter draws the slides
+  into a PDF itself: python-pptx reads them (shapes as in Marker's own `PowerPointProvider`, line
+  breaks inside a paragraph kept), WeasyPrint lays them out, one page per slide and speaker notes
+  on a page of their own, hidden slides included. Marker then converts that PDF with the
+  profile's mode, and the adapter maps each page back to its slide and tags notes and
+  hidden-slide blocks by content layer. Blank pages, which crashed some Marker processors, are
+  handled. **WeasyPrint needs the system's Pango library:** Linux distributions have it, on
+  macOS it comes from Homebrew (`brew install pango`), on Windows from MSYS2 or the GTK runtime
+  ([WeasyPrint's first steps](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)).
+  Without it a presentation fails with `engine_unavailable` and a link to that page; PDFs are
+  not affected.
 
 ## Conversion pipeline (`dataopt.core.pipeline`)
 
@@ -381,13 +452,13 @@ runs (Marker takes no password).
 |---|---|---|
 | 1–2 | scan, manifest | `dataopt.core.scanner` |
 | – | prepare | case-collision → failed; existing output → another engine's copy or skipped, see Existing output |
-| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted PDFs fail here |
-| 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
+| 3 | inspect | by the file's format: page or slide count, text layer, baseline text with monospace lines; unreadable/encrypted files fail here |
+| 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines`; per file, engines that do not read its format are left out (`unsupported_format`, see Source formats) |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
 | 6 | save raw | written to staging, then renamed into place |
 | 7 | optimize | selected mode (`none`, `lossless`, `rules`) on the saved raw Markdown (and, for `rules`, its blocks and `baseline.json`) → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
-| – | tokens | estimated tokens of the PDF text layer, raw and exported Markdown → `tokens.json`, `FileResult.tokens`; a tokenizer that cannot be loaded (once per job) is a `tokens_not_counted` warning, never a failed file |
+| – | tokens | estimated tokens of the source text (PDF text layer or slide text), raw and exported Markdown → `tokens.json`, `FileResult.tokens`; a tokenizer that cannot be loaded (once per job) is a `tokens_not_counted` warning, never a failed file |
 | 9 | report | job report with each file's quality summary |
 | 10 | export | the verified optimized Markdown, else the raw Markdown; atomic write; never outside the output tree |
 
@@ -437,9 +508,10 @@ converted by the CLI preview the same way. Every path from the client is relativ
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /results?output=` | Converted files: engine, profile, page count, conversion time, source size and mtime. |
+| `GET /formats` | Source formats (see Source formats): id, name, extensions, media type, unit, previewable. |
+| `GET /results?output=` | Converted files: engine, profile, source format, page or slide count and its unit, conversion time, source size and mtime. |
 | `GET /results/file?output&file` | One result: raw Markdown cut into page segments, the optimized Markdown's segments and `optimization_record` when there is a verified one, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`; compared with what was exported: optimized or raw). |
-| `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
+| `GET /results/source?output&file` | The source file named by the job report, served as its format's media type (404 `source_unknown` or `source_missing`). |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
 | `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
 | `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
@@ -814,7 +886,7 @@ but previews of earlier conversions are no longer found (relinking and a storage
 are future Settings features). Folders converted by earlier builds kept this data in
 `<output>/.dataopt/`; it is not migrated and can be deleted.
 
-The raw directory keeps the `.pdf` suffix so `Calculus.pdf` never clashes with a folder `Calculus/`.
+The raw directory keeps the source's suffix (`.pdf`, `.pptx`) so `Calculus.pdf` never clashes with a folder `Calculus/`.
 
 ### Existing output
 
@@ -847,7 +919,7 @@ Known gap: exported Markdown does not link extracted assets yet (`assets_not_exp
 
 | Command | Purpose |
 |---|---|
-| `dataopt scan IN OUT` | Show what would be converted. |
+| `dataopt scan IN OUT` | Show what would be converted (every supported format). |
 | `dataopt engines [--json]` | List engines, where their Python comes from, install record, model state, licenses. |
 | `dataopt engines install ID [--torch-backend B] [--skip-models]` | Create the managed environment and download models. |
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |

@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). The release workflow publishes the section of the
 tagged version as the release notes.
 
+## [Unreleased]
+
+### Added
+
+- **PowerPoint (`.pptx`) input**, read by all three engines. Each slide becomes a page of the
+  Markdown; speaker notes count as content and hidden slides are included. Docling and MinerU
+  use their own PowerPoint readers and need no models. Marker draws the slides into a PDF first
+  (a page per slide, notes on their own page) and maps the pages back to slides. That path uses
+  WeasyPrint, which needs the Pango library installed on Windows and macOS.
+- Quality checks read a presentation's slide text and notes as an exact baseline: blank slides
+  pass instead of being unverifiable, and code on slides is found by its monospace typeface.
+- A format registry behind scanning, inspection, engine selection and the API (`GET
+  /api/v1/formats`). The desktop app takes its file picker filter, labels and units from it, so
+  further formats need no frontend changes for the basics.
+
+### Changed
+
+- Folders are scanned for every supported format by default. A scan setting left at the old
+  PDF-only default moves to the new default; a list the user changed is kept.
+- A file whose format the chosen engine cannot read fails with `unsupported_format` and names
+  the engines that read it; a fallback engine that reads it is used and reported.
+- Counts, preview markers and reports say "slide" for presentations. Presentations are
+  previewed as Markdown only, with a note.
+- Rule-based optimization keeps repeated lines on slides and flags them: slide text has no page
+  layout to confirm a header or footer.
+
 ## [0.1.0] - 2026-12-07
 
 The first public release: PDF → Markdown, local-first, on Linux, Windows and macOS.
