@@ -34,8 +34,9 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
+from dataopt.core.formats import inspect_document
 from dataopt.core.fsutil import atomic_write_text
-from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
+from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.optimize import OptimizationMode, VerificationStatus
 from dataopt.core.pipeline import (
@@ -539,7 +540,7 @@ def _cmd_scan(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
     inspections: dict[str, DocumentProperties] = {}
     if args.inspect:
         for entry in manifest.entries:
-            result = inspect_pdf(
+            result = inspect_document(
                 entry.source_path,
                 extract_text=False,
                 min_chars_per_page=settings.inspection.min_chars_per_page,

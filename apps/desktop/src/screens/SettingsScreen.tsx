@@ -119,7 +119,7 @@ function SettingsForm({ client }: { client: ApiClient }) {
             }
           />
           <div className="text-sm text-muted-foreground">
-            File types: {settings.scan.extensions.join(", ")}
+            File types: {settings.scan.extensions?.join(", ") ?? "all supported formats"}
           </div>
         </CardContent>
       </Card>

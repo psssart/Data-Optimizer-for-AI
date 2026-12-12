@@ -18,8 +18,9 @@ from urllib.parse import quote
 
 from dataopt.core.engines.client import WorkerCancelled, WorkerError
 from dataopt.core.engines.manager import UnknownEngineError
+from dataopt.core.formats import inspect_document
 from dataopt.core.fsutil import atomic_write_bytes, atomic_write_text
-from dataopt.core.inspection import InspectionResult, InspectionStatus, inspect_pdf
+from dataopt.core.inspection import InspectionResult, InspectionStatus
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
 from dataopt.core.optimize import (
     OptimizationMode,
@@ -199,7 +200,7 @@ def _is_other_output(manifest: Manifest, entry: ManifestEntry, output_rel: str) 
 
 
 def inspect_entry(entry: ManifestEntry, options: JobOptions) -> InspectionResult:
-    return inspect_pdf(
+    return inspect_document(
         entry.source_path,
         extract_text=True,
         min_chars_per_page=options.min_chars_per_page,

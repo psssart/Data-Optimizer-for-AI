@@ -19,7 +19,8 @@ from dataopt.core.settings import (
 def test_missing_file_gives_defaults(tmp_path: Path) -> None:
     settings = load_settings(tmp_path / "settings.json")
     assert settings == Settings()
-    assert settings.scan.extensions == frozenset({".pdf"})
+    assert settings.scan.extensions is None, "every supported format"
+    assert ".pdf" in settings.scan.effective_extensions
 
 
 def test_round_trip(tmp_path: Path) -> None:
@@ -37,6 +38,34 @@ def test_extensions_are_normalized() -> None:
     assert ScanOptions(extensions=frozenset({"PDF", ".Pdf"})).extensions == frozenset({".pdf"})
     with pytest.raises(ValueError):
         ScanOptions(extensions=frozenset())
+    with pytest.raises(ValueError, match=r"unsupported extensions: \.txt"):
+        ScanOptions(extensions=frozenset({".pdf", ".txt"}))
+
+
+def _write(path: Path, data: dict[str, object]) -> Path:
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_version_2_pdf_only_default_becomes_every_format(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "settings.json",
+        {"schema_version": 2, "scan": {"extensions": [".pdf"], "follow_symlinks": True}},
+    )
+    settings = load_settings(path)
+    assert settings.schema_version == SCHEMA_VERSION
+    assert settings.scan.extensions is None
+    assert settings.scan.follow_symlinks, "other scan settings are kept"
+
+
+def test_version_2_without_scan_section_loads(tmp_path: Path) -> None:
+    settings = load_settings(_write(tmp_path / "settings.json", {"schema_version": 2}))
+    assert settings.scan == ScanOptions()
+
+
+def test_saved_defaults_keep_extensions_open(tmp_path: Path) -> None:
+    path = save_settings(Settings(), tmp_path / "settings.json")
+    assert json.loads(path.read_text())["scan"]["extensions"] is None
 
 
 @pytest.mark.parametrize(

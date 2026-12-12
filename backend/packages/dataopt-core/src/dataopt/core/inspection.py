@@ -52,6 +52,8 @@ class InspectionStatus(StrEnum):
     """Not a PDF, or damaged beyond what PDFium can open."""
     UNREADABLE = "unreadable"
     """The file could not be read (missing, permissions, I/O error)."""
+    UNSUPPORTED = "unsupported"
+    """No registered format has this file's extension (see ``dataopt.core.formats``)."""
 
 
 class TextLayer(StrEnum):
@@ -100,6 +102,8 @@ class PageText(BaseModel):
 class DocumentProperties(BaseModel):
     status: InspectionStatus
     error: str | None = None
+    format: str | None = None
+    """Source format id (``pdf``, ...), set by ``dataopt.core.formats.inspect_document``."""
     size_bytes: int | None = None
     sha256: str | None = None
     page_count: int = 0
@@ -148,7 +152,7 @@ def inspect_pdf(
         size = path.stat().st_size
         sha256 = file_sha256(path)
     except OSError as exc:
-        return _failed(InspectionStatus.UNREADABLE, str(exc))
+        return failed_inspection(InspectionStatus.UNREADABLE, str(exc))
 
     try:
         pdf = pdfium.PdfDocument(str(path), password=password)
@@ -158,7 +162,7 @@ def inspect_pdf(
             if exc.err_code == pdfium_c.FPDF_ERR_PASSWORD
             else InspectionStatus.INVALID
         )
-        return _failed(status, str(exc), size_bytes=size, sha256=sha256)
+        return failed_inspection(status, str(exc), size_bytes=size, sha256=sha256)
 
     try:
         return _inspect_open_document(
@@ -169,7 +173,7 @@ def inspect_pdf(
             min_chars_per_page=min_chars_per_page,
         )
     except pdfium.PdfiumError as exc:
-        return _failed(InspectionStatus.INVALID, str(exc), size_bytes=size, sha256=sha256)
+        return failed_inspection(InspectionStatus.INVALID, str(exc), size_bytes=size, sha256=sha256)
     finally:
         pdf.close()
 
@@ -301,7 +305,7 @@ def _normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _failed(
+def failed_inspection(
     status: InspectionStatus,
     error: str,
     *,

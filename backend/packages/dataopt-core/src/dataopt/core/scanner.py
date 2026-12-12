@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from dataopt.core.formats import supported_extensions
 from dataopt.core.manifest import (
     EntryIssue,
     FollowedLink,
@@ -35,21 +36,36 @@ class ScanConfigError(ValueError):
 class ScanOptions(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    extensions: frozenset[str] = frozenset({".pdf"})
+    extensions: frozenset[str] | None = None
+    """Lower-case source extensions to collect; matching is case-insensitive. ``None``
+    (the default) collects every format the application supports, so new formats are
+    picked up without changing saved settings."""
 
     @field_validator("extensions")
     @classmethod
-    def _normalize_extensions(cls, value: frozenset[str]) -> frozenset[str]:
+    def _normalize_extensions(cls, value: frozenset[str] | None) -> frozenset[str] | None:
+        if value is None:
+            return None
         normalized = frozenset(
             ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in value
         )
         if not normalized or any(len(ext) < 2 for ext in normalized):
             raise ValueError("extensions must be non-empty, e.g. '.pdf'")
+        unknown = normalized - supported_extensions()
+        if unknown:
+            supported = ", ".join(sorted(supported_extensions()))
+            raise ValueError(
+                f"unsupported extensions: {', '.join(sorted(unknown))} (supported: {supported})"
+            )
         return normalized
 
-    """Lower-case source extensions to collect; matching is case-insensitive."""
     follow_symlinks: bool = False
     skip_hidden: bool = True
+
+    @property
+    def effective_extensions(self) -> frozenset[str]:
+        """The extensions a scan collects: ``extensions``, or every supported one."""
+        return supported_extensions() if self.extensions is None else self.extensions
 
 
 def validate_roots(input_root: Path, output_root: Path) -> tuple[Path, Path]:
@@ -134,8 +150,8 @@ def scan_directory(
 
 
 def _scan_file(path: Path, output_root: Path, options: ScanOptions) -> Manifest:
-    if not _matches_extension(path.name, options.extensions):
-        kinds = ", ".join(sorted(options.extensions))
+    if not _matches_extension(path.name, options.effective_extensions):
+        kinds = ", ".join(sorted(options.effective_extensions))
         raise ScanConfigError(f"Not a supported document ({kinds}): {path}")
     real = path.resolve(strict=True)
     input_resolved, output_resolved = validate_roots(real.parent, output_root)
@@ -173,7 +189,7 @@ def _walk(state: _ScanState, directory: Path, relative: PurePosixPath) -> None:
 
         if is_dir:
             _visit_dir(state, child, path, relative / child.name, is_symlink)
-        elif _matches_extension(child.name, state.options.extensions):
+        elif _matches_extension(child.name, state.options.effective_extensions):
             _visit_file(state, child, path, relative / child.name, is_symlink)
 
 

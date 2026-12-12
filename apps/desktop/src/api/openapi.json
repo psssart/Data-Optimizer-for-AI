@@ -850,6 +850,17 @@
             ],
             "title": "Error"
           },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
           "metadata": {
             "additionalProperties": {
               "type": "string"
@@ -2376,7 +2387,8 @@
           "ok",
           "password_protected",
           "invalid",
-          "unreadable"
+          "unreadable",
+          "unsupported"
         ],
         "title": "InspectionStatus",
         "type": "string"
@@ -4103,15 +4115,19 @@
         "additionalProperties": false,
         "properties": {
           "extensions": {
-            "default": [
-              ".pdf"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
             ],
-            "items": {
-              "type": "string"
-            },
-            "title": "Extensions",
-            "type": "array",
-            "uniqueItems": true
+            "title": "Extensions"
           },
           "follow_symlinks": {
             "default": false,
@@ -4240,15 +4256,12 @@
           "scan": {
             "$ref": "#/components/schemas/ScanOptions",
             "default": {
-              "extensions": [
-                ".pdf"
-              ],
               "follow_symlinks": false,
               "skip_hidden": true
             }
           },
           "schema_version": {
-            "default": 2,
+            "default": 3,
             "title": "Schema Version",
             "type": "integer"
           },

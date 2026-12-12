@@ -1,0 +1,108 @@
+"""Source formats the application converts, and how each one is inspected.
+
+This is the only place that knows which document formats exist. The scanner collects
+the extensions registered here, the pipeline inspects each file with its format's
+inspector, and the API lists the formats for the desktop app. Adding a format means
+registering it here (with an inspector) and teaching engines to declare it; nothing
+else in the core names a format.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Protocol
+
+from dataopt.core.inspection import (
+    DEFAULT_MIN_CHARS_PER_PAGE,
+    InspectionResult,
+    InspectionStatus,
+    failed_inspection,
+    inspect_pdf,
+)
+
+
+class PageUnit(StrEnum):
+    """What a format's numbered units are called. Blocks' ``page`` counts them."""
+
+    PAGE = "page"
+    SLIDE = "slide"
+
+
+class Inspector(Protocol):
+    def __call__(
+        self,
+        path: Path,
+        *,
+        extract_text: bool = True,
+        min_chars_per_page: int = DEFAULT_MIN_CHARS_PER_PAGE,
+        password: str | None = None,
+    ) -> InspectionResult: ...
+
+
+@dataclass(frozen=True)
+class SourceFormat:
+    id: str
+    """Stable id, e.g. ``pdf``. Engines declare the ids they read (``EngineInfo.formats``)."""
+    name: str
+    """Shown to people, e.g. ``PDF``."""
+    extensions: tuple[str, ...]
+    """Lower-case file extensions with the dot, the first one the usual."""
+    media_type: str
+    unit: PageUnit
+    previewable: bool
+    """The desktop app can draw the source next to its Markdown."""
+    inspect: Inspector
+
+
+PDF = SourceFormat(
+    id="pdf",
+    name="PDF",
+    extensions=(".pdf",),
+    media_type="application/pdf",
+    unit=PageUnit.PAGE,
+    previewable=True,
+    inspect=inspect_pdf,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF]}
+
+
+def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:
+    """Every extension of these formats (all registered formats by default)."""
+    chosen = FORMATS.values() if formats is None else formats
+    return frozenset(ext for fmt in chosen for ext in fmt.extensions)
+
+
+def format_of(path: Path | str) -> SourceFormat | None:
+    """The format a file name's extension belongs to (any letter case), or ``None``."""
+    name = Path(path).name.lower()
+    for fmt in FORMATS.values():
+        if any(name.endswith(ext) and len(name) > len(ext) for ext in fmt.extensions):
+            return fmt
+    return None
+
+
+def inspect_document(
+    path: Path,
+    *,
+    extract_text: bool = True,
+    min_chars_per_page: int = DEFAULT_MIN_CHARS_PER_PAGE,
+    password: str | None = None,
+) -> InspectionResult:
+    """Inspect a file with its format's inspector; an unknown format is ``unsupported``."""
+    fmt = format_of(path)
+    if fmt is None:
+        return failed_inspection(
+            InspectionStatus.UNSUPPORTED, f"Not a supported document format: {path.name}"
+        )
+    result = fmt.inspect(
+        path,
+        extract_text=extract_text,
+        min_chars_per_page=min_chars_per_page,
+        password=password,
+    )
+    properties = result.properties.model_copy(update={"format": fmt.id})
+    return result.model_copy(update={"properties": properties})

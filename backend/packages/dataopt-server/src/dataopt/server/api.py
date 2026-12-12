@@ -60,7 +60,8 @@ from dataopt.core.engines import (
 from dataopt.core.engines.defaults import adopt_as_default_engine, forget_engine
 from dataopt.core.engines.installer import EngineInstaller, InstallError
 from dataopt.core.engines.registry import engine_home
-from dataopt.core.inspection import InspectionResult, inspect_pdf
+from dataopt.core.formats import inspect_document
+from dataopt.core.inspection import InspectionResult
 from dataopt.core.jobs import (
     Job,
     JobConflict,
@@ -432,7 +433,7 @@ def create_app(config: ServerConfig) -> FastAPI:
     ) -> InspectionResult:
         if not request.path.is_file():
             raise ApiError(400, "not_a_file", f"Not a file: {request.path}")
-        return inspect_pdf(
+        return inspect_document(
             request.path,
             extract_text=request.extract_text,
             min_chars_per_page=settings.inspection.min_chars_per_page,

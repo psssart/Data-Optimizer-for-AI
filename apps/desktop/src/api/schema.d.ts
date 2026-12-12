@@ -1166,6 +1166,8 @@ export interface components {
             encrypted: boolean;
             /** Error */
             error?: string | null;
+            /** Format */
+            format?: string | null;
             /**
              * Metadata
              * @default {}
@@ -1749,7 +1751,7 @@ export interface components {
          * InspectionStatus
          * @enum {string}
          */
-        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable";
+        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable" | "unsupported";
         /**
          * InstallAction
          * @enum {string}
@@ -2503,13 +2505,8 @@ export interface components {
         RunStatus: "completed" | "cancelled" | "failed";
         /** ScanOptions */
         ScanOptions: {
-            /**
-             * Extensions
-             * @default [
-             *       ".pdf"
-             *     ]
-             */
-            extensions: string[];
+            /** Extensions */
+            extensions?: string[] | null;
             /**
              * Follow Symlinks
              * @default false
@@ -2581,9 +2578,6 @@ export interface components {
             inspection: components["schemas"]["InspectionSettings"];
             /**
              * @default {
-             *       "extensions": [
-             *         ".pdf"
-             *       ],
              *       "follow_symlinks": false,
              *       "skip_hidden": true
              *     }
@@ -2591,7 +2585,7 @@ export interface components {
             scan: components["schemas"]["ScanOptions"];
             /**
              * Schema Version
-             * @default 2
+             * @default 3
              */
             schema_version: number;
             /**
