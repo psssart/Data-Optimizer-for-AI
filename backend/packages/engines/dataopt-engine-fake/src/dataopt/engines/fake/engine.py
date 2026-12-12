@@ -1,7 +1,10 @@
 """The fake engine.
 
 Each non-empty text line becomes a block (``# `` lines become headings), so tests get
-real page references from real PDFs. ``engine_options`` switch on failure modes the
+real page references from real PDFs. Presentations (.pptx) work the same way: each
+paragraph of a slide becomes a block (slide titles become headings), notes included, and
+the slide number is the page. ``fake-alt`` reads PDF only, so tests can exercise engines
+that cannot read a file's format. ``engine_options`` switch on failure modes the
 application must handle: slow pages, errors, crashes, stray stdout output, ignored
 cancellation.
 
@@ -15,6 +18,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 
 import pypdfium2 as pdfium
@@ -39,7 +43,9 @@ from dataopt.engine_sdk import (
     LogLevel,
     TaskContext,
     models_dir,
+    source_format_of,
 )
+from dataopt.engines.fake.pptx import PptxError, SlideText, read_slides
 
 ENGINE_ID = "fake"
 ALT_ENGINE_ID = "fake-alt"
@@ -77,6 +83,7 @@ def _version() -> str:
 class FakeEngine(ConversionEngine):
     id = ENGINE_ID
     name = "Fake (testing only)"
+    formats: tuple[str, ...] = ("pdf", "pptx")
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(
@@ -84,9 +91,9 @@ class FakeEngine(ConversionEngine):
             name=self.name,
             version=_version(),
             license="MIT",
-            capabilities=Capabilities(page_refs=True),
+            capabilities=Capabilities(page_refs=True, formats=self.formats),
             devices=["cpu"],
-            problems=["Testing engine: copies the PDF text layer, no layout or OCR."],
+            problems=["Testing engine: copies the text layer, no layout or OCR."],
         )
 
     def prepare(self, context: TaskContext) -> None:
@@ -117,18 +124,23 @@ class FakeEngine(ConversionEngine):
             sys.stdout.flush()
             os.write(1, b"fake engine: noise from the C level\n")
 
-        try:
-            pdf = pdfium.PdfDocument(str(request.input_path), password=request.options.password)
-        except pdfium.PdfiumError as exc:
-            code = (
-                ErrorCode.PASSWORD_REQUIRED
-                if exc.err_code == pdfium_c.FPDF_ERR_PASSWORD
-                else ErrorCode.UNSUPPORTED_DOCUMENT
+        source_format = source_format_of(request)
+        if source_format not in self.formats:
+            raise EngineError(
+                ErrorCode.UNSUPPORTED_FORMAT, f"{self.name} cannot read {source_format} files."
             )
-            raise EngineError(code, str(exc)) from exc
-
+        page_count, read_page, close = (
+            _open_pdf(request) if source_format == "pdf" else _open_pptx(request)
+        )
+        empty_page = (
+            EngineWarning(
+                code="no_text_layer",
+                message="Page has no text layer and this engine does no OCR.",
+            )
+            if source_format == "pdf"
+            else EngineWarning(code="empty_slide", message="Slide has no text.")
+        )
         try:
-            page_count = len(pdf)
             page_numbers = (
                 request.options.pages.pages(page_count)
                 if request.options.pages
@@ -141,20 +153,13 @@ class FakeEngine(ConversionEngine):
                     time.sleep(options.delay_per_page)  # stands in for real work
                 if not options.ignore_cancel:
                     context.raise_if_cancelled()
-                text = _page_text(pdf, number)
-                page_blocks = _blocks(text, number, start=len(blocks))
+                page_blocks = read_page(number, len(blocks))
                 if not page_blocks:
-                    warnings.append(
-                        EngineWarning(
-                            code="no_text_layer",
-                            message="Page has no text layer and this engine does no OCR.",
-                            page=number,
-                        )
-                    )
+                    warnings.append(empty_page.model_copy(update={"page": number}))
                 blocks.extend(page_blocks)
                 context.report_progress(done, len(page_numbers), f"page {number}")
         finally:
-            pdf.close()
+            close()
 
         if options.fail or self.id in options.fail_engines:
             raise EngineError(ErrorCode.CONVERSION_FAILED, "Failure requested by the test.")
@@ -192,6 +197,57 @@ class AltFakeEngine(FakeEngine):
 
     id = ALT_ENGINE_ID
     name = "Fake, second id (testing only)"
+    formats = ("pdf",)
+
+
+PageReader = tuple[int, Callable[[int, int], list[Block]], Callable[[], None]]
+"""Page count, blocks of a page (number, id of its first block), close."""
+
+
+def _open_pdf(request: ConvertRequest) -> PageReader:
+    try:
+        pdf = pdfium.PdfDocument(str(request.input_path), password=request.options.password)
+    except pdfium.PdfiumError as exc:
+        code = (
+            ErrorCode.PASSWORD_REQUIRED
+            if exc.err_code == pdfium_c.FPDF_ERR_PASSWORD
+            else ErrorCode.UNSUPPORTED_DOCUMENT
+        )
+        raise EngineError(code, str(exc)) from exc
+    return (
+        len(pdf),
+        lambda number, start: _blocks(_page_text(pdf, number), number, start),
+        pdf.close,
+    )
+
+
+def _open_pptx(request: ConvertRequest) -> PageReader:
+    try:
+        slides = read_slides(request.input_path)
+    except PptxError as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable presentation: {exc}"
+        ) from exc
+    return (
+        len(slides),
+        lambda number, start: _slide_blocks(slides[number - 1], number, start),
+        _noop,
+    )
+
+
+def _noop() -> None:
+    pass
+
+
+def _slide_blocks(slide: SlideText, page: int, start: int) -> list[Block]:
+    blocks = [
+        Block(id=f"b{start + i}", type=BlockType.HEADING, page=page, text=f"# {line}", level=1)
+        for i, line in enumerate(slide.title)
+    ]
+    for line in slide.lines:
+        block_id = f"b{start + len(blocks)}"
+        blocks.append(Block(id=block_id, type=BlockType.PARAGRAPH, page=page, text=line))
+    return blocks
 
 
 def _page_text(pdf: pdfium.PdfDocument, number: int) -> str:

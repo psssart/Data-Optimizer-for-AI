@@ -407,6 +407,16 @@
             "title": "Bbox",
             "type": "boolean"
           },
+          "formats": {
+            "default": [
+              "pdf"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
           "formulas": {
             "default": false,
             "title": "Formulas",
@@ -1004,6 +1014,9 @@
             "$ref": "#/components/schemas/Capabilities",
             "default": {
               "bbox": false,
+              "formats": [
+                "pdf"
+              ],
               "formulas": false,
               "gpu": false,
               "images": false,

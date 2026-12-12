@@ -940,6 +940,13 @@ export interface components {
              */
             bbox: boolean;
             /**
+             * Formats
+             * @default [
+             *       "pdf"
+             *     ]
+             */
+            formats: string[];
+            /**
              * Formulas
              * @default false
              */
@@ -1234,6 +1241,9 @@ export interface components {
             /**
              * @default {
              *       "bbox": false,
+             *       "formats": [
+             *         "pdf"
+             *       ],
              *       "formulas": false,
              *       "gpu": false,
              *       "images": false,

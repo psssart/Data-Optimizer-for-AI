@@ -15,6 +15,7 @@ from pathlib import Path
 
 from dataopt.core.engines.client import WorkerClient
 from dataopt.core.engines.manager import EngineManager
+from dataopt.core.formats import format_of
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.manifest import Manifest, ManifestEntry
 from dataopt.core.pipeline.models import (
@@ -44,6 +45,7 @@ from dataopt.core.pipeline.stages import (
     choose_output,
     convert_with_fallback,
     count_output,
+    engines_for,
     export_output,
     exported_assets,
     inspect_entry,
@@ -238,8 +240,22 @@ def _process(
 ) -> FileResult:
     manifest, options = job.manifest, job.options
 
+    stage[0] = Stage.SELECT_ENGINE
+    fmt = format_of(entry.source_path)
+    engines = engines_for(job.plan, fmt)
+    if not engines.chain:
+        assert fmt is not None
+        return result_for(
+            entry,
+            FileStatus.FAILED,
+            started,
+            attempts=engines.skipped,
+            error=engines.failure(fmt),
+        )
+
+    stage[0] = Stage.PREPARE
     precheck = precheck_entry(
-        manifest, entry, options.existing_output, job.workspace, job.plan.primary
+        manifest, entry, options.existing_output, job.workspace, engines.chain[0]
     )
     if precheck is not None:
         status, error, skip_reason = precheck
@@ -257,7 +273,10 @@ def _process(
     staging = new_staging_dir(job.workspace)
     try:
         request = ConvertRequest(
-            input_path=entry.source_path, workdir=staging, options=options.convert
+            input_path=entry.source_path,
+            workdir=staging,
+            options=options.convert,
+            source_format=fmt.id if fmt else None,
         )
 
         def convert(engine_id: str, req: ConvertRequest) -> ConvertedDocument:
@@ -278,8 +297,8 @@ def _process(
                 req, on_progress=on_progress, cancel=job.cancel
             )
 
-        outcome = convert_with_fallback(request, job.plan.chain, convert)
-        attempts = outcome.attempts
+        outcome = convert_with_fallback(request, engines.chain, convert)
+        attempts = [*engines.skipped, *outcome.attempts]
         if outcome.cancelled:
             return result_for(entry, FileStatus.CANCELLED, started, attempts=attempts, **known)
         document, engine_id = outcome.document, outcome.engine_id

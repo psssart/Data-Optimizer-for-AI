@@ -75,7 +75,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.fake",
             distribution="dataopt-engine-fake",
             testing=True,
-            capabilities=Capabilities(page_refs=True),
+            capabilities=Capabilities(page_refs=True, formats=("pdf", "pptx")),
         ),
         EngineSpec(
             id="docling",

@@ -18,7 +18,8 @@ from urllib.parse import quote
 
 from dataopt.core.engines.client import WorkerCancelled, WorkerError
 from dataopt.core.engines.manager import UnknownEngineError
-from dataopt.core.formats import inspect_document
+from dataopt.core.engines.registry import ENGINE_SPECS
+from dataopt.core.formats import SourceFormat, inspect_document
 from dataopt.core.fsutil import atomic_write_bytes, atomic_write_text
 from dataopt.core.inspection import InspectionResult, InspectionStatus
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
@@ -44,6 +45,7 @@ from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
 from dataopt.core.workspace import Workspace, valid_variant
+from dataopt.engine_sdk.engine import ErrorCode
 from dataopt.engine_sdk.images import image_links, normalize_destination, rewrite_image_links
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
@@ -264,6 +266,60 @@ def plan_engines(options: JobOptions, info_of: Callable[[str], EngineInfo]) -> E
         infos[engine_id] = info
         notes.append(EngineNote(engine_id=engine_id, version=info.version, used=True))
     return EnginePlan(chain=chain, infos=infos, notes=notes)
+
+
+@dataclass
+class FileEngines:
+    """The engines of one file: the job's chain minus those that cannot read its format."""
+
+    chain: list[str]
+    skipped: list[EngineAttempt]
+    """One attempt, failed with ``unsupported_format``, per engine left out."""
+
+    def failure(self, fmt: SourceFormat) -> FileError:
+        """The error of a file no engine in the chain reads."""
+        tried = ", ".join(repr(a.engine_id) for a in self.skipped)
+        readers = [
+            spec.name
+            for spec in ENGINE_SPECS.values()
+            if not spec.testing and fmt.id in spec.capabilities.formats
+        ]
+        hint = (
+            f" Engines that read them: {', '.join(readers)}."
+            if readers
+            else " No installable engine reads them yet."
+        )
+        return FileError(
+            stage=Stage.SELECT_ENGINE,
+            code=ErrorCode.UNSUPPORTED_FORMAT.value,
+            message=f"None of the selected engines ({tried}) reads {fmt.name} files.{hint}",
+        )
+
+
+def engines_for(plan: EnginePlan, fmt: SourceFormat | None) -> FileEngines:
+    """Keep the engines that read ``fmt``, in order. Without a format, keep them all."""
+    if fmt is None:
+        return FileEngines(chain=list(plan.chain), skipped=[])
+    chain: list[str] = []
+    skipped: list[EngineAttempt] = []
+    for engine_id in plan.chain:
+        info = plan.infos[engine_id]
+        if fmt.id in info.capabilities.formats:
+            chain.append(engine_id)
+            continue
+        skipped.append(
+            EngineAttempt(
+                engine_id=engine_id,
+                duration_s=0.0,
+                error=FileError(
+                    stage=Stage.SELECT_ENGINE,
+                    code=ErrorCode.UNSUPPORTED_FORMAT.value,
+                    message=f"{info.name} cannot read {fmt.name} files",
+                    engine_id=engine_id,
+                ),
+            )
+        )
+    return FileEngines(chain=chain, skipped=skipped)
 
 
 # --- stage 5: convert -----------------------------------------------------------------

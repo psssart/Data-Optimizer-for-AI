@@ -46,7 +46,7 @@ class Inspector(Protocol):
 @dataclass(frozen=True)
 class SourceFormat:
     id: str
-    """Stable id, e.g. ``pdf``. Engines declare the ids they read (``EngineInfo.formats``)."""
+    """Stable id, e.g. ``pdf``. Engines declare the ids they read (``Capabilities.formats``)."""
     name: str
     """Shown to people, e.g. ``PDF``."""
     extensions: tuple[str, ...]

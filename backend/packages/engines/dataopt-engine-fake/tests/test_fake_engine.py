@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import build_pdf
+from dataopt.core.testing import Slide, build_pdf, build_pptx
 from dataopt.engine_sdk import (
     BlockType,
     ConversionCancelled,
@@ -93,10 +93,85 @@ def test_not_a_pdf(tmp_path: Path) -> None:
     assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
 
 
+def _deck_request(tmp_path: Path, slides: list[Slide], **options: object) -> ConvertRequest:
+    deck = tmp_path / "deck.pptx"
+    deck.write_bytes(build_pptx(slides))
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return ConvertRequest(
+        input_path=deck,
+        workdir=workdir,
+        options=ConvertOptions.model_validate(options),
+        source_format="pptx",
+    )
+
+
+DECK = [
+    Slide(title="Intro", body=["Line one\nLine two", "Point"], notes="Note A\nNote B"),
+    Slide(),
+    Slide(title="Data", table=[["Year", "Value"], ["2025", "7"]], hidden=True),
+]
+
+
+def test_converts_slides_with_notes(tmp_path: Path) -> None:
+    request = _deck_request(tmp_path, DECK)
+    progress: list[tuple[int, int | None]] = []
+    context = ConversionContext(
+        workdir=request.workdir, report_progress=lambda c, t, _m: progress.append((c, t))
+    )
+    document = FakeEngine().convert(request, context)
+
+    assert document.page_count == 3
+    assert [(b.type, b.page, b.text) for b in document.blocks] == [
+        (BlockType.HEADING, 1, "# Intro"),
+        (BlockType.PARAGRAPH, 1, "Line one"),
+        (BlockType.PARAGRAPH, 1, "Line two"),
+        (BlockType.PARAGRAPH, 1, "Point"),
+        (BlockType.PARAGRAPH, 1, "Note A"),
+        (BlockType.PARAGRAPH, 1, "Note B"),
+        (BlockType.HEADING, 3, "# Data"),
+        (BlockType.PARAGRAPH, 3, "Year"),
+        (BlockType.PARAGRAPH, 3, "Value"),
+        (BlockType.PARAGRAPH, 3, "2025"),
+        (BlockType.PARAGRAPH, 3, "7"),
+    ]
+    assert [b.id for b in document.blocks] == [f"b{i}" for i in range(11)]
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_slide", 2)]
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_slide_range(tmp_path: Path) -> None:
+    request = _deck_request(tmp_path, DECK, pages=PageRange(first=3, last=3))
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert document.markdown.startswith("# Data\n\nYear")
+
+
+def test_format_it_cannot_read(tmp_path: Path) -> None:
+    request = _deck_request(tmp_path, DECK)
+    context = ConversionContext(workdir=request.workdir)
+    with pytest.raises(EngineError) as failed:
+        AltFakeEngine().convert(request, context)
+    assert failed.value.code == ErrorCode.UNSUPPORTED_FORMAT
+    other = request.model_copy(update={"source_format": "docx"})
+    with pytest.raises(EngineError) as unknown:
+        FakeEngine().convert(other, context)
+    assert unknown.value.code == ErrorCode.UNSUPPORTED_FORMAT
+
+
+def test_not_a_presentation(tmp_path: Path) -> None:
+    request = _deck_request(tmp_path, DECK)
+    request.input_path.write_bytes(b"PK not really")
+    with pytest.raises(EngineError) as failed:
+        FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+
+
 def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
-    assert AltFakeEngine().get_info().id == "fake-alt"
+    assert info.capabilities.formats == ("pdf", "pptx")
+    alt = AltFakeEngine().get_info()
+    assert alt.id == "fake-alt" and alt.capabilities.formats == ("pdf",)
 
 
 def test_prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

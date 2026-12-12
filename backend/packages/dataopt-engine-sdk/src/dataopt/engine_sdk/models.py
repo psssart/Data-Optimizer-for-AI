@@ -104,6 +104,9 @@ class Capabilities(BaseModel):
     """Blocks carry bounding boxes."""
     page_refs: bool = False
     """Blocks carry page numbers."""
+    formats: tuple[str, ...] = ("pdf",)
+    """Source formats the engine reads, by the application's format ids (``pdf``,
+    ``pptx``, ...). Engines that predate this field read PDF only."""
 
 
 class EngineInfo(BaseModel):
@@ -203,6 +206,14 @@ class ConvertRequest(BaseModel):
     workdir: Path
     """Empty directory for the engine's assets. Raw Markdown links resolve against it."""
     options: ConvertOptions = ConvertOptions()
+    source_format: str | None = None
+    """Format id of the input (one of ``Capabilities.formats``). ``None`` from callers
+    that predate it: the input is a PDF. See ``source_format_of``."""
+
+
+def source_format_of(request: ConvertRequest) -> str:
+    """The input's format id: the request's, else ``pdf`` (callers that predate it)."""
+    return request.source_format or "pdf"
 
 
 RESERVED_WORKDIR_NAMES = frozenset(

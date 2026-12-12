@@ -27,7 +27,7 @@ from dataopt.core.pipeline import (
 )
 from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import PageSpec, build_pdf
+from dataopt.core.testing import PageSpec, Slide, build_pdf, build_pptx
 from dataopt.core.workspace import output_key, workspace_for
 from dataopt.engine_sdk import ConvertOptions, ImageMode
 
@@ -345,6 +345,75 @@ def test_fallback_is_used_and_reported(university: Path, manager: EngineManager)
     assert result.raw_dir is not None
     run = json.loads((Path(result.raw_dir) / "run.json").read_text())
     assert run["requested_engine"] == "fake" and run["engine_id"] == "fake-alt"
+
+
+DECK = [
+    Slide(title="Overview", body=["First point"], notes="Say hello"),
+    Slide(title="Backup", body=["Spare numbers 42"], hidden=True),
+]
+
+
+@pytest.fixture
+def mixed(tmp_path: Path) -> Path:
+    """A PDF and a presentation."""
+    root = tmp_path / "Mixed"
+    root.mkdir()
+    (root / "Lecture1.pdf").write_bytes(build_pdf(DOCUMENTS["Lecture1.pdf"]))
+    (root / "Talk.pptx").write_bytes(build_pptx(DECK))
+    return root
+
+
+def _scan_mixed(root: Path) -> Manifest:
+    return scan_directory(root, root.parent / "Mixed_MD", ScanOptions())
+
+
+def test_presentation_is_converted_by_an_engine_that_reads_it(
+    mixed: Path, manager: EngineManager
+) -> None:
+    report = run_job(_scan_mixed(mixed), _options(), manager)
+    assert report.summary.converted == 2
+    talk = next(f for f in report.files if f.relative_path == "Talk.pptx")
+    assert talk.engine_id == "fake" and not talk.fallback_used and talk.page_count == 2
+    # Notes and hidden slides are content: they are in the Markdown.
+    assert (mixed.parent / "Mixed_MD" / "Talk.md").read_text() == (
+        "# Overview\n\nFirst point\n\nSay hello\n\n# Backup\n\nSpare numbers 42\n"
+    )
+    assert talk.raw_dir is not None
+    document = json.loads((Path(talk.raw_dir) / "document.json").read_text())
+    assert [b["page"] for b in document["blocks"]] == [1, 1, 1, 2, 2]
+
+
+def test_engine_that_cannot_read_a_format_fails_only_those_files(
+    mixed: Path, manager: EngineManager
+) -> None:
+    report = run_job(_scan_mixed(mixed), _options("fake-alt"), manager)
+    assert report.summary.converted == 1 and report.summary.failed == 1
+    talk = next(f for f in report.files if f.relative_path == "Talk.pptx")
+    assert talk.status is FileStatus.FAILED
+    assert talk.error is not None
+    assert talk.error.stage is Stage.SELECT_ENGINE and talk.error.code == "unsupported_format"
+    assert "reads PowerPoint files" in talk.error.message
+    assert [(a.engine_id, a.error.code if a.error else None) for a in talk.attempts] == [
+        ("fake-alt", "unsupported_format")
+    ]
+    assert not (mixed.parent / "Mixed_MD" / "Talk.md").exists()
+
+
+def test_fallback_that_reads_the_format_is_used_and_reported(
+    mixed: Path, manager: EngineManager
+) -> None:
+    options = JobOptions(engine="fake-alt", fallback_engines=["fake"])
+    report = run_job(_scan_mixed(mixed), options, manager)
+    assert report.summary.converted == 2 and report.summary.fallbacks == 1
+    lecture, talk = sorted(report.files, key=lambda f: f.relative_path)
+    assert lecture.engine_id == "fake-alt" and not lecture.fallback_used
+    assert talk.engine_id == "fake" and talk.fallback_used
+    assert [a.engine_id for a in talk.attempts] == ["fake-alt", "fake"]
+    (warning,) = talk.warnings
+    assert warning.code == "fallback_used"
+    assert "unsupported_format" in warning.message and "PowerPoint" in warning.message
+    # A fallback writes its own copy next to the requested engine's name.
+    assert talk.output_relative_path == "Talk.md"
 
 
 def test_unusable_engine_stops_before_any_file(university: Path, manager: EngineManager) -> None:
