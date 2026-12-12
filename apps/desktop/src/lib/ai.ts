@@ -1,5 +1,7 @@
 import type { AIRun, AIRunState, ParagraphStatus, ProviderConfig, Usage } from "@/api/client";
 
+import { withoutExtension } from "./formats";
+
 /** The one AI task so far. */
 export const AI_TASK = "compress";
 
@@ -149,7 +151,7 @@ export function defaultAIPath(
   task: string,
   variant?: string | null,
 ): string {
-  const base = file.replace(/\.pdf$/i, "") + (variant ? ` (${variant})` : "");
+  const base = withoutExtension(file) + (variant ? ` (${variant})` : "");
   const sep = output.includes("\\") && !output.includes("/") ? "\\" : "/";
   const root = output.replace(/[\\/]+$/, "");
   return `${root}${sep}${base.split("/").join(sep)}.${task}.md`;

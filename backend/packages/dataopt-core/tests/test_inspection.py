@@ -123,4 +123,5 @@ def test_monospace_lines_with_their_positions(make_pdf: MakePdf) -> None:
     assert result.baseline_text is not None
     page = result.baseline_text[0]
     assert page.text.split("\n")[1:3] == ["def f(x):", "return x"]
+    assert page.monospace is not None
     assert [(m.line, m.x, m.advance) for m in page.monospace] == [(1, 72.0, 6.0), (2, 96.0, 6.0)]

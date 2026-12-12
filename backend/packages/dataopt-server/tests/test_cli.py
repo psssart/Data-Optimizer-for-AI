@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import PageSpec, build_pdf, openai_stub
+from dataopt.core.testing import PageSpec, Slide, build_pdf, build_pptx, openai_stub
 from dataopt.server.cli import EXIT_OK, EXIT_PROBLEMS, EXIT_USAGE, _page_ranges, main
 
 TEXT = ["Some lecture text that is long enough to count as a text layer."]
@@ -61,6 +61,19 @@ def test_scan_inspect_reports_text_layers(university: Path, tmp_path: Path) -> N
     assert code == EXIT_OK
     assert "2 pages, partial text, no text on pages 1" in output
     assert "Pages: 5; text layer: 2 full, 1 partial, 0 none; 0 could not be opened" in output
+
+
+def test_scan_inspect_counts_slides_of_presentations(tmp_path: Path) -> None:
+    root = tmp_path / "Talks"
+    root.mkdir()
+    deck = [Slide(title="Intro"), Slide(title="Spare", hidden=True), Slide()]
+    (root / "talk.pptx").write_bytes(build_pptx(deck))
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert "talk.pptx" in output
+    assert "3 slides, partial text, no text on slides 3, hidden slides 2" in output
 
 
 def test_scan_json_output(university: Path, tmp_path: Path) -> None:
@@ -122,7 +135,7 @@ def test_broken_settings_are_a_usage_error(
 def test_settings_command(tmp_path: Path) -> None:
     code, output = run("settings", settings=tmp_path / "s.json")
     assert code == EXIT_OK
-    assert '"schema_version": 2' in output
+    assert '"schema_version": 3' in output
 
 
 @pytest.mark.parametrize(
@@ -353,7 +366,7 @@ def test_convert_prints_tokens_and_tokens_command(
     )
     assert code == EXIT_OK, output
     assert "  tokens (approx, approximate): converted " in output
-    assert " -> exported " in output and "; PDF text layer " in output
+    assert " -> exported " in output and "; source text " in output
 
     code, output = run("tokens", str(out_dir), settings=settings)
     assert code == EXIT_OK, output
@@ -556,7 +569,10 @@ def test_bench_verify_run_and_report(
     )  # fmt: skip
     assert code == EXIT_OK, output
     assert "Scored 1/1 documents" in output
-    assert json.loads(results.read_text())["documents"][0]["scores"]["text"]["recall"] == 1.0
+    assert (
+        json.loads(results.read_text(encoding="utf-8"))["documents"][0]["scores"]["text"]["recall"]
+        == 1.0
+    )
     assert not (root / "results").exists()
 
     code, output = run("bench", "report", str(results), str(results), settings=settings)

@@ -6,8 +6,15 @@ license = "MIT"
 requires-python = ">=3.11"
 # Marker is pinned: profiles map onto its modes, and the adapter walks its document tree
 # and renderers, which change between releases. No torch: layout and OCR run on ONNX
-# Runtime (Indra), the Surya VLM on a local llama.cpp server.
-dependencies = ["dataopt-engine-sdk", "marker-pdf==2.2.1"]
+# Runtime (Indra), the Surya VLM on a local llama.cpp server. Presentations are drawn into a
+# PDF first: python-pptx reads the slides, WeasyPrint (which needs the system's Pango library)
+# lays them out; the ranges are those of Marker's own `full` extra.
+dependencies = [
+    "dataopt-engine-sdk",
+    "marker-pdf==2.2.1",
+    "python-pptx>=1.0.2,<2",
+    "weasyprint>=63.1,<64",
+]
 
 [tool.uv.sources]
 dataopt-engine-sdk = { path = "../../dataopt-engine-sdk", editable = true }

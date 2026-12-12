@@ -27,8 +27,9 @@ from dataopt.engine_sdk.models import ConvertOptions
 
 APP_NAME = "data-optimizer-for-ai"
 SETTINGS_FILE_NAME = "settings.json"
-SCHEMA_VERSION = 2
-"""2: profile, OCR, images and device are stored per engine (``engine_settings``)."""
+SCHEMA_VERSION = 3
+"""2: profile, OCR, images and device are stored per engine (``engine_settings``).
+3: ``scan.extensions`` is ``null`` (every supported format) unless the user narrowed it."""
 
 
 class SettingsError(RuntimeError):
@@ -140,7 +141,10 @@ def load_settings(path: Path | None = None) -> Settings:
     version = data.get("schema_version") if isinstance(data, dict) else None
     if version == 1:
         data = _migrate_v1(data)
-        version = SCHEMA_VERSION
+        version = 2
+    if version == 2:
+        data = _migrate_v2(data)
+        version = 3
     if version != SCHEMA_VERSION:
         raise SettingsError(
             f"Settings file {path} has schema_version {version!r}; expected {SCHEMA_VERSION}."
@@ -165,7 +169,18 @@ def _migrate_v1(data: dict[str, Any]) -> dict[str, Any]:
             for spec in ENGINE_SPECS.values()
             if not spec.testing
         }
-    return {**data, "schema_version": SCHEMA_VERSION, "conversion": conversion}
+    return {**data, "schema_version": 2, "conversion": conversion}
+
+
+def _migrate_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 saved the scan extensions even when left at the default, PDF only, which
+    would hide every format added since. The old default becomes ``null`` (every supported
+    format); a list the user changed is kept."""
+    scan = dict(data.get("scan") or {})
+    extensions = scan.get("extensions")
+    if isinstance(extensions, list) and {str(e).lower() for e in extensions} <= {".pdf", "pdf"}:
+        scan.pop("extensions")
+    return {**data, "schema_version": 3, "scan": scan}
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:

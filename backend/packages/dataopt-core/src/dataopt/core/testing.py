@@ -116,3 +116,8 @@ def openai_stub(answer: Callable[[str], str]) -> Iterator[str]:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+from dataopt.core.testing_pptx import Slide, build_pptx  # noqa: E402
+
+__all__ = ["Code", "PageSpec", "Slide", "build_pdf", "build_pptx", "openai_stub"]

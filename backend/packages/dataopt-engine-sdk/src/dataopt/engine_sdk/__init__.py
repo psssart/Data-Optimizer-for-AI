@@ -35,6 +35,7 @@ from dataopt.engine_sdk.models import (
     ImageMode,
     OcrMode,
     PageRange,
+    source_format_of,
 )
 
 __all__ = [
@@ -65,4 +66,5 @@ __all__ = [
     "models_dir",
     "replace_image_links",
     "rewrite_image_links",
+    "source_format_of",
 ]

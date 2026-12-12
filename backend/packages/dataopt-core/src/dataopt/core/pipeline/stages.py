@@ -18,8 +18,10 @@ from urllib.parse import quote
 
 from dataopt.core.engines.client import WorkerCancelled, WorkerError
 from dataopt.core.engines.manager import UnknownEngineError
+from dataopt.core.engines.registry import ENGINE_SPECS
+from dataopt.core.formats import SourceFormat, inspect_document
 from dataopt.core.fsutil import atomic_write_bytes, atomic_write_text
-from dataopt.core.inspection import InspectionResult, InspectionStatus, inspect_pdf
+from dataopt.core.inspection import BaselineSource, InspectionResult, InspectionStatus
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
 from dataopt.core.optimize import (
     OptimizationMode,
@@ -43,6 +45,7 @@ from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
 from dataopt.core.workspace import Workspace, valid_variant
+from dataopt.engine_sdk.engine import ErrorCode
 from dataopt.engine_sdk.images import image_links, normalize_destination, rewrite_image_links
 from dataopt.engine_sdk.models import (
     RESERVED_WORKDIR_NAMES,
@@ -125,7 +128,7 @@ SKIP_REASONS: dict[str, str] = {
     "and so does a file with the name for this engine's copy, which the app has no record "
     "of.",
     "variant_name_taken": "The Markdown already exists, made by another engine, and the name "
-    "for this engine's copy belongs to another PDF.",
+    "for this engine's copy belongs to another source file.",
 }
 """Why a file was skipped, by ``skip_reason``."""
 
@@ -186,7 +189,7 @@ def choose_output(
 
 
 def _is_other_output(manifest: Manifest, entry: ManifestEntry, output_rel: str) -> bool:
-    """Another PDF of the input folder maps to this output path (any letter case)."""
+    """Another source file of the input folder maps to this output path (any letter case)."""
     wanted = output_rel.casefold()
     return any(
         e.output_relative_path.casefold() == wanted
@@ -199,7 +202,7 @@ def _is_other_output(manifest: Manifest, entry: ManifestEntry, output_rel: str) 
 
 
 def inspect_entry(entry: ManifestEntry, options: JobOptions) -> InspectionResult:
-    return inspect_pdf(
+    return inspect_document(
         entry.source_path,
         extract_text=True,
         min_chars_per_page=options.min_chars_per_page,
@@ -263,6 +266,60 @@ def plan_engines(options: JobOptions, info_of: Callable[[str], EngineInfo]) -> E
         infos[engine_id] = info
         notes.append(EngineNote(engine_id=engine_id, version=info.version, used=True))
     return EnginePlan(chain=chain, infos=infos, notes=notes)
+
+
+@dataclass
+class FileEngines:
+    """The engines of one file: the job's chain minus those that cannot read its format."""
+
+    chain: list[str]
+    skipped: list[EngineAttempt]
+    """One attempt, failed with ``unsupported_format``, per engine left out."""
+
+    def failure(self, fmt: SourceFormat) -> FileError:
+        """The error of a file no engine in the chain reads."""
+        tried = ", ".join(repr(a.engine_id) for a in self.skipped)
+        readers = [
+            spec.name
+            for spec in ENGINE_SPECS.values()
+            if not spec.testing and fmt.id in spec.capabilities.formats
+        ]
+        hint = (
+            f" Engines that read them: {', '.join(readers)}."
+            if readers
+            else " No installable engine reads them yet."
+        )
+        return FileError(
+            stage=Stage.SELECT_ENGINE,
+            code=ErrorCode.UNSUPPORTED_FORMAT.value,
+            message=f"None of the selected engines ({tried}) reads {fmt.name} files.{hint}",
+        )
+
+
+def engines_for(plan: EnginePlan, fmt: SourceFormat | None) -> FileEngines:
+    """Keep the engines that read ``fmt``, in order. Without a format, keep them all."""
+    if fmt is None:
+        return FileEngines(chain=list(plan.chain), skipped=[])
+    chain: list[str] = []
+    skipped: list[EngineAttempt] = []
+    for engine_id in plan.chain:
+        info = plan.infos[engine_id]
+        if fmt.id in info.capabilities.formats:
+            chain.append(engine_id)
+            continue
+        skipped.append(
+            EngineAttempt(
+                engine_id=engine_id,
+                duration_s=0.0,
+                error=FileError(
+                    stage=Stage.SELECT_ENGINE,
+                    code=ErrorCode.UNSUPPORTED_FORMAT.value,
+                    message=f"{info.name} cannot read {fmt.name} files",
+                    engine_id=engine_id,
+                ),
+            )
+        )
+    return FileEngines(chain=chain, skipped=skipped)
 
 
 # --- stage 5: convert -----------------------------------------------------------------
@@ -363,7 +420,8 @@ def save_raw(
     """Write the raw result next to the engine's assets, then move it into place.
 
     ``raw.md`` is the engine's Markdown, byte for byte. ``document.json`` holds the
-    blocks, ``baseline.json`` the PDF text layer and ``run.json`` the provenance.
+    blocks, ``baseline.json`` the source's own text (``source`` says which kind) and
+    ``run.json`` the provenance.
     An existing raw directory is replaced only after the new one is complete.
     """
     (workdir / RAW_MARKDOWN).write_text(document.markdown, encoding="utf-8")
@@ -371,7 +429,7 @@ def save_raw(
         document.model_dump_json(exclude={"markdown"}, indent=2), encoding="utf-8"
     )
     baseline = {
-        "source": "pdf_text_layer",
+        "source": inspection.baseline_source or BaselineSource.PDF_TEXT_LAYER,
         "pages": [p.model_dump() for p in inspection.baseline_text or []],
     }
     (workdir / BASELINE_JSON).write_text(

@@ -94,7 +94,7 @@ describe("applyEvent", () => {
 describe("skipText", () => {
   it("explains known reasons and passes others through", () => {
     expect(skipText("output_exists")).toContain("Overwrite");
-    expect(skipText("variant_name_taken")).toContain("another PDF");
+    expect(skipText("variant_name_taken")).toContain("another source file");
     expect(skipText("something new")).toBe("something new");
   });
 });

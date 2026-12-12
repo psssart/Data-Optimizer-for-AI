@@ -34,8 +34,9 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
+from dataopt.core.formats import FORMATS, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
-from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer, inspect_pdf
+from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.optimize import OptimizationMode, VerificationStatus
 from dataopt.core.pipeline import (
@@ -539,7 +540,7 @@ def _cmd_scan(args: argparse.Namespace, settings: Settings, out: TextIO) -> int:
     inspections: dict[str, DocumentProperties] = {}
     if args.inspect:
         for entry in manifest.entries:
-            result = inspect_pdf(
+            result = inspect_document(
                 entry.source_path,
                 extract_text=False,
                 min_chars_per_page=settings.inspection.min_chars_per_page,
@@ -610,10 +611,15 @@ def _render_tree(
 def _describe_properties(props: DocumentProperties) -> str:
     if props.status is not InspectionStatus.OK:
         return f"⚠ {props.status.value.replace('_', ' ')}"
-    pages = f"{props.page_count} page{'s' if props.page_count != 1 else ''}"
+    fmt = FORMATS.get(props.format or "")
+    unit = fmt.unit.value if fmt else "page"
+    pages = f"{props.page_count} {unit}{'s' if props.page_count != 1 else ''}"
     layer = _TEXT_LAYER_TEXT[props.text_layer] if props.text_layer else "empty"
     if props.text_layer is TextLayer.PARTIAL:
-        layer += f", no text on pages {_page_ranges(props.pages_without_text)}"
+        layer += f", no text on {unit}s {_page_ranges(props.pages_without_text)}"
+    hidden = [p.number for p in props.pages if p.hidden]
+    if hidden:
+        layer += f", hidden {unit}s {_page_ranges(hidden)}"
     return f"{pages}, {layer}"
 
 
@@ -1033,7 +1039,7 @@ def _token_line(t: TokenCounts) -> str:
     if t.optimized is not None:
         line += f" -> exported {t.exported:,}, saved {t.saved:,} ({t.reduction_percent:g} %)"
     if t.source is not None:
-        line += f"; PDF text layer {t.source:,}"
+        line += f"; source text {t.source:,}"
     return line
 
 
@@ -1071,7 +1077,9 @@ class _ProgressPrinter:
     def _finished(self, event: FileFinished) -> None:
         r = event.result
         if r.status is FileStatus.CONVERTED:
-            pages = f"{r.page_count} page{'s' if r.page_count != 1 else ''}"
+            fmt = format_of(r.relative_path)
+            unit = fmt.unit if fmt else "page"
+            pages = f"{r.page_count} {unit}{'s' if r.page_count != 1 else ''}"
             line = f"  converted -> {r.output_relative_path} ({r.engine_id} {r.engine_version}, "
             line += f"{pages}, {r.duration_s:.1f} s)"
         elif r.status is FileStatus.SKIPPED:

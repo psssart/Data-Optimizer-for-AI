@@ -6,7 +6,7 @@ data directory (``dataopt.core.workspace``): ``run.json`` (provenance), ``raw.md
 job reports written by the pipeline. Nothing is taken from
 the job database, so results converted by the CLI show up as well.
 
-The source PDF of a result is found through the job report named in ``run.json`` (its
+The source document of a result is found through the job report named in ``run.json`` (its
 ``input_root``), never through a path supplied by the caller.
 """
 
@@ -22,6 +22,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from dataopt.core.formats import PageUnit, format_of
 from dataopt.core.inspection import file_sha256
 from dataopt.core.optimize import (
     OptimizationRecord,
@@ -55,9 +56,9 @@ class ResultError(Exception):
 
 class SourceState(StrEnum):
     UNCHANGED = "unchanged"
-    """The PDF is the one that was converted (same SHA-256)."""
+    """The source is the one that was converted (same SHA-256)."""
     MODIFIED = "modified"
-    """The PDF changed after the conversion; the preview may not match."""
+    """The source changed after the conversion; the preview may not match."""
     MISSING = "missing"
     UNKNOWN = "unknown"
     """No job report, so the input folder is not known."""
@@ -77,6 +78,11 @@ class ResultSummary(BaseModel):
 
     relative_path: str
     """Source path relative to the input root (POSIX), e.g. ``Math/Calculus.pdf``."""
+    source_format: str | None = None
+    """The id of the source's format (``GET /formats``), from its extension; ``None`` when
+    no registered format has that extension any more."""
+    unit: PageUnit = PageUnit.PAGE
+    """What ``page_count`` and the blocks' ``page`` count: pages or slides."""
     variant: str | None = None
     """The engine id of ``Name (engine).md``, a conversion kept next to another engine's;
     ``None`` for ``Name.md``. A result is named by its source path and variant."""
@@ -107,7 +113,7 @@ class ResultDetail(ResultSummary):
     pipeline_warnings: list[PipelineWarning]
     """From the job report; empty when the report is gone."""
     source_path: str | None
-    """Absolute path of the source PDF, when the job report names the input folder."""
+    """Absolute path of the source document, when the job report names the input folder."""
     source_state: SourceState
     effective_engine_options: dict[str, Any]
     quality_report: QualityReport | None
@@ -251,8 +257,11 @@ def _summary(
         quality = read_report(raw_dir)
     if optimization is None:
         optimization = read_optimization(raw_dir)
+    fmt = format_of(relative.name)
     return ResultSummary(
         relative_path=str(relative),
+        source_format=fmt.id if fmt else None,
+        unit=fmt.unit if fmt else PageUnit.PAGE,
         variant=variant,
         output_relative_path=output_relative_path(str(relative), variant),
         raw_dir=str(raw_dir),
@@ -359,10 +368,11 @@ def stored_report(
     return report
 
 
-def source_pdf(
+def source_document(
     data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
-) -> Path:
-    """The source PDF of a converted file, as recorded by its job report."""
+) -> tuple[Path, str]:
+    """The source document of a converted file, as recorded by its job report, and its
+    media type (``application/octet-stream`` for an extension no format registers)."""
     workspace = _workspace(data_dir, output_root)
     relative = checked_relative_path(relative_path)
     record = _read_run(_raw_dir(workspace, relative, variant))
@@ -373,8 +383,9 @@ def source_pdf(
             f"The job report {record.job_id} is missing, so the source of {relative} is unknown.",
         )
     if not source.is_file():
-        raise ResultError("source_missing", f"The source PDF no longer exists: {source}")
-    return source
+        raise ResultError("source_missing", f"The source document no longer exists: {source}")
+    fmt = format_of(source.name)
+    return source, fmt.media_type if fmt else "application/octet-stream"
 
 
 IMAGE_TYPES: dict[str, str] = {

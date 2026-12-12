@@ -266,6 +266,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Formats
+         * @description The source formats the application converts. Which engines read each one is in
+         *     ``GET /engines`` (``capabilities.formats``).
+         */
+        get: operations["formats_api_v1_formats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -614,7 +635,8 @@ export interface paths {
         };
         /**
          * Result Source
-         * @description The source PDF of a converted file. Only the path recorded by its job is served.
+         * @description The source document of a converted file, served as its format's media type.
+         *     Only the path recorded by its job is served.
          */
         get: operations["result_source_api_v1_results_source_get"];
         put?: never;
@@ -932,6 +954,16 @@ export interface components {
              */
             providers: components["schemas"]["ProviderConfig"][];
         };
+        /**
+         * BaselineSource
+         * @description Where a document's baseline text comes from, and so what it can confirm.
+         *
+         *     The value is stored as ``source`` in ``baseline.json``. The checks and the
+         *     optimization word their findings after it, and use it to tell an empty page from
+         *     one whose text is unknown.
+         * @enum {string}
+         */
+        BaselineSource: "pdf_text_layer" | "pptx_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -939,6 +971,13 @@ export interface components {
              * @default false
              */
             bbox: boolean;
+            /**
+             * Formats
+             * @default [
+             *       "pdf"
+             *     ]
+             */
+            formats: string[];
             /**
              * Formulas
              * @default false
@@ -1166,6 +1205,8 @@ export interface components {
             encrypted: boolean;
             /** Error */
             error?: string | null;
+            /** Format */
+            format?: string | null;
             /**
              * Metadata
              * @default {}
@@ -1232,6 +1273,9 @@ export interface components {
             /**
              * @default {
              *       "bbox": false,
+             *       "formats": [
+             *         "pdf"
+             *       ],
              *       "formulas": false,
              *       "gpu": false,
              *       "images": false,
@@ -1481,6 +1525,8 @@ export interface components {
             /** Relative Path */
             relative_path: string;
             status: components["schemas"]["CheckStatus"] | null;
+            /** @default page */
+            unit: components["schemas"]["PageUnit"];
             /** Variant */
             variant?: string | null;
         };
@@ -1641,7 +1687,7 @@ export interface components {
             not_counted: number;
             /**
              * Note
-             * @default Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the PDF's own text layer; pages without one (scanned pages) add nothing to it.
+             * @default Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes; PDF pages without a text layer (scanned pages) add nothing to it.
              */
             note: string;
             /** Output Root */
@@ -1685,6 +1731,23 @@ export interface components {
              * Format: path
              */
             target: string;
+        };
+        /**
+         * FormatInfo
+         * @description A source format as the API lists it (``SourceFormat`` without its inspector).
+         */
+        FormatInfo: {
+            /** Extensions */
+            extensions: string[];
+            /** Id */
+            id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Previewable */
+            previewable: boolean;
+            unit: components["schemas"]["PageUnit"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1733,6 +1796,7 @@ export interface components {
         };
         /** InspectionResult */
         InspectionResult: {
+            baseline_source?: components["schemas"]["BaselineSource"] | null;
             /** Baseline Text */
             baseline_text?: components["schemas"]["PageText"][] | null;
             properties: components["schemas"]["DocumentProperties"];
@@ -1749,7 +1813,7 @@ export interface components {
          * InspectionStatus
          * @enum {string}
          */
-        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable";
+        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable" | "unsupported";
         /**
          * InstallAction
          * @enum {string}
@@ -2202,6 +2266,11 @@ export interface components {
             has_text: boolean;
             /** Height Pt */
             height_pt: number;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
             /** Number */
             number: number;
             /** Width Pt */
@@ -2230,16 +2299,19 @@ export interface components {
         };
         /** PageText */
         PageText: {
-            /**
-             * Monospace
-             * @default []
-             */
-            monospace: components["schemas"]["MonospaceLine"][];
+            /** Monospace */
+            monospace?: components["schemas"]["MonospaceLine"][] | null;
             /** Number */
             number: number;
             /** Text */
             text: string;
         };
+        /**
+         * PageUnit
+         * @description What a format's numbered units are called. Blocks' ``page`` counts them.
+         * @enum {string}
+         */
+        PageUnit: "page" | "slide";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */
@@ -2441,6 +2513,8 @@ export interface components {
             requested_engine: string;
             /** Segments */
             segments: components["schemas"]["MarkdownSegment"][];
+            /** Source Format */
+            source_format?: string | null;
             /**
              * Source Modified At
              * Format: date-time
@@ -2451,6 +2525,8 @@ export interface components {
             /** Source Size Bytes */
             source_size_bytes: number | null;
             source_state: components["schemas"]["SourceState"];
+            /** @default page */
+            unit: components["schemas"]["PageUnit"];
             /** Variant */
             variant?: string | null;
         };
@@ -2486,6 +2562,8 @@ export interface components {
             relative_path: string;
             /** Requested Engine */
             requested_engine: string;
+            /** Source Format */
+            source_format?: string | null;
             /**
              * Source Modified At
              * Format: date-time
@@ -2493,6 +2571,8 @@ export interface components {
             source_modified_at: string;
             /** Source Size Bytes */
             source_size_bytes: number | null;
+            /** @default page */
+            unit: components["schemas"]["PageUnit"];
             /** Variant */
             variant?: string | null;
         };
@@ -2503,13 +2583,8 @@ export interface components {
         RunStatus: "completed" | "cancelled" | "failed";
         /** ScanOptions */
         ScanOptions: {
-            /**
-             * Extensions
-             * @default [
-             *       ".pdf"
-             *     ]
-             */
-            extensions: string[];
+            /** Extensions */
+            extensions?: string[] | null;
             /**
              * Follow Symlinks
              * @default false
@@ -2581,9 +2656,6 @@ export interface components {
             inspection: components["schemas"]["InspectionSettings"];
             /**
              * @default {
-             *       "extensions": [
-             *         ".pdf"
-             *       ],
              *       "follow_symlinks": false,
              *       "skip_hidden": true
              *     }
@@ -2591,7 +2663,7 @@ export interface components {
             scan: components["schemas"]["ScanOptions"];
             /**
              * Schema Version
-             * @default 2
+             * @default 3
              */
             schema_version: number;
             /**
@@ -3712,6 +3784,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    formats_api_v1_formats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormatInfo"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -5067,7 +5186,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "application/pdf": string;
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
                 };
             };
             /** @description Bad Request */

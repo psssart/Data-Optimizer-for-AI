@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { baseName, formatDuration, humanSize, plural, suggestOutputDir } from "./format";
+import { FORMATS } from "./testFormats";
 
 describe("format helpers", () => {
   it("formats sizes", () => {
@@ -15,11 +16,14 @@ describe("format helpers", () => {
   });
 
   it("suggests a sibling output folder", () => {
-    expect(suggestOutputDir("/home/me/University/")).toBe("/home/me/University_MD");
-    expect(suggestOutputDir("C:\\Docs\\University")).toBe("C:\\Docs\\University_MD");
-    expect(suggestOutputDir("/home/me/Docs/Lecture.PDF")).toBe("/home/me/Docs_MD");
-    expect(suggestOutputDir("C:\\Docs\\a.pdf")).toBe("C:\\Docs_MD");
-    expect(suggestOutputDir("  ")).toBe("");
+    expect(suggestOutputDir("/home/me/University/", FORMATS)).toBe("/home/me/University_MD");
+    expect(suggestOutputDir("C:\\Docs\\University", FORMATS)).toBe("C:\\Docs\\University_MD");
+    expect(suggestOutputDir("/home/me/Docs/Lecture.PDF", FORMATS)).toBe("/home/me/Docs_MD");
+    expect(suggestOutputDir("C:\\Docs\\a.pdf", FORMATS)).toBe("C:\\Docs_MD");
+    expect(suggestOutputDir("/home/me/Docs/Talk.pptx", FORMATS)).toBe("/home/me/Docs_MD");
+    // A folder with a dot in its name is still a folder.
+    expect(suggestOutputDir("/home/me/v1.2", FORMATS)).toBe("/home/me/v1.2_MD");
+    expect(suggestOutputDir("  ", FORMATS)).toBe("");
   });
 
   it("takes base names of POSIX and Windows paths", () => {

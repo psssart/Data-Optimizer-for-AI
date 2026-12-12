@@ -197,6 +197,8 @@ class RunRecord(BaseModel):
     page_count: int
     text_layer: TextLayer | None
     pages_without_text: list[int]
+    """Pages whose text the baseline cannot give (no text layer). An empty page of an
+    exact baseline (a blank slide) is not listed."""
     requested_engine: str
     engine_id: str
     engine_version: str

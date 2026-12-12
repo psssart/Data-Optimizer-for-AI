@@ -61,7 +61,7 @@ export function TokensSection({
   const rows: [string, string, string?][] = t
     ? [
         [
-          "Source (PDF text layer)",
+          "Source text",
           t.source_files ? formatTokens(t.source) : "—",
           `${plural(t.source_files, "file")}` +
             (t.source_pages_without_text

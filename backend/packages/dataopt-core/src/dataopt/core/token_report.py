@@ -29,8 +29,9 @@ ESTIMATE_NOTE = (
     "Token counts are estimates made locally on the text alone, not usage measured by a "
     "provider's API: a request adds instructions and message formatting, and providers "
     "may count differently. Saved tokens compare the exported Markdown with the raw "
-    "conversion. The source is the PDF's own text layer; pages without one (scanned "
-    "pages) add nothing to it."
+    "conversion. The source is the file's own text: a PDF's text layer, a presentation's "
+    "slide text and speaker notes; PDF pages without a text layer (scanned pages) add "
+    "nothing to it."
 )
 
 
@@ -49,7 +50,7 @@ class FolderTokenTotals(BaseModel):
     files: int
     """Files counted."""
     source: int
-    """PDF text layers of the files that have one stored."""
+    """Source texts (PDF text layers, slide text) of the files that have one stored."""
     source_files: int
     source_pages_without_text: int
     raw: int
@@ -188,7 +189,7 @@ def markdown_section(report: FolderTokenReport) -> list[str]:
     lines += [
         "| | Estimated tokens |",
         "|---|---:|",
-        f"| Source (PDF text layer, {t.source_files} files) | {source} |",
+        f"| Source text ({t.source_files} files) | {source} |",
         f"| Converted Markdown | {_number(t.raw)} |",
         f"| Exported Markdown ({t.optimized_files} optimized) | {_number(t.exported)} |",
         f"| Saved by optimization | {_number(t.saved)} ({t.reduction_percent:g} %) |",

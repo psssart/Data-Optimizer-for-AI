@@ -75,7 +75,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.fake",
             distribution="dataopt-engine-fake",
             testing=True,
-            capabilities=Capabilities(page_refs=True),
+            capabilities=Capabilities(page_refs=True, formats=("pdf", "pptx")),
         ),
         EngineSpec(
             id="docling",
@@ -86,7 +86,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
+            # Presentations go through Docling's PowerPoint backend, without models.
+            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
+                update={"formats": ("pdf", "pptx")}
+            ),
             settings=DOCLING_SETTINGS,
         ),
         EngineSpec(
@@ -102,7 +105,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/opendatalab/MinerU",
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
-            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
+            # Presentations go through MinerU's own PowerPoint reader, without models.
+            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
+                update={"formats": ("pdf", "pptx")}
+            ),
             settings=MINERU_SETTINGS,
         ),
         EngineSpec(
@@ -114,7 +120,9 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=False,
             homepage="https://github.com/datalab-to/marker",
             size_estimate=int(2.4 * GB),
-            capabilities=_DOCUMENT_ENGINE,
+            # Presentations are drawn into a PDF (python-pptx and WeasyPrint), a page per
+            # slide with the notes after it, then read as one.
+            capabilities=_DOCUMENT_ENGINE.model_copy(update={"formats": ("pdf", "pptx")}),
             settings=MARKER_SETTINGS,
         ),
     ]

@@ -86,6 +86,7 @@ describe("ai", () => {
     expect(defaultAIPath("/out", "Lecture1.pdf", "compress", "marker")).toBe(
       "/out/Lecture1 (marker).compress.md",
     );
+    expect(defaultAIPath("/out", "Talks/Q3.pptx", "compress")).toBe("/out/Talks/Q3.compress.md");
   });
 });
 

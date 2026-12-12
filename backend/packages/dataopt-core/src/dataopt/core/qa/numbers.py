@@ -1,7 +1,8 @@
-"""Numeric values: are the numbers in the PDF text layer still in the Markdown?
+"""Numeric values: are the numbers of the source's own text still in the Markdown?
 
 A changed digit is the most damaging conversion error that text coverage cannot see:
-the words around it are all there. This check compares the numbers themselves.
+the words around it are all there. This check compares the numbers themselves with the
+baseline (the PDF text layer, or a presentation's slide text; "PDF text" below).
 
 What a number is: a run of digits, with ``.`` between digit runs kept (``3.14``,
 ``24.09.2026``) and ``,`` kept only as a thousands separator (``12,345`` is read as
@@ -42,6 +43,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.latex import MATH
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -247,14 +249,16 @@ class NumericCheck:
 
         findings: list[Finding] = []
         if unverifiable:
-            findings.append(_no_text_layer(unverifiable, has_baseline=bool(data.baseline)))
+            findings.append(
+                _no_text_layer(unverifiable, data.source, has_baseline=bool(data.baseline))
+            )
         for page in pages:
             page.status = _page_status(page)
             unexpected = _unexpected(segment_text.get(page.number), page)
-            findings.extend(_page_findings(page, unexpected))
+            findings.extend(_page_findings(page, unexpected, data.source.unit))
         charts = [p for p in pages if p.in_charts_total]
         if charts:
-            findings.append(_chart_note(charts))
+            findings.append(_chart_note(charts, data.source.unit))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -280,7 +284,7 @@ class NumericCheck:
             id=self.id,
             title=self.title,
             status=worst([p.status for p in page_checks]),
-            summary=_summary(compared, missing, in_charts, len(pages), unverifiable),
+            summary=_summary(compared, missing, in_charts, len(pages), unverifiable, data.source),
             metrics={
                 "numbers_total": total,
                 "numbers_found": compared - missing - in_charts,
@@ -388,7 +392,7 @@ def _misread(key: str, candidates: list[str]) -> str | None:
     return None
 
 
-def _page_findings(page: _Page, unexpected: list[str]) -> list[Finding]:
+def _page_findings(page: _Page, unexpected: list[str], unit: str) -> list[Finding]:
     if not page.missing_total:
         return []
     status = CheckStatus.FAIL if page.status is CheckStatus.FAIL else CheckStatus.WARN
@@ -416,7 +420,7 @@ def _page_findings(page: _Page, unexpected: list[str]) -> list[Finding]:
                 status=status,
                 page=page.number,
                 message=f"{len(axis)} evenly spaced numbers, probably chart axis labels, "
-                "are not in the Markdown, and the engine kept no picture on this page: "
+                f"are not in the Markdown, and the engine kept no picture on this {unit}: "
                 "the chart may be lost.",
                 excerpt=_context(page.text, span),
             )
@@ -450,20 +454,20 @@ def _page_findings(page: _Page, unexpected: list[str]) -> list[Finding]:
                 status=status,
                 page=page.number,
                 message=f"{len(findings) - MAX_FINDINGS_PER_PAGE} more missing numbers "
-                "on this page are not listed.",
+                f"on this {unit} are not listed.",
             )
         )
     return shown
 
 
-def _chart_note(pages: list[_Page]) -> Finding:
+def _chart_note(pages: list[_Page], unit: str) -> Finding:
     count = sum(p.in_charts_total for p in pages)
-    where = page_list_text([p.number for p in pages])
+    where = page_list_text([p.number for p in pages], unit)
     return Finding(
         code="numbers_in_charts",
         status=CheckStatus.PASS,
         message=f"{count} numbers on {where[0].lower()}{where[1:]} are not in the Markdown "
-        "but read like chart axis labels (evenly spaced values) on pages where the engine "
+        f"but read like chart axis labels (evenly spaced values) on {unit}s where the engine "
         "kept a picture. Check the picture if the values matter.",
     )
 
@@ -479,9 +483,9 @@ def _context(text: str, number: _Number) -> str:
     return f"{prefix}{before} [{value}] {after}{suffix}".strip()
 
 
-def _no_text_layer(pages: list[int], *, has_baseline: bool) -> Finding:
+def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bool) -> Finding:
     if not has_baseline:
-        message = "The PDF text layer was not stored, so numbers cannot be compared."
+        message = f"The {source.text} was not stored, so numbers cannot be compared."
     else:
         message = (
             f"{page_list_text(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
@@ -491,16 +495,24 @@ def _no_text_layer(pages: list[int], *, has_baseline: bool) -> Finding:
 
 
 def _summary(
-    compared: int, missing: int, in_charts: int, checked: int, unverifiable: list[int]
+    compared: int,
+    missing: int,
+    in_charts: int,
+    checked: int,
+    unverifiable: list[int],
+    source: BaselineSource,
 ) -> str:
     if not checked:
+        if source.exact:
+            return f"The {source.text} was not stored, so numbers cannot be compared."
         return "No page has a text layer to compare numbers with."
+    where = f"in the {source.text}"
     if not compared:
-        text = "No numbers of two or more digits in the PDF text"
+        text = f"No numbers of two or more digits {where}"
     elif missing:
-        text = f"{missing} of {compared} numbers in the PDF text not found in the Markdown"
+        text = f"{missing} of {compared} numbers {where} not found in the Markdown"
     else:
-        text = f"All {compared - in_charts} numbers in the PDF text found in the Markdown"
+        text = f"All {compared - in_charts} numbers {where} found in the Markdown"
     if in_charts:
         text += f" ({in_charts} more probably in charts kept as pictures)"
     if unverifiable:

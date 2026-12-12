@@ -43,7 +43,7 @@ class Finding(BaseModel):
     page: int | None = None
     """1-based source page, when the finding belongs to one."""
     excerpt: str | None = None
-    """Source text the finding is about (from the PDF text layer), shortened."""
+    """Source text the finding is about (from the baseline), shortened."""
 
 
 class PageCheck(BaseModel):

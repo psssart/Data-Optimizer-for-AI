@@ -271,7 +271,7 @@ export function QualityScreen({
     <div className="grid gap-4">
       <ScreenHeader
         title="Quality Report"
-        description="Converted files compared with their PDF text layer. A pass is not proof of a lossless conversion."
+        description="Converted files compared with their source text. A pass is not proof of a lossless conversion."
       />
 
       <div className="grid gap-1.5">
@@ -338,7 +338,7 @@ export function QualityScreen({
                   onClick={recheckStale}
                   title={
                     "Check the files never checked, or checked by an older version of the " +
-                    "checks, against their PDFs again"
+                    "checks, against their source files again"
                   }
                 >
                   <RotateCw />
@@ -671,7 +671,7 @@ function FileRow({
           <span className="break-all">{resultLabel(file.relative_path, file.variant)}</span>
         </button>
         <div className="mt-0.5 pl-[18px] text-xs text-muted-foreground">
-          {plural(file.page_count, "page")} · {file.engine_id}
+          {plural(file.page_count, file.unit)} · {file.engine_id}
         </div>
       </td>
       <td className="px-3 py-2">

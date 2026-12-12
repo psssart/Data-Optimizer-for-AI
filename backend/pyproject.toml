@@ -68,7 +68,7 @@ module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["docling", "docling.*", "docling_core", "docling_core.*", "torch", "torch.*"]
+module = ["docling", "docling.*", "docling_core", "docling_core.*", "torch", "torch.*", "pptx", "pptx.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -76,7 +76,7 @@ module = ["mineru", "mineru.*", "docvortex", "docvortex.*", "loguru", "loguru.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["marker", "marker.*", "surya", "surya.*", "indra_ocr", "indra_ocr.*", "huggingface_hub", "huggingface_hub.*"]
+module = ["marker", "marker.*", "surya", "surya.*", "indra_ocr", "indra_ocr.*", "huggingface_hub", "huggingface_hub.*", "weasyprint", "weasyprint.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

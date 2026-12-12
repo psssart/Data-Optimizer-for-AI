@@ -29,6 +29,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.latex import MathSpan, math_spans, problems, symbols
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -111,7 +112,7 @@ class FormulaCheck:
         findings: list[Finding] = []
         for page in ordered:
             page.status = _page_status(page)
-            findings.extend(_page_findings(page))
+            findings.extend(_page_findings(page, data.source))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         formulas = [f for p in ordered for f in p.formulas]
@@ -123,7 +124,7 @@ class FormulaCheck:
             id=self.id,
             title=self.title,
             status=worst(statuses) if statuses else CheckStatus.PASS,
-            summary=_summary(outcomes, errors, pictures, ordered),
+            summary=_summary(outcomes, errors, pictures, ordered, data.source),
             metrics={
                 "formulas": len(formulas),
                 "formulas_compared": outcomes["matched"] + outcomes["differs"],
@@ -254,7 +255,7 @@ def _page_status(page: _Page) -> CheckStatus:
     return CheckStatus.PASS
 
 
-def _page_findings(page: _Page) -> list[Finding]:
+def _page_findings(page: _Page, source: BaselineSource) -> list[Finding]:
     status = CheckStatus.FAIL if page.status is CheckStatus.FAIL else CheckStatus.WARN
     findings: list[Finding] = []
     if page.pictures:
@@ -289,7 +290,7 @@ def _page_findings(page: _Page) -> list[Finding]:
                     code="formula_differs",
                     status=status,
                     page=page.number,
-                    message=_differs_message(formula),
+                    message=_differs_message(formula, source),
                     excerpt=_shorten(formula.span.source),
                 )
             )
@@ -302,7 +303,7 @@ def _page_findings(page: _Page) -> list[Finding]:
                 status=status,
                 page=page.number,
                 message=f"{len(findings) - MAX_FINDINGS_PER_PAGE} more formula findings on "
-                "this page are not listed.",
+                f"this {source.unit} are not listed.",
             )
         )
     if unverified:
@@ -312,19 +313,20 @@ def _page_findings(page: _Page) -> list[Finding]:
                 status=CheckStatus.UNVERIFIABLE,
                 page=page.number,
                 message=f"{unverified} formula{'s' if unverified > 1 else ''} could not be "
-                "compared: most of the symbols are not in the PDF text here (the formula may "
-                "be a picture in the PDF, or not from this page).",
+                f"compared: most of the symbols are not in the {source.text} here (the "
+                f"formula may be a picture in the source, or not from this {source.unit}).",
             )
         )
     return shown
 
 
-def _differs_message(formula: _Formula) -> str:
+def _differs_message(formula: _Formula, source: BaselineSource) -> str:
     has = _symbol_list(formula.missing)
-    text = f"The formula has {has}, which the PDF text here does not have"
+    text = f"The formula has {has}, which the {source.text} here does not have"
     if formula.instead:
-        text += f"; the PDF text has {_symbol_list(formula.instead)}"
-    return f"{text}. PDF text: “{_shorten(formula.pdf_excerpt)}”"
+        text += f"; the {source.text} has {_symbol_list(formula.instead)}"
+    name = source.text[0].upper() + source.text[1:]
+    return f"{text}. {name}: “{_shorten(formula.pdf_excerpt)}”"
 
 
 def _symbol_list(counts: Counter[str]) -> str:
@@ -339,7 +341,13 @@ def _shorten(text: str) -> str:
     return text if len(text) <= EXCERPT_CHARS else text[: EXCERPT_CHARS - 1] + "…"
 
 
-def _summary(outcomes: Counter[str], errors: int, pictures: int, pages: list[_Page]) -> str:
+def _summary(
+    outcomes: Counter[str],
+    errors: int,
+    pictures: int,
+    pages: list[_Page],
+    source: BaselineSource,
+) -> str:
     total = sum(outcomes.values())
     if not total and not pictures:
         return "No formulas in the Markdown."
@@ -349,16 +357,17 @@ def _summary(outcomes: Counter[str], errors: int, pictures: int, pages: list[_Pa
         if outcomes["differs"]:
             parts.append(
                 f"{outcomes['differs']} of {compared} compared formulas may differ from "
-                "the PDF text"
+                f"the {source.text}"
             )
         else:
-            parts.append(f"All {compared} compared formulas match the PDF text")
+            parts.append(f"All {compared} compared formulas match the {source.text}")
     elif total:
-        parts.append(f"{total} formulas, none long enough to compare or with PDF text")
+        parts.append(f"{total} formulas, none long enough to compare or with {source.text}")
     if errors:
         parts.append(f"{errors} with LaTeX errors")
     if pictures:
-        where = page_list_text(sorted({p.number for p in pages if p.pictures and p.number}))
+        numbers = sorted({p.number for p in pages if p.pictures and p.number})
+        where = page_list_text(numbers, source.unit)
         parts.append(f"{pictures} formulas are pictures ({where[0].lower()}{where[1:]})")
     unverified = outcomes["unverified"] + outcomes["no_text"]
     if unverified:

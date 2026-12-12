@@ -86,7 +86,7 @@ def test_lost_indentation() -> None:
     result = _check(_input(_fence([line.strip() for line in PYTHON]), {1: PDF}))
     assert result.status is CheckStatus.WARN
     assert _codes(result) == ["code_indentation_lost"]
-    assert "indents its lines by up to 8 characters, the Markdown not at all" in (
+    assert "are indented by up to 8 characters, in the Markdown not at all" in (
         result.findings[0].message
     )
     assert result.summary.endswith("Indentation wrong in 1 listing.")
@@ -207,7 +207,7 @@ def test_no_code() -> None:
     result = _check(_input(_fence(["x = 1"]), {1: ["x = 1"]}))
     assert result.status is CheckStatus.PASS
     assert result.summary == (
-        "No code in the PDF's text layer (set in a monospace font); 1 code block in the "
+        "No code in the PDF text (set in a monospace font); 1 code block in the "
         "Markdown not compared."
     )
 

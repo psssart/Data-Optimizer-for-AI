@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  fileCountText,
+  formatNames,
+  formatOfPath,
+  isDocumentPath,
+  isPreviewable,
+  pickerFilters,
+  withoutExtension,
+} from "./formats";
+import { FORMATS } from "./testFormats";
+
+describe("source formats", () => {
+  it("finds a file's format by extension, in any case", () => {
+    expect(formatOfPath("/a/Talk.PPTX", FORMATS)?.id).toBe("pptx");
+    expect(formatOfPath("C:\\a\\b.pdf ", FORMATS)?.id).toBe("pdf");
+    expect(formatOfPath("/a/.pdf", FORMATS)).toBeNull();
+    expect(formatOfPath("/a/notes.txt", FORMATS)).toBeNull();
+    expect(isDocumentPath("/a/folder", FORMATS)).toBe(false);
+    expect(isDocumentPath("/a/b.pdf", null)).toBe(false);
+  });
+
+  it("names the formats for sentences", () => {
+    expect(formatNames(FORMATS)).toBe("PDF or PowerPoint");
+    expect(formatNames(FORMATS.slice(0, 1))).toBe("PDF");
+    expect(formatNames([...FORMATS, { ...FORMATS[1]!, id: "docx", name: "Word" }], "and")).toBe(
+      "PDF, PowerPoint and Word",
+    );
+    expect(formatNames(null)).toBe("document");
+  });
+
+  it("builds a file dialog filter from the list", () => {
+    expect(pickerFilters(FORMATS)).toEqual([
+      { name: "PDF and PowerPoint", extensions: ["pdf", "PDF", "pptx", "PPTX"] },
+    ]);
+    expect(pickerFilters(null)).toBeUndefined();
+  });
+
+  it("drops a source path's extension", () => {
+    expect(withoutExtension("Math/Calculus.pdf")).toBe("Math/Calculus");
+    expect(withoutExtension("v1.2/Talk.pptx")).toBe("v1.2/Talk");
+    expect(withoutExtension("v1.2/README")).toBe("v1.2/README");
+  });
+
+  it("counts files by format", () => {
+    expect(fileCountText(["a.pdf", "b/c.PDF"], FORMATS)).toBe("2 PDF files");
+    expect(fileCountText(["a.pptx"], FORMATS)).toBe("1 PowerPoint file");
+    expect(fileCountText(["a.pdf", "b.pptx", "c.pdf"], FORMATS)).toBe(
+      "3 files (2 PDF, 1 PowerPoint)",
+    );
+    expect(fileCountText([], FORMATS)).toBe("0 files");
+    expect(fileCountText(["a.pdf"], null)).toBe("1 file");
+  });
+
+  it("previews only formats the backend marks previewable", () => {
+    expect(isPreviewable("pdf", FORMATS)).toBe(true);
+    expect(isPreviewable("pptx", FORMATS)).toBe(false);
+    expect(isPreviewable("pptx", null)).toBe(false);
+    expect(isPreviewable(null, FORMATS)).toBe(true);
+  });
+});

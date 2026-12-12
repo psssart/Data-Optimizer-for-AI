@@ -3,7 +3,7 @@
 Every check reads the same :class:`QaInput`, built only from files the pipeline
 stores with the raw output (``raw.md``, ``document.json``, ``baseline.json``,
 ``run.json``). Checks can therefore be re-run at any time, without the engine and
-without the PDF, and give the same result.
+without the source file, and give the same result.
 
 Checks never change the Markdown. They report ``pass``, ``warn``, ``fail`` or
 ``unverifiable`` and leave the decision to people.
@@ -23,11 +23,12 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from dataopt.core.fsutil import atomic_write_text
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityReport, worst
 from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 5
+QA_VERSION = 6
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"
@@ -44,15 +45,19 @@ class QaInput:
     """The engine's Markdown, exactly as converted."""
     blocks: list[Block]
     baseline: dict[int, str]
-    """PDF text layer per 1-based page. Empty when the text layer was not extracted."""
+    """The source's own text per 1-based page (the PDF text layer, a slide's text...).
+    Empty when it was not extracted."""
     page_count: int
     pages_without_text: frozenset[int] = frozenset()
+    """Pages whose text the baseline cannot give (``RunRecord.pages_without_text``)."""
+    source: BaselineSource = BaselineSource.PDF_TEXT_LAYER
+    """What the baseline is; findings are worded after it."""
     converted_pages: frozenset[int] | None = None
     """Pages the engine was asked to convert; ``None`` means all of them."""
     monospace: dict[int, dict[int, tuple[float, float]]] | None = None
     """Lines of the text layer set in a monospace font, per page: ``{line index: (x,
-    advance)}`` (``dataopt.core.inspection.MonospaceLine``). ``None`` when the stored
-    baseline predates font information."""
+    advance)}`` (``dataopt.core.inspection.MonospaceLine``). ``None`` when the baseline
+    records no fonts (a presentation) or predates font information."""
     hidden_blocks: list[Block] = field(init=False)
     """Blocks the engine left out of the Markdown on purpose (``in_markdown: false``)."""
 
@@ -150,9 +155,10 @@ def load_input(raw_dir: Path) -> QaInput:
                 }
                 for p in pages
             }
-            if pages and all("monospace" in p for p in pages)
+            if pages and all(p.get("monospace") is not None for p in pages)
             else None
         )
+        source = BaselineSource(baseline_data.get("source", BaselineSource.PDF_TEXT_LAYER))
         page_count = int(run["page_count"])
         pages_without_text = frozenset(int(p) for p in run.get("pages_without_text", []))
         page_range = ((run.get("options") or {}).get("convert") or {}).get("pages")
@@ -169,6 +175,7 @@ def load_input(raw_dir: Path) -> QaInput:
         baseline=baseline,
         page_count=page_count,
         pages_without_text=pages_without_text,
+        source=source,
         converted_pages=converted,
         monospace=monospace,
     )
@@ -193,10 +200,11 @@ def read_report(raw_dir: Path) -> QualityReport | None:
         return None
 
 
-def page_list_text(pages: list[int]) -> str:
-    """``Page 3`` or ``Pages 2-4, 7`` (``pages`` ascending)."""
+def page_list_text(pages: list[int], unit: str = "page") -> str:
+    """``Page 3`` or ``Pages 2-4, 7`` (``pages`` ascending; ``unit`` names them)."""
+    name = unit.capitalize()
     if len(pages) == 1:
-        return f"Page {pages[0]}"
+        return f"{name} {pages[0]}"
     ranges: list[str] = []
     start = prev = pages[0]
     for page in [*pages[1:], None]:
@@ -206,4 +214,4 @@ def page_list_text(pages: list[int]) -> str:
         ranges.append(str(start) if start == prev else f"{start}-{prev}")
         if page is not None:
             start = prev = page
-    return "Pages " + ", ".join(ranges)
+    return f"{name}s " + ", ".join(ranges)

@@ -9,7 +9,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
-import type { ApiClient, MarkdownSegment } from "@/api/client";
+import type { ApiClient, MarkdownSegment, PageUnit } from "@/api/client";
 import { assetPath, segmentForPage } from "@/lib/preview";
 import { cn } from "@/lib/utils";
 
@@ -35,13 +35,17 @@ export function MarkdownView({
   assets,
   onPageChange,
   onPageClick,
+  unit = "page",
   ref,
 }: {
   segments: MarkdownSegment[];
   mode: MarkdownMode;
   assets: AssetSource;
   onPageChange: (page: number) => void;
-  onPageClick: (page: number) => void;
+  /** Shows the page in the source; without it page markers are plain labels. */
+  onPageClick?: (page: number) => void;
+  /** What the source's numbered units are called. */
+  unit?: PageUnit;
   ref?: Ref<PageScroller>;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,7 +86,7 @@ export function MarkdownView({
           }}
           className="px-4 pb-2"
         >
-          <PageMarker page={segment.page} onClick={onPageClick} />
+          <PageMarker page={segment.page} unit={unit} onClick={onPageClick} />
           {mode === "source" ? (
             <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {segment.markdown}
@@ -96,20 +100,34 @@ export function MarkdownView({
   );
 }
 
-function PageMarker({ page, onClick }: { page: number | null; onClick: (page: number) => void }) {
+function PageMarker({
+  page,
+  unit,
+  onClick,
+}: {
+  page: number | null;
+  unit: PageUnit;
+  onClick?: (page: number) => void;
+}) {
   if (page == null) {
-    return <div className="py-2 text-[11px] text-muted-foreground">Not matched to a page</div>;
+    return <div className="py-2 text-[11px] text-muted-foreground">Not matched to a {unit}</div>;
   }
   return (
     <div className="flex items-center gap-2 py-2 text-[11px] text-muted-foreground">
-      <button
-        type="button"
-        onClick={() => onClick(page)}
-        className="shrink-0 rounded border px-1.5 hover:bg-muted hover:text-foreground"
-        title={`Show page ${page} in the PDF`}
-      >
-        page {page}
-      </button>
+      {onClick ? (
+        <button
+          type="button"
+          onClick={() => onClick(page)}
+          className="shrink-0 rounded border px-1.5 hover:bg-muted hover:text-foreground"
+          title={`Show ${unit} ${page} in the source`}
+        >
+          {unit} {page}
+        </button>
+      ) : (
+        <span className="shrink-0 rounded border px-1.5">
+          {unit} {page}
+        </span>
+      )}
       <span className="h-px flex-1 bg-border" />
     </div>
   );

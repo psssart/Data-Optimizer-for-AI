@@ -1,6 +1,6 @@
 """Quality check: code listings.
 
-Code is found in the PDF by its font: runs of text-layer lines set in a monospace font
+Code is found in the source text by its font: runs of lines set in a monospace font
 (``dataopt.core.inspection.MonospaceLine``), whose positions give the indentation. Each
 listing is looked for in the Markdown of its page:
 
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from itertools import pairwise
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 
@@ -340,7 +341,10 @@ def _lines(count: int) -> str:
     return f"{count} line{'' if count == 1 else 's'}"
 
 
-def _listing_findings(listing: _Listing, page: int, target: _Stream | None) -> list[Finding]:
+def _listing_findings(
+    listing: _Listing, page: int, target: _Stream | None, source: BaselineSource
+) -> list[Finding]:
+    where = f"the {source.document}"
     excerpt = "\n".join(listing.lines)[:EXCERPT_CHARS]
     size = _lines(len(listing.lines))
     first = _quote(listing.lines[0])
@@ -365,7 +369,7 @@ def _listing_findings(listing: _Listing, page: int, target: _Stream | None) -> l
                 status=CheckStatus.WARN,
                 message=(
                     f"The engine left a code listing ({size}, starting {first}) out of the "
-                    "Markdown, as a page header, footer or other non-content block."
+                    f"Markdown, as a {source.unit} header, footer or other non-content block."
                 ),
                 page=page,
                 excerpt=excerpt,
@@ -397,7 +401,7 @@ def _listing_findings(listing: _Listing, page: int, target: _Stream | None) -> l
                 code="code_lines_joined",
                 status=CheckStatus.WARN,
                 message=(
-                    f"In the code block starting {first}, {_lines(listing.joined)} of the PDF "
+                    f"In the code block starting {first}, {_lines(listing.joined)} of {where} "
                     f"{'is' if listing.joined == 1 else 'are'} joined to the line before."
                 ),
                 page=page,
@@ -411,7 +415,7 @@ def _listing_findings(listing: _Listing, page: int, target: _Stream | None) -> l
         lines = "This line of code" if one else f"These {len(run)} lines of code"
         if markdown:
             message = (
-                f"{lines} {'differs' if one else 'differ'} from the PDF: {_quote(pdf)} is "
+                f"{lines} {'differs' if one else 'differ'} from {where}: {_quote(pdf)} is "
                 f"{_quote(markdown)} in the Markdown."
             )
         else:
@@ -429,12 +433,13 @@ def _listing_findings(listing: _Listing, page: int, target: _Stream | None) -> l
         line, pdf_indent, markdown_indent = listing.indentation_line
         if listing.indentation == "lost":
             message = (
-                f"The code block starting {first} lost its indentation: the PDF indents "
-                f"its lines by up to {max(listing.indents)} characters, the Markdown not at all."
+                f"The code block starting {first} lost its indentation: in {where} its lines "
+                f"are indented by up to {max(listing.indents)} characters, in the Markdown "
+                "not at all."
             )
         else:
             message = (
-                f"The code block starting {first} is indented differently from the PDF: "
+                f"The code block starting {first} is indented differently from {where}: "
                 f"{_quote(line)} is indented by {pdf_indent} characters there, "
                 f"by {markdown_indent} in the Markdown."
             )
@@ -517,8 +522,8 @@ class CodeCheck:
                 title=self.title,
                 status=CheckStatus.UNVERIFIABLE,
                 summary=(
-                    "This conversion did not record the PDF's fonts, so code in the PDF "
-                    "cannot be found. Convert the file again to check code."
+                    f"This conversion did not record the fonts of the {data.source.text}, "
+                    "so code in it cannot be found. Convert the file again to check code."
                 ),
             )
         to_check = data.pages_to_check()
@@ -547,7 +552,7 @@ class CodeCheck:
                     if listing.where == "fence"
                     else page_markdown.text
                 )
-                page.findings.extend(_listing_findings(listing, number, target))
+                page.findings.extend(_listing_findings(listing, number, target, data.source))
             page.status = _page_status(page, number in texts)
             if page.listings or page.markdown_blocks:
                 pages.append(page)
@@ -562,7 +567,8 @@ class CodeCheck:
                         code="more_code_findings",
                         status=CheckStatus.UNVERIFIABLE,
                         message=(
-                            f"{extra} more code finding{'' if extra == 1 else 's'} on this page."
+                            f"{extra} more code finding{'' if extra == 1 else 's'} "
+                            f"on this {data.source.unit}."
                         ),
                         page=page.number,
                     )
@@ -575,7 +581,7 @@ class CodeCheck:
             id=self.id,
             title=self.title,
             status=worst(statuses) if statuses else CheckStatus.PASS,
-            summary=_summary(pages, listings),
+            summary=_summary(pages, listings, data.source),
             metrics={
                 "code_listings": len(listings),
                 "code_listing_lines": sum(len(item.lines) for item in listings),
@@ -634,18 +640,18 @@ def _count(listings: list[_Listing], *where: str) -> int:
     return sum(1 for item in listings if item.where in where)
 
 
-def _summary(pages: list[_Page], listings: list[_Listing]) -> str:
+def _summary(pages: list[_Page], listings: list[_Listing], source: BaselineSource) -> str:
     blocks = sum(p.markdown_blocks for p in pages)
     unverifiable = [p.number for p in pages if p.status is CheckStatus.UNVERIFIABLE]
     if not listings:
         if not blocks:
-            return "No code in the PDF or the Markdown."
+            return f"No code in the {source.document} or the Markdown."
         text = (
-            f"No code in the PDF's text layer (set in a monospace font); {blocks} code "
+            f"No code in the {source.text} (set in a monospace font); {blocks} code "
             f"block{'' if blocks == 1 else 's'} in the Markdown not compared."
         )
         if unverifiable:
-            text += f" {page_list_text(unverifiable)} without a text layer."
+            text += f" {page_list_text(unverifiable, source.unit)} without a text layer."
         return text
     lines = sum(len(item.lines) for item in listings)
     count = len(listings)
@@ -655,9 +661,8 @@ def _summary(pages: list[_Page], listings: list[_Listing]) -> str:
     if missing := _count(listings, "missing", "hidden"):
         parts.append(f"{missing} missing")
     text = (
-        f"{count} code listing{'' if count == 1 else 's'} in the PDF ({_lines(lines)}): "
-        + ", ".join(parts)
-        + "."
+        f"{count} code listing{'' if count == 1 else 's'} in the {source.document} "
+        f"({_lines(lines)}): " + ", ".join(parts) + "."
     )
     differing = sum(len(item.lost) for item in listings)
     problems = []
@@ -674,5 +679,5 @@ def _summary(pages: list[_Page], listings: list[_Listing]) -> str:
         text += f" {joined_problems[0].upper()}{joined_problems[1:]}."
     failed = [p.number for p in pages if p.status is CheckStatus.FAIL]
     if failed:
-        text += f" {page_list_text(failed)} lost much of their code."
+        text += f" {page_list_text(failed, source.unit)} lost much of their code."
     return text

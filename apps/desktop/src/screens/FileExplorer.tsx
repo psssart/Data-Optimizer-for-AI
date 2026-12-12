@@ -24,6 +24,7 @@ import {
   type ConvertOptions,
   type EngineStatus,
   type JobRequest,
+  type FormatInfo,
   type Manifest,
   type ManifestEntry,
   type ResultSummary,
@@ -31,6 +32,7 @@ import {
   type SkippedPath,
 } from "@/api/client";
 import { useEngines } from "@/api/useEngines";
+import { useFormats } from "@/api/useFormats";
 import { useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
 import { QualityBadge } from "@/components/QualityBadge";
@@ -51,6 +53,7 @@ import {
 } from "@/components/ui/select";
 import { engineSettingsFor } from "@/lib/engineSettings";
 import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
+import { fileCountText, formatNames, pickerFilters } from "@/lib/formats";
 import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
@@ -61,7 +64,7 @@ export function useExplorerState() {
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const [manifest, setManifestState] = useState<Manifest | null>(null);
-  /** What was scanned: a folder or one PDF. Jobs convert from it. */
+  /** What was scanned: a folder or one document. Jobs convert from it. */
   const [scanInput, setScanInput] = useState("");
   /** Relative paths the user unticked; everything else in the manifest is selected. */
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
@@ -136,6 +139,8 @@ export function FileExplorer({
   const [error, setError] = useState<string | null>(null);
   // Installed or not is enough for the picker: no engine process is started here.
   const engines = useEngines(client, { probe: false });
+  const formats = useFormats(client);
+  const kinds = formatNames(formats);
   const converter = useConverter(client, manifest, state.scanInput, engines.engines);
   const canConvert =
     !!converter.engine &&
@@ -165,7 +170,7 @@ export function FileExplorer({
   /** A new input: suggests an output folder if there is none yet, then scans. */
   function chooseInput(path: string) {
     setInput(path);
-    const out = output.trim() || suggestOutputDir(path);
+    const out = output.trim() || suggestOutputDir(path, formats);
     if (!output.trim()) setOutput(out);
     void scan(path, out);
   }
@@ -178,11 +183,11 @@ export function FileExplorer({
       defaultPath: current || undefined,
       title:
         which === "folder"
-          ? "Select a folder with PDFs"
+          ? "Select a folder with documents"
           : which === "file"
-            ? "Select a PDF"
+            ? `Select a ${kinds} file`
             : "Select the output folder",
-      filters: which === "file" ? [{ name: "PDF", extensions: ["pdf", "PDF"] }] : undefined,
+      filters: which === "file" ? pickerFilters(formats) : undefined,
     });
     if (typeof selected !== "string") return;
     if (which === "output") setOutput(selected);
@@ -209,7 +214,7 @@ export function FileExplorer({
                   <Input
                     id="input-path"
                     value={input}
-                    placeholder="A folder or a PDF, or drop one here"
+                    placeholder={`A folder or a ${kinds} file, or drop one here`}
                     spellCheck={false}
                     onChange={(e) => setInput(e.target.value)}
                     className="font-mono text-sm"
@@ -218,7 +223,11 @@ export function FileExplorer({
                     <FolderOpen />
                     Folder
                   </Button>
-                  <Button variant="outline" onClick={() => pick("file")} title="Choose a PDF">
+                  <Button
+                    variant="outline"
+                    onClick={() => pick("file")}
+                    title={`Choose a ${kinds} file`}
+                  >
                     <FileText />
                     File
                   </Button>
@@ -257,7 +266,7 @@ export function FileExplorer({
             {dragging && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/90 text-sm font-medium text-primary">
                 <Upload className="mr-2 size-4" />
-                Drop a PDF or a folder to scan it
+                Drop a {kinds} file or a folder to scan it
               </div>
             )}
           </Card>
@@ -283,7 +292,7 @@ export function FileExplorer({
               <span className="flex size-10 items-center justify-center rounded-full bg-background shadow-sm">
                 <Upload className="size-5" />
               </span>
-              <span className="font-medium">Drop a PDF or a folder here</span>
+              <span className="font-medium">Drop a {kinds} file or a folder here</span>
               <span className="text-xs text-muted-foreground">or click to choose a folder</span>
             </button>
           )}
@@ -291,6 +300,7 @@ export function FileExplorer({
           {manifest && (
             <ScanResult
               manifest={manifest}
+              formats={formats}
               onOpenSettings={onOpenSettings}
               outputs={{
                 results,
@@ -416,7 +426,7 @@ function useConverter(
     setSubmitting(true);
     setError(null);
     const body: JobRequest = {
-      // The scanned PDF itself, so a single file does not rescan its whole folder.
+      // The scanned file itself, so a single file does not rescan its whole folder.
       input: scanInput || manifest.input_root,
       output: manifest.output_root,
       // Always the exact files shown, even when all are selected: files added since the
@@ -470,11 +480,13 @@ function useConverter(
 
 function ScanResult({
   manifest,
+  formats,
   selection,
   outputs,
   onOpenSettings,
 }: {
   manifest: Manifest;
+  formats: FormatInfo[] | null;
   selection: Selection;
   outputs: Outputs;
   onOpenSettings: () => void;
@@ -492,7 +504,12 @@ function ScanResult({
   return (
     <>
       <div className="flex flex-wrap gap-2 text-sm">
-        <Badge variant="secondary">{plural(entries.length, "PDF file")}</Badge>
+        <Badge variant="secondary">
+          {fileCountText(
+            entries.map((e) => e.relative_path),
+            formats,
+          )}
+        </Badge>
         <Badge variant="secondary">{plural(countDirs(tree), "folder")}</Badge>
         <Badge variant="secondary">{humanSize(totalSize)}</Badge>
         {collisions > 0 && (
@@ -537,7 +554,7 @@ function ScanResult({
         </CardHeader>
         <CardContent>
           {entries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No PDF files found.</p>
+            <p className="text-sm text-muted-foreground">No {formatNames(formats)} files found.</p>
           ) : (
             <ul role="tree" className="text-sm">
               {tree.children.map((node) => (
@@ -757,7 +774,7 @@ function FileRow({
           <Badge
             variant="outline"
             className="text-amber-600 dark:text-amber-400"
-            title="The PDF changed after it was converted. Convert it again to refresh."
+            title="The source file changed after it was converted. Convert it again to refresh."
           >
             outdated · {result.engine_id}
           </Badge>
@@ -771,7 +788,7 @@ function FileRow({
           title={
             `${variant.output_relative_path}, converted ` +
             `${new Date(variant.converted_at).toLocaleString()}` +
-            (freshness(variant, entry) === "current" ? "" : ". The PDF changed since.") +
+            (freshness(variant, entry) === "current" ? "" : ". The source file changed since.") +
             " Click to preview."
           }
           className={cn(

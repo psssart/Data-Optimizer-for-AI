@@ -60,7 +60,8 @@ from dataopt.core.engines import (
 from dataopt.core.engines.defaults import adopt_as_default_engine, forget_engine
 from dataopt.core.engines.installer import EngineInstaller, InstallError
 from dataopt.core.engines.registry import engine_home
-from dataopt.core.inspection import InspectionResult, inspect_pdf
+from dataopt.core.formats import FORMATS, FormatInfo, inspect_document
+from dataopt.core.inspection import InspectionResult
 from dataopt.core.jobs import (
     Job,
     JobConflict,
@@ -92,7 +93,7 @@ from dataopt.core.results import (
     load_result,
     result_asset,
     result_dir,
-    source_pdf,
+    source_document,
     stored_report,
 )
 from dataopt.core.scanner import ScanConfigError, ScanOptions, scan_directory
@@ -432,12 +433,20 @@ def create_app(config: ServerConfig) -> FastAPI:
     ) -> InspectionResult:
         if not request.path.is_file():
             raise ApiError(400, "not_a_file", f"Not a file: {request.path}")
-        return inspect_pdf(
+        return inspect_document(
             request.path,
             extract_text=request.extract_text,
             min_chars_per_page=settings.inspection.min_chars_per_page,
             password=request.password,
         )
+
+    # --- formats ---
+
+    @private.get("/formats", response_model=list[FormatInfo], tags=["system"])
+    def formats() -> list[FormatInfo]:
+        """The source formats the application converts. Which engines read each one is in
+        ``GET /engines`` (``capabilities.formats``)."""
+        return [fmt.info() for fmt in FORMATS.values()]
 
     # --- engines ---
 
@@ -1112,20 +1121,24 @@ def create_app(config: ServerConfig) -> FastAPI:
         response_class=FileResponse,
         responses={
             **result_errors,
-            200: {"content": {"application/pdf": binary}},
+            200: {
+                "content": {
+                    "application/octet-stream": binary,
+                    **{fmt.media_type: binary for fmt in FORMATS.values()},
+                }
+            },
         },
     )
     def result_source(
         output: OutputParam, file: FileParam, variant: VariantParam = None
     ) -> FileResponse:
-        """The source PDF of a converted file. Only the path recorded by its job is served."""
+        """The source document of a converted file, served as its format's media type.
+        Only the path recorded by its job is served."""
         try:
-            path = source_pdf(services.data_dir, output, file, variant)
+            path, media_type = source_document(services.data_dir, output, file, variant)
         except ResultError as exc:
             raise _result_error(exc) from exc
-        return FileResponse(
-            path, media_type="application/pdf", headers={"Cache-Control": "no-store"}
-        )
+        return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
     @private.get(
         "/results/asset",

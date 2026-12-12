@@ -22,6 +22,8 @@ class ErrorCode(StrEnum):
     ENGINE_UNAVAILABLE = "engine_unavailable"
     PASSWORD_REQUIRED = "password_required"
     UNSUPPORTED_DOCUMENT = "unsupported_document"
+    UNSUPPORTED_FORMAT = "unsupported_format"
+    """The engine does not read this kind of file at all (see ``Capabilities.formats``)."""
     CONVERSION_FAILED = "conversion_failed"
     CANCELLED = "cancelled"
     INTERNAL = "internal"

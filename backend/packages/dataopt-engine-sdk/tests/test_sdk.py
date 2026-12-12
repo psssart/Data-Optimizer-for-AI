@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import (
+    Capabilities,
     ConversionCancelled,
     ConversionContext,
     ConversionEngine,
@@ -25,6 +26,7 @@ from dataopt.engine_sdk import (
     PageRange,
     TaskContext,
     download_with_retries,
+    source_format_of,
 )
 from dataopt.engine_sdk import engine as engine_module
 from dataopt.engine_sdk.protocol import (
@@ -64,6 +66,16 @@ def test_convert_options_hide_password() -> None:
     assert ConvertOptions().for_report()["password"] is None
     with pytest.raises(ValidationError):
         ConvertOptions.model_validate({"unknown": 1})
+
+
+def test_formats_default_to_pdf(tmp_path: Path) -> None:
+    """Engines and applications that predate formats speak PDF."""
+    assert Capabilities().formats == ("pdf",)
+    assert Capabilities.model_validate({"formats": ["pdf", "pptx"]}).formats == ("pdf", "pptx")
+    request = ConvertRequest(input_path=tmp_path / "a.pdf", workdir=tmp_path)
+    assert request.source_format is None and source_format_of(request) == "pdf"
+    deck = request.model_copy(update={"source_format": "pptx"})
+    assert source_format_of(ConvertRequest.model_validate_json(deck.model_dump_json())) == "pptx"
 
 
 # --- protocol --------------------------------------------------------------------------
