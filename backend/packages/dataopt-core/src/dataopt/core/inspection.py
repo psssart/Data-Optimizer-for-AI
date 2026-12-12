@@ -75,6 +75,8 @@ class PageInfo(BaseModel):
     char_count: int
     """Non-whitespace characters in the text layer."""
     has_text: bool
+    hidden: bool = False
+    """A slide marked "Hide Slide": in the file, but skipped in a slide show."""
 
 
 class MonospaceLine(BaseModel):

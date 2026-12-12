@@ -2204,6 +2204,11 @@ export interface components {
             has_text: boolean;
             /** Height Pt */
             height_pt: number;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
             /** Number */
             number: number;
             /** Width Pt */

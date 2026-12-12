@@ -3314,6 +3314,11 @@
             "title": "Height Pt",
             "type": "number"
           },
+          "hidden": {
+            "default": false,
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "number": {
             "title": "Number",
             "type": "integer"

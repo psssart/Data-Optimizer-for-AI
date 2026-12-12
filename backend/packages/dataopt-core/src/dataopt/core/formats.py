@@ -22,6 +22,7 @@ from dataopt.core.inspection import (
     failed_inspection,
     inspect_pdf,
 )
+from dataopt.core.pptx_inspection import inspect_pptx
 
 
 class PageUnit(StrEnum):
@@ -67,7 +68,17 @@ PDF = SourceFormat(
     inspect=inspect_pdf,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF]}
+PPTX = SourceFormat(
+    id="pptx",
+    name="PowerPoint",
+    extensions=(".pptx",),
+    media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    unit=PageUnit.SLIDE,
+    previewable=False,
+    inspect=inspect_pptx,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:

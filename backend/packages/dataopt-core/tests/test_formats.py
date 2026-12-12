@@ -7,6 +7,7 @@ import pytest
 from dataopt.core.formats import (
     FORMATS,
     PDF,
+    PPTX,
     PageUnit,
     format_of,
     inspect_document,
@@ -14,11 +15,12 @@ from dataopt.core.formats import (
 )
 from dataopt.core.inspection import InspectionStatus
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import build_pdf
+from dataopt.core.testing import Slide, build_pdf, build_pptx
 
 
 def test_registry_is_consistent() -> None:
     assert FORMATS["pdf"] is PDF
+    assert FORMATS["pptx"] is PPTX
     seen: set[str] = set()
     for fmt in FORMATS.values():
         assert fmt.extensions, fmt.id
@@ -28,11 +30,23 @@ def test_registry_is_consistent() -> None:
             seen.add(ext)
     assert supported_extensions() == frozenset(seen)
     assert PDF.unit is PageUnit.PAGE
+    assert PPTX.unit is PageUnit.SLIDE
+    assert not PPTX.previewable
 
 
 @pytest.mark.parametrize(
     "name, expected",
-    [("a.pdf", "pdf"), ("A.PDF", "pdf"), ("dir/x.y.Pdf", "pdf"), (".pdf", None), ("a.txt", None)],
+    [
+        ("a.pdf", "pdf"),
+        ("A.PDF", "pdf"),
+        ("dir/x.y.Pdf", "pdf"),
+        (".pdf", None),
+        ("a.txt", None),
+        ("deck.pptx", "pptx"),
+        ("Deck.PPTX", "pptx"),
+        ("old.ppt", None),
+        ("a.pptx.bak", None),
+    ],
 )
 def test_format_of(name: str, expected: str | None) -> None:
     fmt = format_of(name)
@@ -46,6 +60,15 @@ def test_inspect_document_dispatches_and_records_format(tmp_path: Path) -> None:
     assert result.properties.status is InspectionStatus.OK
     assert result.properties.format == "pdf"
     assert result.properties.page_count == 1
+
+
+def test_inspect_document_reads_presentations(tmp_path: Path) -> None:
+    path = tmp_path / "talk.pptx"
+    path.write_bytes(build_pptx([Slide(title="Hello"), Slide(body=["World"])]))
+    result = inspect_document(path)
+    assert result.properties.status is InspectionStatus.OK
+    assert result.properties.format == "pptx"
+    assert result.properties.page_count == 2
 
 
 def test_inspect_document_reports_unknown_format(tmp_path: Path) -> None:
@@ -73,5 +96,6 @@ def test_scan_can_be_narrowed(tmp_path: Path) -> None:
     src = tmp_path / "in"
     src.mkdir()
     (src / "a.pdf").write_bytes(b"")
+    (src / "b.pptx").write_bytes(b"")
     manifest = scan_directory(src, tmp_path / "out", ScanOptions(extensions=frozenset({"pdf"})))
     assert [e.relative_path for e in manifest.entries] == ["a.pdf"]

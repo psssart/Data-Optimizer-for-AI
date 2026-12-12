@@ -34,7 +34,7 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
-from dataopt.core.formats import inspect_document
+from dataopt.core.formats import FORMATS, inspect_document
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
@@ -611,10 +611,15 @@ def _render_tree(
 def _describe_properties(props: DocumentProperties) -> str:
     if props.status is not InspectionStatus.OK:
         return f"⚠ {props.status.value.replace('_', ' ')}"
-    pages = f"{props.page_count} page{'s' if props.page_count != 1 else ''}"
+    fmt = FORMATS.get(props.format or "")
+    unit = fmt.unit.value if fmt else "page"
+    pages = f"{props.page_count} {unit}{'s' if props.page_count != 1 else ''}"
     layer = _TEXT_LAYER_TEXT[props.text_layer] if props.text_layer else "empty"
     if props.text_layer is TextLayer.PARTIAL:
-        layer += f", no text on pages {_page_ranges(props.pages_without_text)}"
+        layer += f", no text on {unit}s {_page_ranges(props.pages_without_text)}"
+    hidden = [p.number for p in props.pages if p.hidden]
+    if hidden:
+        layer += f", hidden {unit}s {_page_ranges(hidden)}"
     return f"{pages}, {layer}"
 
 
