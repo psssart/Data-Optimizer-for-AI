@@ -19,6 +19,16 @@ tagged version as the release notes.
 - A format registry behind scanning, inspection, engine selection and the API (`GET
   /api/v1/formats`). The desktop app takes its file picker filter, labels and units from it, so
   further formats need no frontend changes for the basics.
+- **Images:** pictures the engine extracts are exported next to the Markdown and linked from
+  it. A new Images setting chooses between image files, a placeholder or nothing.
+- **Settings per engine:** each engine keeps its own profile, OCR, images and device, and
+  offers only the choices its profile supports. Engine cards show what each engine is good at
+  (formulas, tables, images, OCR, layout, GPU), which one is recommended, and where each one
+  is weak.
+- **Editable AI prompts** in Settings, with writing tips and a reset to the default. Each AI
+  result records the prompt it used and is marked stale when the prompt changes.
+- **Optional meaning check for AI rewrites:** a second model pass judges whether each
+  rewritten paragraph still says the same thing. It can be switched on in the review panel.
 
 ### Changed
 
@@ -30,6 +40,21 @@ tagged version as the release notes.
   previewed as Markdown only, with a note.
 - Rule-based optimization keeps repeated lines on slides and flags them: slide text has no page
   layout to confirm a header or footer.
+- A better compress prompt: it aims for a target length, shows the model examples and keeps
+  qualifiers, technical terms and garbled text as they are, without drifting from the
+  original meaning.
+- Settings and Conversion Settings save themselves as you change them, also when you switch
+  screens, hide or close the window.
+- The sidebar can be resized by dragging and folded to icons only; it remembers its width.
+- Tidier Settings: the Scanning card hides the minimum-characters threshold, downloadable
+  tokenizers are collapsed and show their size, and Remove buttons are icons.
+- The File Explorer marks entries reached through a symbolic link, and skipped links point to
+  the setting for following them.
+
+### Fixed
+
+- An AI run stops after the set number of failed requests in a row again, meaning-check
+  requests included; the counter could be reset too early.
 
 ## [0.1.0] - 2026-12-07
 
