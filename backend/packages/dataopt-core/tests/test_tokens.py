@@ -264,7 +264,7 @@ def test_pipeline_records_token_counts(tmp_path: Path) -> None:
     assert counts is not None and counts.tokenizer == "approx"
     assert counts.optimized is not None and counts.exported == counts.optimized
     assert counts.saved > 0 and counts.source is not None and counts.source_pages == 2
-    assert counts.exported == ApproxTokenizer().count((output / "a.md").read_text())
+    assert counts.exported == ApproxTokenizer().count((output / "a.md").read_text(encoding="utf-8"))
     # Stored, so reports do not count again.
     raw_dir = workspace_for(data, output).raw_dir("a.pdf")
     assert count_tokens(raw_dir, _Counting()) == counts
@@ -426,5 +426,5 @@ def test_quality_report_exports_tokens(converted: tuple[Path, Path], tmp_path: P
     assert "## Token estimates" in render_markdown(data, output, tokens)
 
     path = export_report(data, output, tmp_path / "report.json", tokens)
-    exported = json.loads(path.read_text())
+    exported = json.loads(path.read_text(encoding="utf-8"))
     assert exported["tokens"]["totals"]["raw"] == tokens.totals.raw

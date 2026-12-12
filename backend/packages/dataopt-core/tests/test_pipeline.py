@@ -98,9 +98,9 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     assert _snapshot(university) == before
     assert report.summary.converted == 3 and report.summary.failed == 0
     assert report.summary.pages == 5
-    assert (out / "Lecture1.md").read_text() == "# Lecture 1\n\n" + TEXT + "\n"
-    assert (out / "Math/Calculus.md").read_text() == f"{TEXT}\n\nIntegrals\n"
-    assert (out / "Math/Algebra/Linear.md").read_text() == f"Matrices\n\n{TEXT}\n"
+    assert (out / "Lecture1.md").read_text(encoding="utf-8") == "# Lecture 1\n\n" + TEXT + "\n"
+    assert (out / "Math/Calculus.md").read_text(encoding="utf-8") == f"{TEXT}\n\nIntegrals\n"
+    assert (out / "Math/Algebra/Linear.md").read_text(encoding="utf-8") == f"Matrices\n\n{TEXT}\n"
 
     linear = next(f for f in report.files if f.relative_path == "Math/Algebra/Linear.pdf")
     assert linear.engine_id == "fake" and not linear.fallback_used
@@ -116,7 +116,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
         "Math/Algebra/Linear.md",
         "Math/Calculus.md",
     ]
-    marker = json.loads((workspace.root / "output.json").read_text())
+    marker = json.loads((workspace.root / "output.json").read_text(encoding="utf-8"))
     assert marker["output_root"] == str(out.resolve())
 
     raw = Path(linear.raw_dir)
@@ -141,20 +141,20 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     }
     lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
     assert lecture.quality is not None and lecture.quality.status == "pass"
-    quality = json.loads((raw / "quality.json").read_text())
+    quality = json.loads((raw / "quality.json").read_text(encoding="utf-8"))
     coverage = quality["checks"][0]
     assert coverage["id"] == "text_coverage"
     assert [(p["page"], p["status"]) for p in coverage["pages"]] == [
         (1, "unverifiable"),
         (2, "pass"),
     ]
-    run = json.loads((raw / "run.json").read_text())
+    run = json.loads((raw / "run.json").read_text(encoding="utf-8"))
     assert run["engine_id"] == "fake" and run["page_count"] == 2
     assert run["source_relative_path"] == "Math/Algebra/Linear.pdf"
     assert run["pages_without_text"] == [1]
-    document = json.loads((raw / "document.json").read_text())
+    document = json.loads((raw / "document.json").read_text(encoding="utf-8"))
     assert "markdown" not in document and document["blocks"][0]["page"] == 2
-    baseline = json.loads((raw / "baseline.json").read_text())
+    baseline = json.loads((raw / "baseline.json").read_text(encoding="utf-8"))
     assert [p["number"] for p in baseline["pages"]] == [1, 2]
 
     assert not workspace.tmp_dir.exists()
@@ -163,7 +163,7 @@ def test_converts_tree_and_keeps_sources(university: Path, manager: EngineManage
     finished = events[-1]
     assert isinstance(finished, JobFinished) and finished.report_path is not None
     assert finished.report_path.parent == workspace.reports_dir
-    stored = JobReport.model_validate_json(finished.report_path.read_text())
+    stored = JobReport.model_validate_json(finished.report_path.read_text(encoding="utf-8"))
     assert stored.summary == report.summary
 
 
@@ -176,12 +176,12 @@ def test_skip_then_overwrite(university: Path, manager: EngineManager) -> None:
     skipped = run_job(_scan(university), _options(), manager)
     assert skipped.summary.skipped == 3
     assert {f.skip_reason for f in skipped.files} == {"output_exists"}
-    assert target.read_text() == "edited by hand"
+    assert target.read_text(encoding="utf-8") == "edited by hand"
 
     overwrite = _options().model_copy(update={"existing_output": ExistingOutput.OVERWRITE})
     redone = run_job(_scan(university), overwrite, manager)
     assert redone.summary.converted == 3
-    assert target.read_text().startswith("# Lecture 1")
+    assert target.read_text(encoding="utf-8").startswith("# Lecture 1")
 
 
 def _lecture(manifest: Manifest) -> list[Any]:
@@ -203,13 +203,19 @@ def test_other_engine_writes_a_variant(university: Path, manager: EngineManager)
     assert result.status is FileStatus.CONVERTED
     assert result.variant == "fake-alt"
     assert result.output_relative_path == "Lecture1 (fake-alt).md"
-    assert base.read_text() == "kept"
-    assert (manifest.output_root / "Lecture1 (fake-alt).md").read_text().startswith("# Lecture 1")
+    assert base.read_text(encoding="utf-8") == "kept"
+    assert (
+        (manifest.output_root / "Lecture1 (fake-alt).md")
+        .read_text(encoding="utf-8")
+        .startswith("# Lecture 1")
+    )
     workspace = workspace_for(manager.data_dir, manifest.output_root)
     assert result.raw_dir is not None
     assert Path(result.raw_dir).is_relative_to(workspace.variants_root / "fake-alt")
     assert (
-        json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text())["engine_id"]
+        json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text(encoding="utf-8"))[
+            "engine_id"
+        ]
         == "fake"
     )
 
@@ -220,8 +226,8 @@ def test_other_engine_writes_a_variant(university: Path, manager: EngineManager)
     variant.write_text("edited")
     redone = run_job(manifest, _overwrite("fake-alt"), manager, entries=_lecture(manifest))
     assert redone.files[0].variant == "fake-alt"
-    assert variant.read_text().startswith("# Lecture 1")
-    assert base.read_text() == "kept"
+    assert variant.read_text(encoding="utf-8").startswith("# Lecture 1")
+    assert base.read_text(encoding="utf-8") == "kept"
 
     summaries = list_results(manager.data_dir, manifest.output_root)
     assert [(s.relative_path, s.variant) for s in summaries] == [
@@ -242,7 +248,7 @@ def test_overwrite_without_a_variant_replaces_the_base(
     assert report.files[0].variant is None
     assert not (manifest.output_root / "Lecture1 (fake-alt).md").exists()
     workspace = workspace_for(manager.data_dir, manifest.output_root)
-    run = json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text())
+    run = json.loads((workspace.raw_dir("Lecture1.pdf") / "run.json").read_text(encoding="utf-8"))
     assert run["engine_id"] == "fake-alt"
 
 
@@ -262,7 +268,7 @@ def test_hand_made_variant_is_not_overwritten(university: Path, manager: EngineM
     hand.write_text("mine")
     report = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
     assert report.files[0].skip_reason == "variant_exists_unknown_engine"
-    assert hand.read_text() == "mine"
+    assert hand.read_text(encoding="utf-8") == "mine"
 
 
 def test_variant_name_of_another_source_is_not_used(
@@ -273,7 +279,11 @@ def test_variant_name_of_another_source_is_not_used(
     run_job(manifest, _options(), manager)
     report = run_job(manifest, _options("fake-alt"), manager, entries=_lecture(manifest))
     assert report.files[0].skip_reason == "variant_name_taken"
-    assert (manifest.output_root / "Lecture1 (fake-alt).md").read_text().startswith("Other")
+    assert (
+        (manifest.output_root / "Lecture1 (fake-alt).md")
+        .read_text(encoding="utf-8")
+        .startswith("Other")
+    )
 
 
 def test_fallback_output_is_named_after_the_engine_that_ran(
@@ -344,7 +354,7 @@ def test_fallback_is_used_and_reported(university: Path, manager: EngineManager)
     assert result.attempts[0].error is not None and result.attempts[1].error is None
     assert [w.code for w in result.warnings] == ["fallback_used"]
     assert result.raw_dir is not None
-    run = json.loads((Path(result.raw_dir) / "run.json").read_text())
+    run = json.loads((Path(result.raw_dir) / "run.json").read_text(encoding="utf-8"))
     assert run["requested_engine"] == "fake" and run["engine_id"] == "fake-alt"
 
 
@@ -376,11 +386,11 @@ def test_presentation_is_converted_by_an_engine_that_reads_it(
     talk = next(f for f in report.files if f.relative_path == "Talk.pptx")
     assert talk.engine_id == "fake" and not talk.fallback_used and talk.page_count == 2
     # Notes and hidden slides are content: they are in the Markdown.
-    assert (mixed.parent / "Mixed_MD" / "Talk.md").read_text() == (
+    assert (mixed.parent / "Mixed_MD" / "Talk.md").read_text(encoding="utf-8") == (
         "# Overview\n\nFirst point\n\nSay hello\n\n# Backup\n\nSpare numbers 42\n"
     )
     assert talk.raw_dir is not None
-    document = json.loads((Path(talk.raw_dir) / "document.json").read_text())
+    document = json.loads((Path(talk.raw_dir) / "document.json").read_text(encoding="utf-8"))
     assert [b["page"] for b in document["blocks"]] == [1, 1, 1, 2, 2]
 
 
@@ -401,9 +411,9 @@ def test_slides_are_checked_against_their_exact_text(
     talk = report.files[0]
     assert talk.status is FileStatus.CONVERTED and talk.raw_dir is not None
     raw = Path(talk.raw_dir)
-    assert json.loads((raw / "baseline.json").read_text())["source"] == "pptx_text"
+    assert json.loads((raw / "baseline.json").read_text(encoding="utf-8"))["source"] == "pptx_text"
     # The empty slide is known to be empty: nothing about it is unverifiable.
-    assert json.loads((raw / "run.json").read_text())["pages_without_text"] == []
+    assert json.loads((raw / "run.json").read_text(encoding="utf-8"))["pages_without_text"] == []
     assert talk.quality is not None
     # The fake engine writes code as ordinary paragraphs: found by its font, and warned.
     assert talk.quality.checks == {
@@ -413,7 +423,9 @@ def test_slides_are_checked_against_their_exact_text(
         "tables": "pass",
         "code": "warn",
     }
-    checks = {c["id"]: c for c in json.loads((raw / "quality.json").read_text())["checks"]}
+    checks = {
+        c["id"]: c for c in json.loads((raw / "quality.json").read_text(encoding="utf-8"))["checks"]
+    }
     assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [
         (1, "pass"),
         (2, "pass"),
@@ -422,7 +434,7 @@ def test_slides_are_checked_against_their_exact_text(
     assert "slide text" in checks["text_coverage"]["summary"]
     assert checks["code"]["summary"].startswith("1 code listing in the slides (2 lines)")
     assert [f["code"] for f in checks["code"]["findings"]] == ["code_not_fenced"]
-    tokens = json.loads((raw / "tokens.json").read_text())
+    tokens = json.loads((raw / "tokens.json").read_text(encoding="utf-8"))
     counts = [t["counts"] for t in tokens["tokenizers"].values()]
     assert counts and all(c["source_pages_without_text"] == 0 for c in counts)
 
@@ -527,11 +539,11 @@ def test_linked_images_are_exported_next_to_the_markdown(
     assert (manifest.output_root / "Lecture1.assets" / "assets" / "fake.png").read_bytes() == (
         raw_dir / "assets" / "fake.png"
     ).read_bytes()
-    markdown = (manifest.output_root / "Lecture1.md").read_text()
+    markdown = (manifest.output_root / "Lecture1.md").read_text(encoding="utf-8")
     assert "![](Lecture1.assets/assets/fake.png)" in markdown
     # The raw Markdown keeps its own links.
-    assert "![](assets/fake.png)" in (raw_dir / "raw.md").read_text()
-    assert json.loads((raw_dir / "export.json").read_text())["assets"] == [
+    assert "![](assets/fake.png)" in (raw_dir / "raw.md").read_text(encoding="utf-8")
+    assert json.loads((raw_dir / "export.json").read_text(encoding="utf-8"))["assets"] == [
         "Lecture1.assets/assets/fake.png"
     ]
 
@@ -545,7 +557,7 @@ def test_image_modes_export_no_image_files(
     report = run_job(manifest, options, manager, entries=_lecture(manifest))
     assert report.files[0].status is FileStatus.CONVERTED
     assert _exported(manifest.output_root) == ["Lecture1.md"]
-    markdown = (manifest.output_root / "Lecture1.md").read_text()
+    markdown = (manifest.output_root / "Lecture1.md").read_text(encoding="utf-8")
     assert "![" not in markdown
     assert ("<!-- image -->" in markdown) is (images is ImageMode.PLACEHOLDER)
 
@@ -579,7 +591,7 @@ def test_foreign_files_in_the_asset_folder_are_kept(
     assert foreign.read_bytes() != b"not ours"
     run_job(manifest, _overwrite_with(), manager, entries=entries)
     assert not foreign.exists()
-    assert notes.read_text() == "mine"
+    assert notes.read_text(encoding="utf-8") == "mine"
 
 
 def test_variant_images_get_their_own_folder(university: Path, manager: EngineManager) -> None:
@@ -589,7 +601,7 @@ def test_variant_images_get_their_own_folder(university: Path, manager: EngineMa
     report = run_job(manifest, _options("fake-alt", emit_asset=True), manager, entries=entries)
     assert report.files[0].output_relative_path == "Lecture1 (fake-alt).md"
     assert (manifest.output_root / "Lecture1 (fake-alt).assets" / "assets" / "fake.png").is_file()
-    markdown = (manifest.output_root / "Lecture1 (fake-alt).md").read_text()
+    markdown = (manifest.output_root / "Lecture1 (fake-alt).md").read_text(encoding="utf-8")
     assert "![](Lecture1%20%28fake-alt%29.assets/assets/fake.png)" in markdown
 
 

@@ -611,7 +611,7 @@ def test_results_of_another_engine(client: TestClient, pdf_tree: Path) -> None:
     raw_dir = Path(listed[0]["raw_dir"])
     variant_dir = raw_dir.parent.parent / "variants" / "fake-alt" / "Lecture1.pdf"
     shutil.copytree(raw_dir, variant_dir)
-    run = json.loads((variant_dir / "run.json").read_text())
+    run = json.loads((variant_dir / "run.json").read_text(encoding="utf-8"))
     (variant_dir / "run.json").write_text(json.dumps({**run, "engine_id": "fake-alt"}))
     shutil.copy(output / "Lecture1.md", output / "Lecture1 (fake-alt).md")
 
@@ -780,12 +780,14 @@ def test_token_estimates(client: TestClient, pdf_tree: Path, tmp_path: Path) -> 
         json={"output": output, "path": str(destination)},
     )
     assert exported.status_code == 200
-    assert json.loads(destination.read_text())["tokens"]["tokenizer"] == "o200k_base"
+    assert (
+        json.loads(destination.read_text(encoding="utf-8"))["tokens"]["tokenizer"] == "o200k_base"
+    )
     exported = client.post(
         f"{API_PREFIX}/results/report/export",
         json={"output": output, "path": str(destination), "tokenizer": "approx"},
     )
-    assert json.loads(destination.read_text())["tokens"]["tokenizer"] == "approx"
+    assert json.loads(destination.read_text(encoding="utf-8"))["tokens"]["tokenizer"] == "approx"
     markdown = client.get(
         f"{API_PREFIX}/results/report/markdown", params={"output": output, "tokenizer": "approx"}
     )

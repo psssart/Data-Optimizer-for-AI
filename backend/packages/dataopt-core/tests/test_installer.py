@@ -213,7 +213,7 @@ def test_find_uv_override(tmp_path: Path) -> None:
 def test_lock(tmp_path: Path) -> None:
     with engine_lock(tmp_path, "fake"):
         lock = engine_home(tmp_path, "fake") / LOCK_FILE
-        assert lock.read_text() == str(os.getpid())
+        assert lock.read_text(encoding="utf-8") == str(os.getpid())
         with pytest.raises(InstallLocked), engine_lock(tmp_path, "fake"):
             pass
     assert not lock.exists()
@@ -221,7 +221,7 @@ def test_lock(tmp_path: Path) -> None:
     # A lock left by a process that no longer exists is taken over.
     lock.write_text("999999999")
     with engine_lock(tmp_path, "fake"):
-        assert lock.read_text() == str(os.getpid())
+        assert lock.read_text(encoding="utf-8") == str(os.getpid())
 
 
 def test_process_alive() -> None:

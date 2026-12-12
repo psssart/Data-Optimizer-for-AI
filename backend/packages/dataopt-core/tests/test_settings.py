@@ -65,7 +65,7 @@ def test_version_2_without_scan_section_loads(tmp_path: Path) -> None:
 
 def test_saved_defaults_keep_extensions_open(tmp_path: Path) -> None:
     path = save_settings(Settings(), tmp_path / "settings.json")
-    assert json.loads(path.read_text())["scan"]["extensions"] is None
+    assert json.loads(path.read_text(encoding="utf-8"))["scan"]["extensions"] is None
 
 
 @pytest.mark.parametrize(
@@ -88,4 +88,6 @@ def test_broken_files_raise_instead_of_resetting(
     path.write_text(content)
     with pytest.raises(SettingsError, match=message):
         load_settings(path)
-    assert path.read_text() == content, "a broken settings file must not be overwritten"
+    assert path.read_text(encoding="utf-8") == content, (
+        "a broken settings file must not be overwritten"
+    )

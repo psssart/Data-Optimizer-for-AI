@@ -569,7 +569,10 @@ def test_bench_verify_run_and_report(
     )  # fmt: skip
     assert code == EXIT_OK, output
     assert "Scored 1/1 documents" in output
-    assert json.loads(results.read_text())["documents"][0]["scores"]["text"]["recall"] == 1.0
+    assert (
+        json.loads(results.read_text(encoding="utf-8"))["documents"][0]["scores"]["text"]["recall"]
+        == 1.0
+    )
     assert not (root / "results").exists()
 
     code, output = run("bench", "report", str(results), str(results), settings=settings)
