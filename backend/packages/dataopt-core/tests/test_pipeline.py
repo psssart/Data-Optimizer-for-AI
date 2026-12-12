@@ -393,6 +393,7 @@ def test_engine_that_cannot_read_a_format_fails_only_those_files(
     assert talk.error is not None
     assert talk.error.stage is Stage.SELECT_ENGINE and talk.error.code == "unsupported_format"
     assert "reads PowerPoint files" in talk.error.message
+    assert "Engines that read them: Docling." in talk.error.message
     assert [(a.engine_id, a.error.code if a.error else None) for a in talk.attempts] == [
         ("fake-alt", "unsupported_format")
     ]

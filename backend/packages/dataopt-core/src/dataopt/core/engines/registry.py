@@ -86,7 +86,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES,
+            # Presentations go through Docling's PowerPoint backend, without models.
+            capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
+                update={"formats": ("pdf", "pptx")}
+            ),
             settings=DOCLING_SETTINGS,
         ),
         EngineSpec(

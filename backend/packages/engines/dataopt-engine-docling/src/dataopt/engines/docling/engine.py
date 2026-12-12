@@ -9,6 +9,13 @@ cannot stop it from there. Instead a watcher sets the running pipeline's
 already queued in its stages (seconds, measured ~8 s on a GPU for a 200-page PDF) and
 returns a partial result, which the adapter discards. If it takes longer than the
 grace period, the application kills the worker.
+
+Presentations (.pptx) go through Docling's PowerPoint backend, which reads the file's
+XML directly: no models, no OCR, so profiles, OCR and device settings do not apply. A
+slide's number is the page. Speaker notes (Docling's ``notes`` layer) and hidden slides
+(its ``invisible`` layer) are content here, so the Markdown includes them where their
+slide is; Docling's own Markdown export leaves them out. Cancellation is checked before
+and after: reading a presentation takes seconds and cannot be stopped midway.
 """
 
 from __future__ import annotations
@@ -46,12 +53,13 @@ from dataopt.engine_sdk import (
     TaskContext,
     download_with_retries,
     models_dir,
+    source_format_of,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
 
 if TYPE_CHECKING:
-    from docling_core.types.doc import DoclingDocument, NodeItem
+    from docling_core.types.doc import ContentLayer, DoclingDocument, NodeItem, TableItem
 
     from docling.datamodel.document import ConversionResult
     from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -69,6 +77,7 @@ IMAGE_PLACEHOLDER = "<!-- image -->"
 PICTURE_SCALE = 2.0
 """Pictures are rendered at 144 dpi (72 dpi times this)."""
 PICTURE_DIR = "images"
+FORMATS = ("pdf", "pptx")
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -141,6 +150,7 @@ class DoclingEngine(ConversionEngine):
 
     def __init__(self) -> None:
         self._converters: dict[DoclingSettings, tuple[DocumentConverter, PdfPipelineOptions]] = {}
+        self._pptx_converter: DocumentConverter | None = None
 
     # --- info and models ---------------------------------------------------------------
 
@@ -175,6 +185,7 @@ class DoclingEngine(ConversionEngine):
                 gpu=True,
                 bbox=True,
                 page_refs=True,
+                formats=FORMATS,
             ),
             devices=devices,
             available=available,
@@ -216,6 +227,13 @@ class DoclingEngine(ConversionEngine):
         problem = _models_problem(_docling_version())
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
+        source_format = source_format_of(request)
+        if source_format == "pptx":
+            return self._convert_pptx(request, settings, context)
+        if source_format != "pdf":
+            raise EngineError(
+                ErrorCode.UNSUPPORTED_FORMAT, f"Docling cannot read {source_format} files here."
+            )
 
         warnings: list[EngineWarning] = []
         if request.options.languages:
@@ -261,8 +279,52 @@ class DoclingEngine(ConversionEngine):
             pipeline_options.document_timeout = configured_timeout
         if cancelled.is_set() or context.is_cancelled():
             raise ConversionCancelled()
+        hint = "" if settings.formulas else " Use the mathematics profile to decode formulas."
+        effective = {
+            **settings.model_dump(mode="json"),
+            **device,
+            "markdown_excludes_furniture": True,
+        }
         return _to_document(
-            result, settings, request.options.images, request.workdir, warnings, context, device
+            result, request.options.images, request.workdir, warnings, context, effective, hint
+        )
+
+    def _convert_pptx(
+        self, request: ConvertRequest, settings: DoclingSettings, context: ConversionContext
+    ) -> ConvertedDocument:
+        from docling_core.types.doc import ContentLayer
+
+        context.raise_if_cancelled()
+        if self._pptx_converter is None:
+            self._pptx_converter = _build_pptx_converter()
+        pages = request.options.pages
+        page_range = (pages.first, pages.last or sys.maxsize) if pages else (1, sys.maxsize)
+        context.report_progress(0, None, "reading slides")
+        try:
+            result = self._pptx_converter.convert(
+                request.input_path, raises_on_error=False, page_range=page_range
+            )
+        except Exception as exc:
+            raise _engine_error(exc, has_password=False, kind="presentation") from exc
+        context.raise_if_cancelled()
+        effective = {
+            "profile": settings.profile,
+            "backend": "docling PowerPoint backend (no models, no OCR)",
+            "markdown_includes_notes": True,
+            "markdown_includes_hidden_slides": True,
+            "markdown_excludes_furniture": True,
+        }
+        return _to_document(
+            result,
+            request.options.images,
+            request.workdir,
+            [],
+            context,
+            effective,
+            "",
+            markdown_layers=frozenset(
+                {ContentLayer.BODY, ContentLayer.NOTES, ContentLayer.INVISIBLE}
+            ),
         )
 
     def _converter(
@@ -396,6 +458,16 @@ def _build_converter(
     return converter, pipeline_options
 
 
+def _build_pptx_converter() -> DocumentConverter:
+    from docling.datamodel.base_models import InputFormat
+    from docling.document_converter import DocumentConverter, PowerpointFormatOption
+
+    return DocumentConverter(
+        allowed_formats=[InputFormat.PPTX],
+        format_options={InputFormat.PPTX: PowerpointFormatOption()},
+    )
+
+
 def _progress_reporter(context: ConversionContext) -> Any:
     from docling.datamodel.progress import (
         EnrichmentProgress,
@@ -416,10 +488,10 @@ def _progress_reporter(context: ConversionContext) -> Any:
     return report
 
 
-def _engine_error(exc: Exception, has_password: bool) -> EngineError:
+def _engine_error(exc: Exception, has_password: bool, kind: str = "PDF") -> EngineError:
     text = f"{type(exc).__name__}: {exc}"
     if "password" in text.lower() or "encrypt" in text.lower():
-        message = "Wrong password." if has_password else "The PDF is password-protected."
+        message = "Wrong password." if has_password else f"The {kind} is password-protected."
         return EngineError(ErrorCode.PASSWORD_REQUIRED, f"{message} ({text})")
     return EngineError(ErrorCode.CONVERSION_FAILED, text)
 
@@ -429,14 +501,21 @@ def _engine_error(exc: Exception, has_password: bool) -> EngineError:
 
 def _to_document(
     result: ConversionResult,
-    settings: DoclingSettings,
     images: ImageMode,
     workdir: Path,
     warnings: list[EngineWarning],
     context: ConversionContext,
-    device: dict[str, str],
+    effective_options: dict[str, Any],
+    formula_hint: str,
+    markdown_layers: frozenset[ContentLayer] | None = None,
 ) -> ConvertedDocument:
+    """``markdown_layers``: Docling's content layers in the Markdown, by default only the
+    body. The blocks have page headers and footers (furniture) too."""
+    from docling_core.types.doc import ContentLayer
+
     from docling.datamodel.base_models import ConversionStatus
+
+    layers = markdown_layers or frozenset({ContentLayer.BODY})
 
     errors = [_error_text(e.module_name, e.error_message) for e in result.errors]
     if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
@@ -463,21 +542,23 @@ def _to_document(
         )
 
     document = result.document
-    assets = _save_pictures(document, workdir, warnings) if images is ImageMode.FILES else {}
-    blocks = _blocks(document, images, assets)
+    assets = (
+        _save_pictures(document, workdir, warnings, layers) if images is ImageMode.FILES else {}
+    )
+    blocks = _blocks(document, images, assets, layers | {ContentLayer.FURNITURE})
     undecoded = Counter(
         b.page for b in blocks if b.type is BlockType.FORMULA and b.text == FORMULA_PLACEHOLDER
     )
     for page, count in sorted(undecoded.items(), key=lambda item: item[0] or 0):
-        hint = "" if settings.formulas else " Use the mathematics profile to decode formulas."
         warnings.append(
             EngineWarning(
                 code="formula_not_decoded",
-                message=f"{count} formula(s) were detected but not converted to LaTeX.{hint}",
+                message=f"{count} formula(s) were detected but not converted to LaTeX."
+                f"{formula_hint}",
                 page=page,
             )
         )
-    markdown = _markdown(document, images)
+    markdown = _markdown(document, images, layers)
     context.log(LogLevel.INFO, f"{len(blocks)} blocks, status {result.status.value}")
     return ConvertedDocument(
         engine_id=ENGINE_ID,
@@ -487,17 +568,15 @@ def _to_document(
         blocks=blocks,
         assets=list(assets.values()),
         warnings=warnings,
-        effective_options={
-            **settings.model_dump(mode="json"),
-            **device,
-            "markdown_excludes_furniture": True,
-            "images": images.value,
-        },
+        effective_options={**effective_options, "images": images.value},
     )
 
 
 def _save_pictures(
-    document: DoclingDocument, workdir: Path, warnings: list[EngineWarning]
+    document: DoclingDocument,
+    workdir: Path,
+    warnings: list[EngineWarning],
+    layers: frozenset[ContentLayer],
 ) -> dict[str, Asset]:
     """Save each body picture as a PNG and point the document at it, by picture ref.
 
@@ -507,7 +586,9 @@ def _save_pictures(
 
     assets: dict[str, Asset] = {}
     missing: Counter[int | None] = Counter()
-    for item, _depth in document.iterate_items(with_groups=False):
+    for item, _depth in document.iterate_items(
+        with_groups=False, included_content_layers=set(layers)
+    ):
         if not isinstance(item, PictureItem):
             continue
         page = item.prov[0].page_no if item.prov else None
@@ -533,15 +614,20 @@ def _save_pictures(
     return assets
 
 
-def _markdown(document: DoclingDocument, images: ImageMode) -> str:
+def _markdown(document: DoclingDocument, images: ImageMode, layers: frozenset[ContentLayer]) -> str:
     from docling_core.types.doc import ImageRefMode
 
+    included = set(layers)
     if images is ImageMode.FILES:
-        markdown: str = document.export_to_markdown(image_mode=ImageRefMode.REFERENCED)
+        markdown: str = document.export_to_markdown(
+            image_mode=ImageRefMode.REFERENCED, included_content_layers=included
+        )
     else:
         placeholder = IMAGE_PLACEHOLDER if images is ImageMode.PLACEHOLDER else ""
         markdown = document.export_to_markdown(
-            image_mode=ImageRefMode.PLACEHOLDER, image_placeholder=placeholder
+            image_mode=ImageRefMode.PLACEHOLDER,
+            image_placeholder=placeholder,
+            included_content_layers=included,
         )
     return markdown
 
@@ -550,18 +636,20 @@ def _error_text(module: str, message: str) -> str:
     return f"{module}: {message}" if module else message
 
 
-def _blocks(document: DoclingDocument, images: ImageMode, assets: dict[str, Asset]) -> list[Block]:
-    """Body and furniture (page headers and footers) in reading order.
+def _blocks(
+    document: DoclingDocument,
+    images: ImageMode,
+    assets: dict[str, Asset],
+    layers: frozenset[ContentLayer],
+) -> list[Block]:
+    """The items of these content layers in reading order.
 
-    The Markdown leaves out furniture, as Docling exports it; the blocks keep it so
-    later stages can verify what was dropped.
+    The Markdown leaves out furniture (page headers and footers), as Docling exports it;
+    the blocks keep it so later stages can verify what was dropped.
     """
-    from docling_core.types.doc import ContentLayer
-
-    layers = {ContentLayer.BODY, ContentLayer.FURNITURE}
     blocks: list[Block] = []
     seen: set[str] = set()
-    for item, _depth in document.iterate_items(included_content_layers=layers):
+    for item, _depth in document.iterate_items(included_content_layers=set(layers)):
         for block_item in _with_captions(item, document):
             if block_item.self_ref in seen:
                 continue
@@ -579,6 +667,24 @@ def _with_captions(item: NodeItem, document: DoclingDocument) -> list[NodeItem]:
     if not isinstance(item, PictureItem):
         return [item]
     return [item, *(ref.resolve(document) for ref in item.captions)]
+
+
+def _table_markdown(item: TableItem, document: DoclingDocument) -> str:
+    """The table as Markdown, whatever its content layer.
+
+    ``TableItem.export_to_markdown`` renders only body tables, so a table on a hidden
+    slide would come out empty.
+    """
+    from docling_core.transforms.serializer.markdown import (
+        MarkdownDocSerializer,
+        MarkdownParams,
+    )
+
+    serializer = MarkdownDocSerializer(
+        doc=document, params=MarkdownParams(layers={item.content_layer})
+    )
+    text: str = serializer.serialize(item=item).text
+    return text
 
 
 def _block(
@@ -616,7 +722,7 @@ def _block(
         text = f"{marker} {item.text}"
     elif isinstance(item, TableItem):
         block_type = BlockType.TABLE
-        text = item.export_to_markdown(document)
+        text = _table_markdown(item, document)
     elif isinstance(item, FormulaItem):
         block_type = BlockType.FORMULA
         text = f"$${item.text}$$" if item.text else FORMULA_PLACEHOLDER
@@ -641,6 +747,8 @@ def _block(
     page: int | None = None
     bbox: BBox | None = None
     metadata: dict[str, Any] = {"label": item.label.value, "ref": item.self_ref}
+    if item.content_layer.value not in ("body", "furniture"):
+        metadata["content_layer"] = item.content_layer.value  # notes, invisible (hidden slide)
     if item.prov:
         first = item.prov[0]
         page = first.page_no

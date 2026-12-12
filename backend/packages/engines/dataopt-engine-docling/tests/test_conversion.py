@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from dataopt.engine_sdk import (
+    Block,
     BlockType,
     ConversionCancelled,
     ConversionContext,
@@ -55,6 +56,97 @@ def _request(tmp_path: Path, source: Path = SAMPLE, **options: object) -> Conver
         workdir=tmp_path,
         options=ConvertOptions.model_validate({"device": "cpu", **options}),
     )
+
+
+def _deck(path: Path) -> Path:
+    """Three slides: notes on the first, a picture on the second, the third hidden with a
+    table and notes."""
+    import io
+
+    from PIL import Image
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    first = prs.slides.add_slide(prs.slide_layouts[1])
+    first.shapes.title.text = "Quarterly review"
+    first.placeholders[1].text = "Revenue grew by 12 percent\nCosts were flat"
+    first.notes_slide.notes_text_frame.text = "Mention the new office."
+    second = prs.slides.add_slide(prs.slide_layouts[5])
+    second.shapes.title.text = "Chart"
+    picture = io.BytesIO()
+    Image.new("RGB", (200, 100), "red").save(picture, "PNG")
+    picture.seek(0)
+    second.shapes.add_picture(picture, Inches(1), Inches(2))
+    third = prs.slides.add_slide(prs.slide_layouts[5])
+    third.shapes.title.text = "Backup numbers"
+    table = third.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(4), Inches(1)).table
+    for row, values in enumerate([["Year", "Units"], ["2025", "1024"]]):
+        for column, value in enumerate(values):
+            table.cell(row, column).text = value
+    third.notes_slide.notes_text_frame.text = "Only if asked."
+    third._element.set("show", "0")
+    prs.save(path)
+    return path
+
+
+def _deck_request(tmp_path: Path, **options: object) -> ConvertRequest:
+    return ConvertRequest(
+        input_path=_deck(tmp_path / "deck.pptx"),
+        workdir=tmp_path,
+        options=ConvertOptions.model_validate(options),
+        source_format="pptx",
+    )
+
+
+def test_presentation_with_notes_and_hidden_slides(engine: DoclingEngine, tmp_path: Path) -> None:
+    document = engine.convert(
+        _deck_request(tmp_path, images=ImageMode.FILES), ConversionContext(workdir=tmp_path)
+    )
+    assert document.page_count == 3
+    markdown = document.markdown
+    order = [
+        "# Quarterly review",
+        "Revenue grew by 12 percent",
+        "Mention the new office.",
+        "# Chart",
+        "![Image](images/picture-1.png)",
+        "# Backup numbers",
+        "1024",
+        "Only if asked.",
+    ]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+
+    def block(text: str) -> Block:
+        return next(b for b in document.blocks if text in b.text)
+
+    assert block("Mention the new office.").page == 1
+    assert block("Mention the new office.").metadata["content_layer"] == "notes"
+    assert block("1024").type is BlockType.TABLE and block("1024").page == 3
+    assert block("Backup numbers").metadata["content_layer"] == "invisible"
+    assert "content_layer" not in block("Quarterly review").metadata
+    assert [(a.path, a.page) for a in document.assets] == [("images/picture-1.png", 2)]
+    assert (tmp_path / "images" / "picture-1.png").stat().st_size > 0
+    assert document.warnings == []
+    assert document.effective_options["markdown_includes_notes"] is True
+    assert "device_used" not in document.effective_options
+
+
+def test_presentation_slide_range(engine: DoclingEngine, tmp_path: Path) -> None:
+    document = engine.convert(
+        _deck_request(tmp_path, pages=PageRange(first=2, last=3)),
+        ConversionContext(workdir=tmp_path),
+    )
+    assert "Quarterly review" not in document.markdown and "Only if asked." in document.markdown
+    assert {block.page for block in document.blocks} == {2, 3}
+
+
+def test_presentation_cancel(engine: DoclingEngine, tmp_path: Path) -> None:
+    with pytest.raises(ConversionCancelled):
+        engine.convert(
+            _deck_request(tmp_path), ConversionContext(workdir=tmp_path, is_cancelled=lambda: True)
+        )
 
 
 def test_info_with_models(engine: DoclingEngine) -> None:

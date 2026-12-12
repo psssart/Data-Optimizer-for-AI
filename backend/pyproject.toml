@@ -68,7 +68,7 @@ module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["docling", "docling.*", "docling_core", "docling_core.*", "torch", "torch.*"]
+module = ["docling", "docling.*", "docling_core", "docling_core.*", "torch", "torch.*", "pptx", "pptx.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
