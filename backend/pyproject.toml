@@ -76,7 +76,7 @@ module = ["mineru", "mineru.*", "docvortex", "docvortex.*", "loguru", "loguru.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["marker", "marker.*", "surya", "surya.*", "indra_ocr", "indra_ocr.*", "huggingface_hub", "huggingface_hub.*"]
+module = ["marker", "marker.*", "surya", "surya.*", "indra_ocr", "indra_ocr.*", "huggingface_hub", "huggingface_hub.*", "weasyprint", "weasyprint.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

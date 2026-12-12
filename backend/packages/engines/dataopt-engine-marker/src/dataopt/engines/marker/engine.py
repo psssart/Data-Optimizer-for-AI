@@ -21,6 +21,9 @@ VLM failures: when the server cannot start, Marker silently falls back to Indra.
 The adapter starts the server before converting (and fails with a clear error if it
 cannot), and reports any later fallback as a warning.
 
+Presentations: the adapter draws the slides into a PDF itself (see ``presentation``),
+with speaker notes and hidden slides, and maps Marker's pages back to slides.
+
 Progress and cancellation: the adapter runs Marker's build steps itself, reports
 each as a stage and checks for cancellation between them. Inside a step the
 application kills the worker (and the server with it) after its grace period.
@@ -34,6 +37,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import types
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -67,8 +71,10 @@ from dataopt.engine_sdk import (
     download_with_retries,
     models_dir,
     replace_image_links,
+    source_format_of,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
+from dataopt.engines.marker import presentation
 from dataopt.engines.marker.options import (
     GPU_DEVICES,
     Device,
@@ -86,6 +92,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 HF_DIR = "hf"
 CACHE_DIR = "cache"
 SURYA_SERVER_DIR = "surya-server"
+FORMATS = ("pdf", "pptx")
 
 ENGINE_LICENSE = "Apache-2.0 (Marker, Surya and Indra code)"
 # From the model cards and the MODEL_LICENSE files of the downloaded repositories.
@@ -184,6 +191,7 @@ class MarkerEngine(ConversionEngine):
                 gpu=True,
                 bbox=True,
                 page_refs=True,
+                formats=FORMATS,
             ),
             # Indra runs on the CPU on purpose: on ONNX Runtime's CUDA provider it was
             # slower (95 math pages, RTX 3070 Ti: 30 s on CUDA, 11-14 s on the CPU), as
@@ -279,6 +287,11 @@ class MarkerEngine(ConversionEngine):
     # --- conversion --------------------------------------------------------------------
 
     def convert(self, request: ConvertRequest, context: ConversionContext) -> ConvertedDocument:
+        source_format = source_format_of(request)
+        if source_format not in FORMATS:
+            raise EngineError(
+                ErrorCode.UNSUPPORTED_FORMAT, f"Marker does not read {source_format} files here."
+            )
         try:
             settings = resolve_settings(request.options)
         except (ValidationError, InvalidOptions) as exc:
@@ -293,21 +306,36 @@ class MarkerEngine(ConversionEngine):
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
         server = _llama_server(settings) if settings.uses_vlm else None
 
-        page_count = _check_pdf(request)
-        page_range = _page_range(request, page_count)
+        slides: list[int] | None = None
+        if source_format == "pptx":
+            page_count = presentation.slide_count(request.input_path)
+            selected = _page_range(request, page_count, unit="slide")
+            slides = None if selected is None else [index + 1 for index in selected]
+            page_range = None  # only the selected slides are drawn
+        else:
+            page_count = _check_pdf(request)
+            page_range = _page_range(request, page_count)
         warnings = _option_warnings(request)
         warnings += self._configure(settings.device, offline=True)
 
         context.raise_if_cancelled()
-        with _log_to(context):
+        with _log_to(context), tempfile.TemporaryDirectory(prefix="dataopt-marker-") as scratch:
             try:
+                path = request.input_path
+                origins: list[presentation.PageOrigin] | None = None
+                if source_format == "pptx":
+                    context.report_progress(0, None, "drawing slides")
+                    drawn = presentation.draw_slides(path, Path(scratch) / "slides.pdf", slides)
+                    path, origins = drawn.pdf, drawn.pages
                 models = self._load_models()
                 if server is not None:
                     _start_server(models, server, context)
-                document, converter = self._build(request, settings, page_range, models, context)
+                document, converter = self._build(path, settings, page_range, models, context)
                 context.raise_if_cancelled()
                 context.report_progress(0, None, "rendering Markdown")
-                return _to_document(document, converter, request, settings, page_count, warnings)
+                return _to_document(
+                    document, converter, request, settings, page_count, warnings, origins
+                )
             except (ConversionCancelled, EngineError):
                 raise
             except FileNotFoundError as exc:
@@ -323,7 +351,7 @@ class MarkerEngine(ConversionEngine):
 
     def _build(
         self,
-        request: ConvertRequest,
+        source: Path,
         settings: MarkerSettings,
         page_range: list[int] | None,
         models: dict[str, Any],
@@ -359,7 +387,7 @@ class MarkerEngine(ConversionEngine):
             context.raise_if_cancelled()
             context.report_progress(0, None, text)
 
-        path = str(request.input_path)
+        path = str(source)
         stage("reading the PDF")
         provider_cls = provider_from_filepath(path)
         layout_builder = converter.resolve_dependencies(converter.layout_builder_class)
@@ -370,6 +398,11 @@ class MarkerEngine(ConversionEngine):
             document = DocumentBuilder(converter.config)(
                 provider, layout_builder, line_builder, ocr_builder
             )
+        for page in document.pages:
+            # A page without blocks (a blank slide or page) has none here, which some of
+            # Marker's processors iterate over.
+            if page.children is None:
+                page.children = []
         stage("document structure")
         converter.resolve_dependencies(StructureBuilder)(document)
         for processor in converter.processor_list:
@@ -559,8 +592,8 @@ def _check_pdf(request: ConvertRequest) -> int:
         document.close()
 
 
-def _page_range(request: ConvertRequest, page_count: int) -> list[int] | None:
-    """Marker's ``page_range``: 0-based page indexes."""
+def _page_range(request: ConvertRequest, page_count: int, unit: str = "page") -> list[int] | None:
+    """Marker's ``page_range``: 0-based page (or slide) indexes."""
     pages = request.options.pages
     if pages is None:
         return None
@@ -568,7 +601,8 @@ def _page_range(request: ConvertRequest, page_count: int) -> list[int] | None:
     if not numbers:
         raise EngineError(
             ErrorCode.INVALID_OPTIONS,
-            f"Page {pages.first} is past the end of the document ({page_count} pages).",
+            f"{unit.capitalize()} {pages.first} is past the end of the document "
+            f"({page_count} {unit}s).",
         )
     return [number - 1 for number in numbers]
 
@@ -651,9 +685,12 @@ def _to_document(
     settings: MarkerSettings,
     page_count: int,
     warnings: list[EngineWarning],
+    origins: list[presentation.PageOrigin] | None = None,
 ) -> ConvertedDocument:
+    """``origins``: for a presentation, where each page of the drawn PDF comes from."""
     from marker.renderers.markdown import MarkdownRenderer
 
+    pages = _Pages(origins)
     # Recorded before rendering: Marker's renderers can change these flags.
     hidden = {
         id(block): bool(block.ignore_for_output)
@@ -664,15 +701,27 @@ def _to_document(
     images = request.options.images
     markdown = rendered.markdown
     if images is ImageMode.FILES:
-        assets = _write_assets(rendered.images, _image_pages(document), request.workdir)
+        assets = _write_assets(
+            rendered.images, _image_pages(document, pages), request.workdir, pages
+        )
     else:
         # Pictures are detected as usual; only their links change, and no files are written.
         replacement = IMAGE_PLACEHOLDER if images is ImageMode.PLACEHOLDER else ""
         markdown = replace_image_links(markdown, rendered.images.keys(), replacement)
         assets = []
-    blocks = _blocks(document, converter, hidden)
+    blocks = _blocks(document, converter, hidden, pages)
+    found = {block.page for block in blocks}
+    for slide in pages.slides():
+        if slide not in found:
+            warnings.append(
+                EngineWarning(
+                    code="empty_slide",
+                    message="Marker found no content on this slide.",
+                    page=slide,
+                )
+            )
 
-    hidden_warning = _hidden_warning(_hidden_content(document, hidden))
+    hidden_warning = _hidden_warning(_hidden_content(document, hidden, pages), pages.unit)
     if hidden_warning is not None:
         warnings.append(hidden_warning)
     methods = Counter(
@@ -693,11 +742,51 @@ def _to_document(
             "markdown_excludes_furniture": True,
             "images": images.value,
             "text_extraction": dict(methods),
+            **(
+                {}
+                if origins is None
+                else {
+                    "presentation_pdf": "python-pptx + WeasyPrint, a page per slide",
+                    "markdown_includes_notes": True,
+                    "markdown_includes_hidden_slides": True,
+                }
+            ),
         },
     )
 
 
-def _write_assets(images: dict[str, Any], pages: dict[str, int], workdir: Path) -> list[Asset]:
+class _Pages:
+    """Numbers and content layers of Marker's pages: PDF pages, or slides of a presentation."""
+
+    def __init__(self, origins: list[presentation.PageOrigin] | None = None) -> None:
+        self._origins = origins
+        self.unit = "page" if origins is None else "slide"
+
+    @property
+    def is_presentation(self) -> bool:
+        return self._origins is not None
+
+    def number(self, page_id: int) -> int:
+        """The 1-based page (or slide) number of Marker's 0-based page."""
+        if self._origins is None:
+            return page_id + 1
+        return self._origins[page_id].slide
+
+    def slides(self) -> list[int]:
+        """The slides drawn, in order; none for a PDF."""
+        return sorted({origin.slide for origin in self._origins or []})
+
+    def layer(self, page_id: int) -> str | None:
+        """``notes`` for speaker notes, ``invisible`` for a hidden slide, else ``None``."""
+        if self._origins is None:
+            return None
+        origin = self._origins[page_id]
+        return "notes" if origin.notes else "invisible" if origin.hidden else None
+
+
+def _write_assets(
+    images: dict[str, Any], image_pages: dict[str, int], workdir: Path, pages: _Pages | None = None
+) -> list[Asset]:
     assets: list[Asset] = []
     root = workdir.resolve()
     for name, image in sorted(images.items()):
@@ -707,28 +796,34 @@ def _write_assets(images: dict[str, Any], pages: dict[str, int], workdir: Path) 
         target = root.joinpath(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         image.convert("RGB").save(target, format="JPEG")
-        page = pages.get(name)
+        page = image_pages.get(name)
         if page is None:
             match = _IMAGE_NAME.search(name)
-            page = int(match.group(1)) + 1 if match else None
+            page = (pages or _Pages()).number(int(match.group(1))) if match else None
         assets.append(Asset(path=name, kind="image", page=page))
     return assets
 
 
-def _image_pages(document: Document) -> dict[str, int]:
+def _image_pages(document: Document, pages: _Pages) -> dict[str, int]:
     from marker.settings import settings
 
     extension = settings.OUTPUT_IMAGE_FORMAT.lower()
     return {
-        f"{block.id.to_path()}.{extension}": page.page_id + 1
+        f"{block.id.to_path()}.{extension}": pages.number(page.page_id)
         for page in document.pages
         for block in page.current_children
         if str(block.block_type) in ("Picture", "Figure", "Diagram")
     }
 
 
-def _blocks(document: Document, converter: PdfConverter, hidden: dict[int, bool]) -> list[Block]:
-    """Every top-level block in reading order, page furniture and hidden text included."""
+def _blocks(
+    document: Document, converter: PdfConverter, hidden: dict[int, bool], pages: _Pages
+) -> list[Block]:
+    """Every top-level block in reading order, page furniture and hidden text included.
+
+    For a presentation, pages are slides, and boxes are left out: they would be on
+    the drawn PDF page, not on the slide.
+    """
     from marker.renderers.markdown import MarkdownRenderer, cleanup_text
 
     renderer = MarkdownRenderer({**converter.config, "extract_images": False})
@@ -736,7 +831,8 @@ def _blocks(document: Document, converter: PdfConverter, hidden: dict[int, bool]
     output = document.render(renderer.block_config)
     blocks: list[Block] = []
     for page, page_output in zip(document.pages, output.children, strict=True):
-        page_number = page.page_id + 1
+        page_number = pages.number(page.page_id)
+        layer = pages.layer(page.page_id)
         for child in page_output.children or []:
             block = document.get_block(child.id)
             marker_type = str(block.block_type)
@@ -757,6 +853,8 @@ def _blocks(document: Document, converter: PdfConverter, hidden: dict[int, bool]
                 metadata["text_extraction"] = str(method)
             if hidden.get(id(block), False) or marker_type in _PAGE_FURNITURE:
                 metadata["in_markdown"] = False
+            if layer is not None:
+                metadata["content_layer"] = layer
             blocks.append(
                 Block(
                     id=f"b{len(blocks)}",
@@ -764,31 +862,31 @@ def _blocks(document: Document, converter: PdfConverter, hidden: dict[int, bool]
                     page=page_number,
                     text=text,
                     level=level if isinstance(level, int) and level >= 1 else None,
-                    bbox=_bbox(block.polygon.bbox),
+                    bbox=None if pages.is_presentation else _bbox(block.polygon.bbox),
                     metadata=metadata,
                 )
             )
     return blocks
 
 
-def _hidden_content(document: Document, hidden: dict[int, bool]) -> dict[int, int]:
+def _hidden_content(document: Document, hidden: dict[int, bool], pages: _Pages) -> dict[int, int]:
     """Blocks hidden from the Markdown, page furniture aside, counted by 1-based page."""
     counts: Counter[int] = Counter()
     for page in document.pages:
         for block in page.current_children:
             if hidden.get(id(block), False) and str(block.block_type) not in _PAGE_FURNITURE:
-                counts[page.page_id + 1] += 1
+                counts[pages.number(page.page_id)] += 1
     return dict(counts)
 
 
-def _hidden_warning(counts: dict[int, int]) -> EngineWarning | None:
+def _hidden_warning(counts: dict[int, int], unit: str = "page") -> EngineWarning | None:
     """One warning per document: repeated slide titles hide text on most pages of a deck."""
     if not counts:
         return None
     pages = sorted(counts)
     return EngineWarning(
         code="hidden_text_not_in_markdown",
-        message=f"{sum(counts.values())} text block(s) on {len(pages)} page(s) "
+        message=f"{sum(counts.values())} text block(s) on {len(pages)} {unit}(s) "
         f"({_page_list(pages)}) are not in Marker's Markdown: Marker classified them as "
         "text repeated from the previous page (such as slide overlays), line numbers or "
         "margin notes. They are kept in the document blocks with in_markdown=false.",

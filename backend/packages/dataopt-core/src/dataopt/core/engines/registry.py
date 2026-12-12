@@ -120,7 +120,9 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             uses_torch=False,
             homepage="https://github.com/datalab-to/marker",
             size_estimate=int(2.4 * GB),
-            capabilities=_DOCUMENT_ENGINE,
+            # Presentations are drawn into a PDF (python-pptx and WeasyPrint), a page per
+            # slide with the notes after it, then read as one.
+            capabilities=_DOCUMENT_ENGINE.model_copy(update={"formats": ("pdf", "pptx")}),
             settings=MARKER_SETTINGS,
         ),
     ]

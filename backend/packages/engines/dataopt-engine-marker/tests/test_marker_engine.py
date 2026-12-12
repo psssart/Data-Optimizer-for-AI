@@ -35,11 +35,13 @@ from dataopt.engines.marker.engine import (
     _NoNewSession,
     _option_warnings,
     _page_range,
+    _Pages,
     _processor_label,
     _watch_vlm,
     _write_assets,
 )
 from dataopt.engines.marker.options import resolve_settings
+from dataopt.engines.marker.presentation import PageOrigin
 
 HAS_MARKER = importlib.util.find_spec("marker") is not None
 SAMPLE = Path(__file__).parent / "data" / "sample.pdf"
@@ -58,6 +60,14 @@ def test_info_without_marker() -> None:
     assert info.problems == ["The marker-pdf package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
+    assert info.capabilities.formats == ("pdf", "pptx")
+
+
+def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
+    request = ConvertRequest(input_path=tmp_path / "a.docx", workdir=tmp_path, source_format="docx")
+    with pytest.raises(EngineError) as caught:
+        MarkerEngine().convert(request, ConversionContext(workdir=tmp_path))
+    assert caught.value.code == ErrorCode.UNSUPPORTED_FORMAT
 
 
 def test_models_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,6 +183,33 @@ def test_page_range(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as caught:
         _page_range(_request(tmp_path, pages=PageRange(first=6)), 5)
     assert caught.value.code == ErrorCode.INVALID_OPTIONS
+    with pytest.raises(EngineError, match=r"Slide 4 is past .* \(3 slides\)"):
+        _page_range(_request(tmp_path, pages=PageRange(first=4)), 3, unit="slide")
+
+
+def test_pages_of_a_presentation() -> None:
+    pdf = _Pages()
+    assert pdf.unit == "page" and not pdf.is_presentation
+    assert pdf.number(4) == 5 and pdf.layer(4) is None and pdf.slides() == []
+    slides = _Pages(
+        [
+            PageOrigin(slide=2),
+            PageOrigin(slide=2),  # the slide went on over a second page
+            PageOrigin(slide=2, notes=True),
+            PageOrigin(slide=5, hidden=True),
+            PageOrigin(slide=5, notes=True, hidden=True),
+        ]
+    )
+    assert slides.unit == "slide" and slides.is_presentation
+    assert [slides.number(page) for page in range(5)] == [2, 2, 2, 5, 5]
+    assert slides.slides() == [2, 5]
+    assert [slides.layer(page) for page in range(5)] == [
+        None,
+        None,
+        "notes",
+        "invisible",
+        "notes",
+    ]
 
 
 def test_processor_label() -> None:
@@ -201,6 +238,9 @@ def test_write_assets(tmp_path: Path) -> None:
         ("_page_2_Picture_1.jpeg", 7),
     ]
     assert (tmp_path / "_page_2_Picture_1.jpeg").is_file()
+    slides = _Pages([PageOrigin(slide=4)])
+    [asset] = _write_assets({"_page_0_Picture_0.jpeg": image}, {}, tmp_path, slides)
+    assert asset.page == 4
     for unsafe in ("../x.jpeg", "/abs.jpeg"):
         with pytest.raises(EngineError) as caught:
             _write_assets({unsafe: image}, {}, tmp_path)
@@ -257,3 +297,5 @@ def test_hidden_warning() -> None:
     assert "5 text block(s) on 4 page(s) (1-3, 5)" in warning.message
     single = _hidden_warning({7: 1})
     assert single is not None and single.page == 7
+    slides = _hidden_warning({2: 1}, unit="slide")
+    assert slides is not None and "1 text block(s) on 1 slide(s) (2)" in slides.message
