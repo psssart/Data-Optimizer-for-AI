@@ -366,7 +366,7 @@ def test_convert_prints_tokens_and_tokens_command(
     )
     assert code == EXIT_OK, output
     assert "  tokens (approx, approximate): converted " in output
-    assert " -> exported " in output and "; PDF text layer " in output
+    assert " -> exported " in output and "; source text " in output
 
     code, output = run("tokens", str(out_dir), settings=settings)
     assert code == EXIT_OK, output

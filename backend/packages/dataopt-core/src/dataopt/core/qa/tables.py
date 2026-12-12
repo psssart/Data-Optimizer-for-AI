@@ -30,6 +30,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.latex import GREEK, mask_code
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -170,7 +171,7 @@ class TableCheck:
         findings: list[Finding] = []
         for page in ordered:
             page.status = _page_status(page, page.number in texts)
-            findings.extend(_page_findings(page))
+            findings.extend(_page_findings(page, data.source))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         tables = [t for p in ordered for t in p.tables]
@@ -179,7 +180,7 @@ class TableCheck:
             id=self.id,
             title=self.title,
             status=worst(statuses) if statuses else CheckStatus.PASS,
-            summary=_summary(tables),
+            summary=_summary(tables, data.source),
             metrics={
                 "tables": len(tables),
                 "tables_compared": sum(1 for t in tables if t.compared),
@@ -568,7 +569,7 @@ def _page_status(page: _Page, has_text: bool) -> CheckStatus:
     return CheckStatus.PASS
 
 
-def _page_findings(page: _Page) -> list[Finding]:
+def _page_findings(page: _Page, source: BaselineSource) -> list[Finding]:
     findings: list[Finding] = []
     notes: list[Finding] = []
     lost_status = CheckStatus.FAIL if page.status is CheckStatus.FAIL else CheckStatus.WARN
@@ -616,7 +617,7 @@ def _page_findings(page: _Page) -> list[Finding]:
         if table.lost_before:
             add(
                 "table_lines_missing_before",
-                f"{_lines(len(table.lost_before))} of PDF text right before the table "
+                f"{_lines(len(table.lost_before))} of {source.text} right before the table "
                 f"{'are' if len(table.lost_before) > 1 else 'is'} not in the Markdown: the "
                 "table may have lost its header. Missing: "
                 f"“{_shorten(' / '.join(table.lost_before))}”",
@@ -626,7 +627,7 @@ def _page_findings(page: _Page) -> list[Finding]:
         if table.lost_inside:
             add(
                 "table_rows_missing",
-                f"{_lines(len(table.lost_inside))} of PDF text inside the table "
+                f"{_lines(len(table.lost_inside))} of {source.text} inside the table "
                 f"{'are' if len(table.lost_inside) > 1 else 'is'} not in the Markdown: "
                 f"rows may be missing. Missing: “{_shorten(' / '.join(table.lost_inside))}”",
                 table,
@@ -635,7 +636,7 @@ def _page_findings(page: _Page) -> list[Finding]:
         if table.lost_after:
             add(
                 "table_lines_missing_after",
-                f"{_lines(len(table.lost_after))} of PDF text right after the table "
+                f"{_lines(len(table.lost_after))} of {source.text} right after the table "
                 f"{'are' if len(table.lost_after) > 1 else 'is'} not in the Markdown: the "
                 "table may have lost its last rows. Missing: "
                 f"“{_shorten(' / '.join(table.lost_after))}”",
@@ -648,7 +649,7 @@ def _page_findings(page: _Page) -> list[Finding]:
                     code="table_not_in_text_layer",
                     status=CheckStatus.UNVERIFIABLE,
                     page=page.number,
-                    message="Most of the table's rows were not found in the PDF text, so "
+                    message=f"Most of the table's rows were not found in the {source.text}, so "
                     "its rows were not compared.",
                     excerpt=_shorten(table.excerpt) or None,
                 )
@@ -661,7 +662,7 @@ def _page_findings(page: _Page) -> list[Finding]:
                 status=page.status if page.status is CheckStatus.FAIL else CheckStatus.WARN,
                 page=page.number,
                 message=f"{len(findings) - MAX_FINDINGS_PER_PAGE} more table findings on this "
-                "page are not listed.",
+                f"{source.unit} are not listed.",
             )
         )
     return shown + notes
@@ -676,7 +677,7 @@ def _shorten(text: str) -> str:
     return text if len(text) <= EXCERPT_CHARS else text[: EXCERPT_CHARS - 1] + "…"
 
 
-def _summary(tables: list[_Table]) -> str:
+def _summary(tables: list[_Table], source: BaselineSource) -> str:
     if not tables:
         return "No tables in the Markdown."
     parts: list[str] = []
@@ -691,7 +692,8 @@ def _summary(tables: list[_Table]) -> str:
     if malformed:
         parts.append(f"{len(malformed)} malformed")
     if misread:
-        where = page_list_text(sorted({t.page for t in misread if t.page is not None}))
+        numbers = sorted({t.page for t in misread if t.page is not None})
+        where = page_list_text(numbers, source.unit) if numbers else ""
         parts.append(
             f"{len(misread)} look like formulas or layouts read as tables"
             + (f" ({where[0].lower()}{where[1:]})" if where else "")
@@ -699,12 +701,12 @@ def _summary(tables: list[_Table]) -> str:
     if pictures:
         parts.append(f"{len(pictures)} are pictures")
     if unlocated:
-        parts.append(f"{len(unlocated)} could not be compared with the PDF text")
+        parts.append(f"{len(unlocated)} could not be compared with the {source.text}")
     if len(parts) == 1:
         compared = sum(1 for t in tables if t.compared)
         parts.append(
-            f"rows of {compared} compared with the PDF text, none missing"
+            f"rows of {compared} compared with the {source.text}, none missing"
             if compared
-            else "none compared with the PDF text"
+            else f"none compared with the {source.text}"
         )
     return ", ".join(parts[:1]) + ": " + "; ".join(parts[1:]) + "."

@@ -1,8 +1,9 @@
-"""Text coverage: is the PDF's own text found in the Markdown?
+"""Text coverage: is the source's own text found in the Markdown?
 
-The reference is the PDF text layer (``baseline.json``), which is independent of
-the engine. The check compares words, not characters, so differences in layout,
-whitespace, Markdown syntax and letter case do not count.
+The reference is the baseline (``baseline.json``): the PDF text layer, or the text of a
+presentation's slides and notes. It is independent of the engine. The check compares
+words, not characters, so differences in layout, whitespace, Markdown syntax and letter
+case do not count.
 
 How a word is "found": the page's words are taken in order and every run of three
 consecutive words (a 3-gram) is looked up in the Markdown. A word is found when
@@ -18,7 +19,8 @@ Only words of at least three letters are compared, letters only. Numbers belong 
 the numeric check; one- and two-letter tokens are mostly math variables (``a``,
 ``bn``), which text layers garble. Formulas in the Markdown contribute their function
 names (``gcd``, ``log``) and spelled-out text (``\\text{for every}``), not notation.
-Pages without a text layer cannot be checked and are ``unverifiable``.
+Pages without a text layer cannot be checked and are ``unverifiable``; a blank slide
+(the slide text is exact) has nothing to find and passes.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.latex import MATH
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -209,11 +212,13 @@ class TextCoverageCheck:
             if number in data.pages_without_text or text is None:
                 unverifiable.append(number)
                 continue
-            pages.append(self._page(number, text, markdown, hidden))
+            pages.append(self._page(number, text, markdown, hidden, data.source))
 
         findings = [f for page in pages for f in page.findings]
         if unverifiable:
-            findings.insert(0, _no_text_layer(unverifiable, has_baseline=bool(data.baseline)))
+            findings.insert(
+                0, _no_text_layer(unverifiable, data.source, has_baseline=bool(data.baseline))
+            )
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -231,7 +236,7 @@ class TextCoverageCheck:
             id=self.id,
             title=self.title,
             status=worst(statuses),
-            summary=_summary(coverage, missing, len(pages), unverifiable),
+            summary=_summary(coverage, missing, len(pages), unverifiable, data.source),
             metrics={
                 "words_total": total,
                 "words_found": found,
@@ -246,7 +251,9 @@ class TextCoverageCheck:
             findings_truncated=truncated,
         )
 
-    def _page(self, number: int, text: str, markdown: _Index, hidden: _Index) -> _PageResult:
+    def _page(
+        self, number: int, text: str, markdown: _Index, hidden: _Index, source: BaselineSource
+    ) -> _PageResult:
         joined, words = baseline_words(text)
         keys = [w.key for w in words]
         found = markdown.covers(keys)
@@ -282,11 +289,11 @@ class TextCoverageCheck:
                     code="low_page_coverage",
                     status=status,
                     page=number,
-                    message=f"{result.missing} of {compared} words of the PDF text "
+                    message=f"{result.missing} of {compared} words of the {source.text} "
                     f"({share:.0%}) were not found in the Markdown.",
                 )
             )
-        result.findings.extend(_passages(number, joined, words, missing, status))
+        result.findings.extend(_passages(number, joined, words, missing, status, source.unit))
         return result
 
 
@@ -317,7 +324,12 @@ def _accept_short_gaps(keys: list[str], found: list[bool], words: set[str]) -> N
 
 
 def _passages(
-    page: int, text: str, words: list[_Word], missing: list[bool], page_status: CheckStatus
+    page: int,
+    text: str,
+    words: list[_Word],
+    missing: list[bool],
+    page_status: CheckStatus,
+    unit: str,
 ) -> list[Finding]:
     runs: list[tuple[int, int]] = []
     i = 0
@@ -350,7 +362,7 @@ def _passages(
                 status=status,
                 page=page,
                 message=f"{len(runs) - MAX_PASSAGES_PER_PAGE} more missing passages "
-                "on this page are not listed.",
+                f"on this {unit} are not listed.",
             )
         )
     return findings
@@ -361,9 +373,9 @@ def _excerpt(text: str) -> str:
     return flat if len(flat) <= EXCERPT_CHARS else flat[: EXCERPT_CHARS - 1] + "…"
 
 
-def _no_text_layer(pages: list[int], *, has_baseline: bool) -> Finding:
+def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bool) -> Finding:
     if not has_baseline:
-        message = "The PDF text layer was not stored, so the text cannot be compared."
+        message = f"The {source.text} was not stored, so the text cannot be compared."
     else:
         message = (
             f"{page_list_text(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
@@ -372,10 +384,14 @@ def _no_text_layer(pages: list[int], *, has_baseline: bool) -> Finding:
     return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
 
 
-def _summary(coverage: float, missing: int, checked: int, unverifiable: list[int]) -> str:
+def _summary(
+    coverage: float, missing: int, checked: int, unverifiable: list[int], source: BaselineSource
+) -> str:
     if not checked:
+        if source.exact:
+            return f"The {source.text} was not stored, so the text cannot be compared."
         return "No page has a text layer to compare with."
-    text = f"{coverage:.1%} of the PDF text found in the Markdown"
+    text = f"{coverage:.1%} of the {source.text} found in the Markdown"
     if missing:
         text += f" ({missing} words missing)"
     if unverifiable:

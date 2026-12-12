@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dataopt.core.inspection import InspectionStatus, TextLayer
+from dataopt.core.inspection import BaselineSource, InspectionStatus, TextLayer
 from dataopt.core.pptx_inspection import inspect_pptx
 from dataopt.core.testing import Slide, build_pptx
 
@@ -70,6 +70,31 @@ def test_properties_and_baseline(tmp_path: Path) -> None:
     assert texts[2] == "Backup\n\nSpare slide"
     assert texts[3] == ""
     assert props.pages[0].char_count == sum(not ch.isspace() for ch in texts[0])
+
+
+def test_slide_text_is_an_exact_baseline(tmp_path: Path) -> None:
+    result = inspect_pptx(_write(tmp_path, build_pptx(DECK)))
+    assert result.baseline_source is BaselineSource.PPTX_TEXT
+    assert result.properties.pages_without_text == [4]
+    assert result.pages_text_unknown == []  # the empty slide is known to be empty
+
+
+def test_monospace_lines_with_their_indentation(tmp_path: Path) -> None:
+    code = ["def f(x):", "    return x"]
+    deck = [Slide(title="Code", body=["A listing:"], code=code, notes="Mind the indent.")]
+    result = inspect_pptx(_write(tmp_path, build_pptx(deck)))
+    assert result.baseline_text is not None
+    page = result.baseline_text[0]
+    lines = page.text.split("\n")
+    assert lines == ["Code", "", "A listing:", "", *code, "", "Mind the indent."]
+    assert page.monospace is not None
+    assert [(m.line, m.x, m.advance) for m in page.monospace] == [(4, 0.0, 1.0), (5, 4.0, 1.0)]
+
+
+def test_theme_fonts_are_not_monospace(tmp_path: Path) -> None:
+    result = inspect_pptx(_write(tmp_path, build_pptx(DECK)))
+    assert result.baseline_text is not None
+    assert all(page.monospace == [] for page in result.baseline_text)
 
 
 def test_notes_page_number_is_not_notes(tmp_path: Path) -> None:

@@ -2,9 +2,11 @@
 
 Four texts are counted with the same tokenizer:
 
-- ``source``: the PDF's own text layer (``baseline.json``), the text before conversion.
-  Pages without a text layer (scanned pages) add nothing, so it is a lower bound when
-  there are any; they are counted in ``source_pages_without_text``.
+- ``source``: the source's own text (``baseline.json``: a PDF's text layer, a
+  presentation's slide text and notes), the text before conversion. PDF pages without
+  a text layer (scanned pages) add nothing, so it is a lower bound when there are any;
+  they are counted in ``source_pages_without_text``. Empty slides are empty, not
+  unknown, and are not counted there.
 - ``raw``: the engine's Markdown (``raw.md``).
 - ``optimized``: the optimized Markdown, only when its verification vouches for it.
 - ``exported``: what is exported, the optimized Markdown if there is one, else the raw.
@@ -24,11 +26,12 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from dataopt.core.fsutil import atomic_write_text
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.optimize import read_optimized
 from dataopt.core.tokens.tokenizers import Tokenizer, TokenMethod
 
 TOKENS_JSON = "tokens.json"
-TOKENS_VERSION = 1
+TOKENS_VERSION = 2
 """Bumped when counting changes, so cached counts are made again."""
 
 _RAW_MARKDOWN = "raw.md"
@@ -45,7 +48,7 @@ class TokenCounts(BaseModel):
     tokenizer: str
     method: TokenMethod
     source: int | None
-    """The PDF text layer; ``None`` when it was not stored."""
+    """The source's own text; ``None`` when it was not stored."""
     source_pages: int = 0
     source_pages_without_text: int = 0
     raw: int
@@ -73,13 +76,16 @@ def percent(saved: int, total: int) -> float:
 
 
 def _source(raw_dir: Path) -> tuple[str | None, int, int]:
-    """The text layer joined page by page, the page count and pages without text."""
+    """The source text joined page by page, the page count and the pages whose text is
+    unknown (no text layer)."""
     try:
         data = json.loads((raw_dir / _BASELINE_JSON).read_text(encoding="utf-8"))
         pages = [str(p["text"]) for p in data.get("pages", [])]
+        source = BaselineSource(data.get("source", BaselineSource.PDF_TEXT_LAYER))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, 0, 0
-    return "\n\n".join(pages), len(pages), sum(not p.strip() for p in pages)
+    unknown = 0 if source.exact else sum(not p.strip() for p in pages)
+    return "\n\n".join(pages), len(pages), unknown
 
 
 def _digest(*texts: str | None) -> str:

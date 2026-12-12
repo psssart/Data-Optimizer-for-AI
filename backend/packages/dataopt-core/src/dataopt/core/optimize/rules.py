@@ -11,7 +11,9 @@ Rules, in the order they are applied (each change is recorded with its line):
   the same page. The line repeats word for word, or differs only in a number that
   follows the page number ("Page 3 of 9", "- 12 -"); lines whose numbers change in any
   other way ("Exercise 1", "Exercise 2") are not furniture.
-  Occurrences the PDF cannot confirm, and headings, are kept and flagged.
+  Occurrences the PDF cannot confirm, and headings, are kept and flagged. Slide text
+  has no layout (it is in drawing order, notes appended), so on slides every
+  occurrence is kept and flagged.
 - then every lossless formatting rule (``dataopt.core.optimize.lossless``).
 
 Found and flagged, never changed: possible headers and footers that were kept
@@ -225,6 +227,8 @@ def _headers_and_footers(
             what = "header" if edge.top else "footer"
             if structure.kinds[edge.index] is LineKind.HEADING:
                 reason = "it is a heading, kept as structure"
+            elif not data.source.has_layout:
+                reason = f"the {data.source.text} has no page layout to confirm it"
             elif (where := _pdf_edge(data.baseline.get(edge.page), _text(line), edge.top)) is None:
                 reason = (
                     f"page {edge.page} has no PDF text layer to confirm it"

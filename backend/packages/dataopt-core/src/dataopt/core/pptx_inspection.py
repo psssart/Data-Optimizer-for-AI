@@ -10,7 +10,8 @@ The baseline of a slide is all text on it (text boxes, placeholders, tables and 
 in the slide's drawing order) followed by its speaker notes. Text inside charts,
 SmartArt diagrams and embedded objects lives in other parts and is not in the baseline.
 Unlike a PDF text layer this text is exact: there is no OCR threshold, so a slide has
-text when it has any character.
+text when it has any character. Lines whose runs name a monospace typeface (Consolas,
+Courier New, ...) are recorded as monospace, so code on slides can be checked.
 
 Encrypted presentations (saved with a password to open) are a different container
 (OLE compound file) and are reported as password protected; they cannot be opened.
@@ -21,14 +22,19 @@ from __future__ import annotations
 import posixpath
 import xml.etree.ElementTree as ET
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
+    MONOSPACE_MIN_SHARE,
+    MONOSPACE_NAME,
+    BaselineSource,
     DocumentProperties,
     InspectionResult,
     InspectionStatus,
+    MonospaceLine,
     PageInfo,
     PageText,
     TextLayer,
@@ -146,10 +152,9 @@ def _inspect_package(
             raise _Damaged(f"slide {number} is missing from the package")
         part = target[1]
         slide = _parse(package, part)
-        text = _slide_text(slide)
-        notes = _notes_text(package, part)
-        if notes:
-            text = f"{text}\n\n{notes}" if text else notes
+        lines = _join_bodies([_slide_lines(slide), _notes_lines(package, part)])
+        page_text = _page_text(number, lines)
+        text = page_text.text
         char_count = sum(1 for ch in text if not ch.isspace())
         pages.append(
             PageInfo(
@@ -162,7 +167,7 @@ def _inspect_package(
             )
         )
         if extract_text:
-            texts.append(PageText(number=number, text=text))
+            texts.append(page_text)
 
     properties = DocumentProperties(
         status=InspectionStatus.OK,
@@ -173,7 +178,11 @@ def _inspect_package(
         pages=pages,
         metadata=_metadata(package),
     )
-    return InspectionResult(properties=properties, baseline_text=texts if extract_text else None)
+    return InspectionResult(
+        properties=properties,
+        baseline_text=texts if extract_text else None,
+        baseline_source=BaselineSource.PPTX_TEXT,
+    )
 
 
 def _classify(pages: list[PageInfo]) -> TextLayer | None:
@@ -264,12 +273,30 @@ def _namespaced_id(element: ET.Element) -> str | None:
 # --- text --------------------------------------------------------------------------
 
 
-def _slide_text(slide: ET.Element) -> str:
+@dataclass(frozen=True)
+class _Line:
+    text: str
+    monospace: bool = False
+    """Set (mostly) in a monospace typeface: code, as a rule."""
+
+
+def _slide_lines(slide: ET.Element) -> list[_Line]:
     tree = _child(_child(slide, "cSld"), "spTree")
     if tree is None:
-        return ""
-    bodies = [_body_text(body) for body in _text_bodies(tree)]
-    return "\n\n".join(body for body in bodies if body.strip())
+        return []
+    return _join_bodies(_body_lines(body) for body in _text_bodies(tree))
+
+
+def _join_bodies(bodies: Iterable[list[_Line]]) -> list[_Line]:
+    """Text bodies with text, a blank line between them."""
+    lines: list[_Line] = []
+    for body in bodies:
+        if not any(line.text.strip() for line in body):
+            continue
+        if lines:
+            lines.append(_Line(""))
+        lines.extend(body)
+    return lines
 
 
 def _text_bodies(element: ET.Element) -> Iterator[ET.Element]:
@@ -287,41 +314,80 @@ def _text_bodies(element: ET.Element) -> Iterator[ET.Element]:
             yield from _text_bodies(child)
 
 
-def _body_text(body: ET.Element) -> str:
-    return "\n".join(_paragraph_text(p) for p in _children(body, "p")).strip("\n")
+def _body_lines(body: ET.Element) -> list[_Line]:
+    lines = [line for p in _children(body, "p") for line in _paragraph_lines(p)]
+    while lines and not lines[0].text:
+        lines.pop(0)
+    while lines and not lines[-1].text:
+        lines.pop()
+    return lines
 
 
-def _paragraph_text(paragraph: ET.Element) -> str:
-    pieces: list[str] = []
-    for element in paragraph.iter():
-        name = _local(element.tag)
-        if name == "t" and element.text:
-            pieces.append(element.text)
-        elif name == "br":
-            pieces.append("\n")
-    return "".join(pieces).replace("\r\n", "\n").replace("\r", "\n")
+def _paragraph_lines(paragraph: ET.Element) -> list[_Line]:
+    """The paragraph's lines (a line break starts a new one). A line is monospace when
+    most of its characters are in runs with a monospace typeface."""
+    lines: list[list[tuple[str, bool]]] = [[]]
+    for child in paragraph:
+        if _local(child.tag) == "br":
+            lines.append([])
+            continue
+        text = "".join(e.text for e in child.iter() if _local(e.tag) == "t" and e.text)
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        monospace = _monospace_run(child)
+        for index, piece in enumerate(text.split("\n")):
+            if index:
+                lines.append([])
+            lines[-1].append((piece, monospace))
+    found = []
+    for pieces in lines:
+        chars = sum(len(text) - text.count(" ") for text, _ in pieces)
+        mono = sum(len(text) - text.count(" ") for text, flag in pieces if flag)
+        text = "".join(text for text, _ in pieces)
+        found.append(_Line(text, chars > 0 and mono >= MONOSPACE_MIN_SHARE * chars))
+    return found
 
 
-def _notes_text(package: zipfile.ZipFile, slide_part: str) -> str:
-    """Text of the speaker notes: the notes page's body placeholder only (its slide
+def _monospace_run(run: ET.Element) -> bool:
+    """Whether a run names a monospace Latin typeface. Theme fonts (``+mn-lt``) and
+    inherited ones are not resolved: they count as proportional."""
+    latin = _child(_child(run, "rPr"), "latin")
+    typeface = latin.get("typeface", "") if latin is not None else ""
+    return not typeface.startswith("+") and bool(MONOSPACE_NAME.search(typeface.replace(" ", "")))
+
+
+def _notes_lines(package: zipfile.ZipFile, slide_part: str) -> list[_Line]:
+    """Lines of the speaker notes: the notes page's body placeholder only (its slide
     image, slide number and header placeholders are not notes)."""
     for kind, part in _relationships(package, slide_part).values():
         if kind.endswith(_REL_NOTES_SLIDE) and part in package.NameToInfo:
             break
     else:
-        return ""
+        return []
     tree = _child(_child(_parse(package, part), "cSld"), "spTree")
     if tree is None:
-        return ""
-    texts = []
+        return []
+    bodies = []
     for shape in tree.iter():
         if _local(shape.tag) != "sp":
             continue
         placeholder = next((e for e in shape.iter() if _local(e.tag) == "ph"), None)
         body = _child(shape, "txBody")
         if placeholder is not None and placeholder.get("type") == "body" and body is not None:
-            texts.append(_body_text(body))
-    return "\n\n".join(text for text in texts if text.strip())
+            bodies.append(_body_lines(body))
+    return _join_bodies(bodies)
+
+
+def _page_text(number: int, lines: list[_Line]) -> PageText:
+    """The baseline text of a slide. Indentation of a monospace line is given by its
+    leading whitespace, in characters (a tab counts as four)."""
+    monospace = []
+    for index, line in enumerate(lines):
+        if line.monospace and line.text.strip():
+            expanded = line.text.expandtabs(4)
+            indent = len(expanded) - len(expanded.lstrip())
+            monospace.append(MonospaceLine(line=index, x=float(indent), advance=1.0))
+    text = "\n".join(line.text for line in lines)
+    return PageText(number=number, text=text, monospace=monospace)
 
 
 def _metadata(package: zipfile.ZipFile) -> dict[str, str]:

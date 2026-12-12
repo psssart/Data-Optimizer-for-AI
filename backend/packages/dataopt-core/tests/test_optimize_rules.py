@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from dataopt.core.engines import EngineManager, EngineSpec
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.optimize import (
     RULE_BASED_RULES,
     Change,
@@ -121,6 +123,19 @@ def test_headers_the_pdf_does_not_confirm_are_kept_and_flagged() -> None:
     assert "does not have it at the top or bottom of page 2" in result.flags[0].message
     assert "page 3 has no PDF text layer" in result.flags[2].message
     assert result.flags[0].text == "Course Notes"
+
+
+def test_slide_text_cannot_confirm_headers() -> None:
+    """Slide text is in drawing order with the notes appended: no top or bottom."""
+    data = replace(_document(_pages(4)), source=BaselineSource.PPTX_TEXT)
+    result = RuleBasedOptimizer().optimize(data)
+    assert not [c for c in result.changes if c.rule == "repeated_header_footer"]
+    kept = [f for f in result.flags if f.rule == "header_footer_kept"]
+    assert len(kept) == 8
+    assert kept[0].message == (
+        "Possible page header, repeated on 4 pages; kept: the slide text has no page "
+        "layout to confirm it."
+    )
 
 
 def test_header_found_anywhere_in_a_longer_pdf_edge_line() -> None:

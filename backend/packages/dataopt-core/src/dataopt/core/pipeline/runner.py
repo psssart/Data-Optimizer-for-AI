@@ -362,7 +362,7 @@ def _process(
             source_modified_at=entry.modified_at,
             page_count=props.page_count,
             text_layer=props.text_layer,
-            pages_without_text=props.pages_without_text,
+            pages_without_text=inspection.pages_text_unknown,
             requested_engine=job.plan.primary,
             engine_id=engine_id,
             engine_version=engine_version,

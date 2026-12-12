@@ -9,6 +9,7 @@ from functools import cached_property
 
 from pydantic import BaseModel
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.segments import segment_markdown
 from dataopt.engine_sdk.models import Block
 
@@ -129,7 +130,9 @@ class OptimizeInput:
     """``raw.md`` exactly as converted."""
     blocks: list[Block] = field(default_factory=list)
     baseline: dict[int, str] = field(default_factory=dict)
-    """PDF text layer per 1-based page; empty when it was not extracted."""
+    """The source's own text per 1-based page; empty when it was not extracted."""
+    source: BaselineSource = BaselineSource.PDF_TEXT_LAYER
+    """What the baseline is; only a PDF text layer can confirm a header or footer."""
 
     @cached_property
     def line_pages(self) -> list[int | None]:

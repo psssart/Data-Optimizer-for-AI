@@ -21,6 +21,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from dataopt.core.fsutil import atomic_write_text
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.optimize.lossless import LosslessFormatter
 from dataopt.core.optimize.models import (
     Change,
@@ -193,7 +194,8 @@ def optimize_raw_dir(
         blocks = [Block.model_validate(b) for b in document.get("blocks", [])]
     except (OSError, ValueError, ValidationError) as exc:
         raise OptimizeInputError(f"Cannot read the conversion in {raw_dir}: {exc}") from exc
-    text, record = optimize_markdown(OptimizeInput(markdown, blocks, _read_baseline(raw_dir)), mode)
+    baseline, source = _read_baseline(raw_dir)
+    text, record = optimize_markdown(OptimizeInput(markdown, blocks, baseline, source), mode)
     if text is not None:
         atomic_write_text(raw_dir / OPTIMIZED_MARKDOWN, text)
     # The record last: a result counts only when its record names it.
@@ -201,13 +203,16 @@ def optimize_raw_dir(
     return text, record
 
 
-def _read_baseline(raw_dir: Path) -> dict[int, str]:
-    """The PDF text layer per page; empty when it was not stored or cannot be read."""
+def _read_baseline(raw_dir: Path) -> tuple[dict[int, str], BaselineSource]:
+    """The source's own text per page (empty when it was not stored or cannot be read),
+    and what that text is."""
     try:
         data = json.loads((raw_dir / _BASELINE_JSON).read_text(encoding="utf-8"))
-        return {int(p["number"]): str(p["text"]) for p in data.get("pages", [])}
+        pages = {int(p["number"]): str(p["text"]) for p in data.get("pages", [])}
+        source = BaselineSource(data.get("source", BaselineSource.PDF_TEXT_LAYER))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+        return {}, BaselineSource.PDF_TEXT_LAYER
+    return pages, source
 
 
 def read_optimization(raw_dir: Path) -> OptimizationRecord | None:

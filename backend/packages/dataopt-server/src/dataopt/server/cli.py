@@ -34,7 +34,7 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
-from dataopt.core.formats import FORMATS, inspect_document
+from dataopt.core.formats import FORMATS, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
@@ -1039,7 +1039,7 @@ def _token_line(t: TokenCounts) -> str:
     if t.optimized is not None:
         line += f" -> exported {t.exported:,}, saved {t.saved:,} ({t.reduction_percent:g} %)"
     if t.source is not None:
-        line += f"; PDF text layer {t.source:,}"
+        line += f"; source text {t.source:,}"
     return line
 
 
@@ -1077,7 +1077,9 @@ class _ProgressPrinter:
     def _finished(self, event: FileFinished) -> None:
         r = event.result
         if r.status is FileStatus.CONVERTED:
-            pages = f"{r.page_count} page{'s' if r.page_count != 1 else ''}"
+            fmt = format_of(r.relative_path)
+            unit = fmt.unit if fmt else "page"
+            pages = f"{r.page_count} {unit}{'s' if r.page_count != 1 else ''}"
             line = f"  converted -> {r.output_relative_path} ({r.engine_id} {r.engine_version}, "
             line += f"{pages}, {r.duration_s:.1f} s)"
         elif r.status is FileStatus.SKIPPED:

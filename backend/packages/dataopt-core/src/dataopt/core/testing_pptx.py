@@ -33,6 +33,8 @@ class Slide:
     """Text of the slide's title placeholder."""
     body: Sequence[str] = ()
     """Paragraphs of a text box below the title; ``\\n`` inside one is a line break."""
+    code: Sequence[str] = ()
+    """Lines of a text box set in Consolas, below the body; leading spaces are kept."""
     table: Sequence[Sequence[str]] | None = None
     """Rows of a table, the first one its header."""
     notes: str | None = None
@@ -173,15 +175,19 @@ def _core(title: str | None, author: str | None) -> str:
     )
 
 
-def _paragraph(text: str) -> str:
+def _paragraph(text: str, typeface: str | None = None) -> str:
+    font = f'<a:latin typeface="{typeface}"/>' if typeface else ""
+    properties = f'<a:rPr lang="en-US">{font}</a:rPr>' if font else '<a:rPr lang="en-US"/>'
     runs = '<a:br><a:rPr lang="en-US"/></a:br>'.join(
-        f'<a:r><a:rPr lang="en-US"/><a:t>{escape(line)}</a:t></a:r>' for line in text.split("\n")
+        f"<a:r>{properties}<a:t>{escape(line)}</a:t></a:r>" for line in text.split("\n")
     )
     return f"<a:p>{runs}</a:p>"
 
 
-def _text_body(paragraphs: Sequence[str], tag: str = "p:txBody") -> str:
-    body = "".join(_paragraph(p) for p in paragraphs) or "<a:p/>"
+def _text_body(
+    paragraphs: Sequence[str], tag: str = "p:txBody", typeface: str | None = None
+) -> str:
+    body = "".join(_paragraph(p, typeface) for p in paragraphs) or "<a:p/>"
     return f"<{tag}><a:bodyPr/><a:lstStyle/>{body}</{tag}>"
 
 
@@ -215,6 +221,15 @@ def _slide(slide: Slide, width: int, height: int) -> str:
             f"</p:nvSpPr><p:spPr>{_xfrm(margin, top, inner, box_height)}"
             '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
             f"{_text_body(slide.body)}</p:sp>"
+        )
+        top += box_height
+    if slide.code:
+        box_height = height // 4
+        shapes.append(
+            '<p:sp><p:nvSpPr><p:cNvPr id="5" name="TextBox 4"/><p:cNvSpPr txBox="1"/><p:nvPr/>'
+            f"</p:nvSpPr><p:spPr>{_xfrm(margin, top, inner, box_height)}"
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+            f"{_text_body(slide.code, typeface='Consolas')}</p:sp>"
         )
         top += box_height
     if slide.table:

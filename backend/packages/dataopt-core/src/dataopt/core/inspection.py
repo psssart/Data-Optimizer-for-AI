@@ -36,7 +36,7 @@ MONOSPACE_MIN_SHARE = 0.8
 """A line counts as monospace when at least this share of its characters is."""
 _FIXED_PITCH = 1
 """The FixedPitch bit of a PDF font descriptor's flags."""
-_MONOSPACE_NAME = re.compile(
+MONOSPACE_NAME = re.compile(
     r"courier|mono|consol|menlo|monaco|typewriter|inconsolata|cascadia|sourcecode|firacode"
     r"|^(?:cmtt|sftt|txtt|lmtt|ectt|pcr)",
     re.IGNORECASE,
@@ -65,6 +65,52 @@ class TextLayer(StrEnum):
     """No page has a text layer. The document is most likely scanned and needs OCR."""
 
 
+class BaselineSource(StrEnum):
+    """Where a document's baseline text comes from, and so what it can confirm.
+
+    The value is stored as ``source`` in ``baseline.json``. The checks and the
+    optimization word their findings after it, and use it to tell an empty page from
+    one whose text is unknown.
+    """
+
+    PDF_TEXT_LAYER = "pdf_text_layer"
+    """Text embedded in a PDF's pages, in reading order, with fonts. A page without it may
+    be a scan: its text is unknown."""
+    PPTX_TEXT = "pptx_text"
+    """The text of a presentation's slides and speaker notes, read from its XML. It is
+    exact, so a slide without text is empty; but it is in drawing order (not where the
+    text sits on the slide), and of its fonts records only which runs name a monospace
+    typeface."""
+
+    @property
+    def exact(self) -> bool:
+        """A page without baseline text is known to be empty, not unknown."""
+        return self is not BaselineSource.PDF_TEXT_LAYER
+
+    @property
+    def has_layout(self) -> bool:
+        """The first and last lines of a page's baseline are its top and bottom."""
+        return self is BaselineSource.PDF_TEXT_LAYER
+
+    @property
+    def text(self) -> str:
+        """The baseline in findings, e.g. "words of the PDF text"."""
+        return {
+            BaselineSource.PDF_TEXT_LAYER: "PDF text",
+            BaselineSource.PPTX_TEXT: "slide text",
+        }[self]
+
+    @property
+    def document(self) -> str:
+        """The source in findings, e.g. "differs from the PDF"."""
+        return "slides" if self is BaselineSource.PPTX_TEXT else "PDF"
+
+    @property
+    def unit(self) -> str:
+        """What a numbered page of the source is called."""
+        return "slide" if self is BaselineSource.PPTX_TEXT else "page"
+
+
 class PageInfo(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -87,7 +133,9 @@ class MonospaceLine(BaseModel):
     line: int
     """0-based index into the page text's lines."""
     x: float
-    """Left edge of the line's first character, in points."""
+    """Left edge of the line's first character, in points. A source without layout
+    (slide text) gives the line's leading whitespace in characters instead, with an
+    advance of 1."""
     advance: float
     """Width of one character, in points; 0 when the line has too few to measure."""
 
@@ -97,8 +145,9 @@ class PageText(BaseModel):
 
     number: int
     text: str
-    monospace: list[MonospaceLine] = []
-    """Lines set in a monospace font, with the position that gives their indentation."""
+    monospace: list[MonospaceLine] | None = None
+    """Lines set in a monospace font, with the position that gives their indentation;
+    ``None`` when the source records no fonts."""
 
 
 class DocumentProperties(BaseModel):
@@ -126,6 +175,17 @@ class InspectionResult(BaseModel):
     properties: DocumentProperties
     baseline_text: list[PageText] | None = None
     """Per-page embedded text, or ``None`` when not requested or not available."""
+    baseline_source: BaselineSource | None = None
+    """What the baseline is (or would be, when not extracted); ``None`` when the file
+    could not be inspected."""
+
+    @property
+    def pages_text_unknown(self) -> list[int]:
+        """Pages whose text the baseline cannot give: pages without text, unless the
+        baseline is exact (then such a page is empty)."""
+        if self.baseline_source is not None and self.baseline_source.exact:
+            return []
+        return self.properties.pages_without_text
 
     @property
     def baseline_full_text(self) -> str | None:
@@ -230,7 +290,11 @@ def _inspect_open_document(
         pages=pages,
         metadata={k: v for k, v in pdf.get_metadata_dict(skip_empty=True).items()},
     )
-    return InspectionResult(properties=properties, baseline_text=texts if extract_text else None)
+    return InspectionResult(
+        properties=properties,
+        baseline_text=texts if extract_text else None,
+        baseline_source=BaselineSource.PDF_TEXT_LAYER,
+    )
 
 
 def _classify(pages: list[PageInfo]) -> TextLayer | None:
@@ -278,7 +342,7 @@ def _monospace_lines(textpage: pdfium.PdfTextPage, text: str) -> list[MonospaceL
         key = (name.value, flags.value)
         if key not in fonts:
             font = name.value.decode("latin-1").split("+")[-1]
-            fonts[key] = bool(flags.value & _FIXED_PITCH) or bool(_MONOSPACE_NAME.search(font))
+            fonts[key] = bool(flags.value & _FIXED_PITCH) or bool(MONOSPACE_NAME.search(font))
         if fonts[key]:
             stats[-1][1] += 1
             pdfium_c.FPDFText_GetCharOrigin(raw, index, ctypes.byref(x), ctypes.byref(y))

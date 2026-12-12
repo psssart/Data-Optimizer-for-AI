@@ -12,6 +12,7 @@ import pytest
 
 from dataopt.core.engines import EngineManager, EngineSpec
 from dataopt.core.manifest import Manifest
+from dataopt.core.optimize import OptimizationMode, optimize_raw_dir
 from dataopt.core.pipeline import (
     EngineSelectionError,
     ExistingOutput,
@@ -381,6 +382,67 @@ def test_presentation_is_converted_by_an_engine_that_reads_it(
     assert talk.raw_dir is not None
     document = json.loads((Path(talk.raw_dir) / "document.json").read_text())
     assert [b["page"] for b in document["blocks"]] == [1, 1, 1, 2, 2]
+
+
+def test_slides_are_checked_against_their_exact_text(
+    tmp_path: Path, manager: EngineManager
+) -> None:
+    root = tmp_path / "Talks"
+    root.mkdir()
+    deck = [
+        Slide(title="Overview", body=["Revenue grew 12.5 % in 2024"], notes="Say hello"),
+        Slide(),
+        Slide(title="Code", code=["def area(r):", "    return 3.14159 * r ** 2"]),
+    ]
+    (root / "Talk.pptx").write_bytes(build_pptx(deck))
+    report = run_job(
+        scan_directory(root, tmp_path / "Talks_MD", ScanOptions()), _options(), manager
+    )
+    talk = report.files[0]
+    assert talk.status is FileStatus.CONVERTED and talk.raw_dir is not None
+    raw = Path(talk.raw_dir)
+    assert json.loads((raw / "baseline.json").read_text())["source"] == "pptx_text"
+    # The empty slide is known to be empty: nothing about it is unverifiable.
+    assert json.loads((raw / "run.json").read_text())["pages_without_text"] == []
+    assert talk.quality is not None
+    # The fake engine writes code as ordinary paragraphs: found by its font, and warned.
+    assert talk.quality.checks == {
+        "text_coverage": "pass",
+        "numbers": "pass",
+        "formulas": "pass",
+        "tables": "pass",
+        "code": "warn",
+    }
+    checks = {c["id"]: c for c in json.loads((raw / "quality.json").read_text())["checks"]}
+    assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [
+        (1, "pass"),
+        (2, "pass"),
+        (3, "pass"),
+    ]
+    assert "slide text" in checks["text_coverage"]["summary"]
+    assert checks["code"]["summary"].startswith("1 code listing in the slides (2 lines)")
+    assert [f["code"] for f in checks["code"]["findings"]] == ["code_not_fenced"]
+    tokens = json.loads((raw / "tokens.json").read_text())
+    counts = [t["counts"] for t in tokens["tokenizers"].values()]
+    assert counts and all(c["source_pages_without_text"] == 0 for c in counts)
+
+
+def test_slide_text_cannot_confirm_a_repeated_line(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Talks"
+    root.mkdir()
+    deck = [Slide(body=["ACME Corp", f"Slide body number {n} with words"]) for n in "abc"]
+    (root / "Talk.pptx").write_bytes(build_pptx(deck))
+    report = run_job(
+        scan_directory(root, tmp_path / "Talks_MD", ScanOptions()), _options(), manager
+    )
+    assert report.files[0].raw_dir is not None
+    text, record = optimize_raw_dir(Path(report.files[0].raw_dir), OptimizationMode.RULES)
+    assert record is not None and not record.changes
+    assert text is not None and text.count("ACME Corp") == 3
+    assert {f.message for f in record.flags if f.rule == "header_footer_kept"} == {
+        "Possible page header, repeated on 3 pages; kept: the slide text has no page layout "
+        "to confirm it."
+    }
 
 
 def test_engine_that_cannot_read_a_format_fails_only_those_files(
