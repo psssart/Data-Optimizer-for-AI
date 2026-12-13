@@ -1,9 +1,23 @@
 name: CI
 
+# Changes that cannot affect a build or a test skip CI. Not ignored on purpose: benchmark
+# sources (hashed by `bench verify`), packaging/licenses/ (third-party notices), .gitattributes.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "benchmarks/README.md"
+      - "**/.gitignore"
+      - ".github/dependabot.yml"
   pull_request:
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "benchmarks/README.md"
+      - "**/.gitignore"
+      - ".github/dependabot.yml"
   workflow_dispatch:
 
 permissions:
