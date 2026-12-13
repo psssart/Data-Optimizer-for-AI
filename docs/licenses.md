@@ -106,7 +106,7 @@ Findings and decisions:
 
 Before installing or downloading, the app shows each item's license (engine info, `dataopt
 engines`, `dataopt tokenizers`). The user accepts those terms, not the app's. Details are in
-`docs/architecture.md`:
+`docs/engines/` (one file per engine):
 
 | Item | Code | Models or data |
 |---|---|---|

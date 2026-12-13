@@ -141,7 +141,7 @@ uv run dataopt tokenizers download o200k_base
 uv run dataopt tokens ~/Papers_MD --tokenizer o200k_base
 ```
 
-See the [CLI reference](docs/architecture.md#cli) for every command and option.
+See the [CLI reference](docs/cli.md) for every command and option.
 
 ## Where your data goes
 
@@ -171,14 +171,15 @@ cd apps/desktop && npm ci && npm run tauri -- build --config src-tauri/tauri.rel
 
 The project is a Tauri 2 + React desktop app talking to a local Python (FastAPI) backend. Each
 engine runs in its own isolated environment behind a common adapter interface, so adding a new
-engine doesn't touch the rest of the app. [docs/architecture.md](docs/architecture.md) covers
-the design, the processing pipeline, the quality checks and the packaging.
+engine doesn't touch the rest of the app. [docs/overview.md](docs/overview.md) covers
+the design; the other files in `docs/` cover one area each (pipeline, engines, quality checks,
+packaging, …), listed in [AGENTS.md](AGENTS.md).
 
 ```
 apps/desktop/   desktop app (Tauri 2, React, TypeScript, Tailwind, shadcn/ui)
 backend/        Python backend: core pipeline, engine SDK, server and CLI, engine adapters
 benchmarks/     reproducible engine benchmark with ground-truth documents
-docs/           architecture and license documentation
+docs/           design documentation, one file per area, and licenses
 packaging/      release build scripts
 ```
 

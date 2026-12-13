@@ -1,6 +1,6 @@
 //! Starts the Python API server (`dataopt serve`) as a sidecar process.
 //!
-//! Handshake (see `docs/architecture.md`, "Sidecar protocol"):
+//! Handshake (see `docs/desktop-app.md`, "Sidecar protocol"):
 //!
 //! 1. Generate a random token and pass it in `DATAOPT_TOKEN` (never on the command line).
 //! 2. Start `dataopt serve --port 0 --exit-on-stdin-close` with piped stdin/stdout.
