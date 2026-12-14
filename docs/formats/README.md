@@ -23,6 +23,23 @@ don't read a file's format and records each as a skipped `unsupported_format` at
 
 Adding a format means registering it with an inspector and teaching engines to declare it.
 
+## Office Open XML
+
+Office formats (`.pptx`, `.docx`) are zip packages of XML parts. Their inspectors share
+`dataopt.core.ooxml`, which reads them with the standard library only:
+
+- `inspect_package` opens the file and turns every failure into a failed inspection, worded
+  from the format's `PackageKind` ("Not a valid Word document: ..."). An OLE compound file is
+  reported as password protected when it holds `EncryptionInfo`, otherwise as a legacy binary
+  file (`.ppt`, `.doc`) to save again in the new format.
+- `parse` refuses a part over 64 MiB (`MAX_PART_BYTES`) and any DTD or entity declaration,
+  which Office never writes, so a crafted file can't expand entities.
+- `main_part`, `related_part` and `relationships` follow the package's relationships; external
+  targets are ignored.
+- `metadata` reads the core properties (title, author, dates) under the keys PDFs use.
+
+Engines can't import the core, so the Fake engine keeps its own small reader.
+
 ## Units
 
 Blocks, baseline text and findings carry a 1-based `page`. The format's `unit` says what it
