@@ -1,4 +1,4 @@
-import type { FormatInfo } from "@/api/client";
+import type { FormatInfo, PageUnit } from "@/api/client";
 
 import { isDocumentPath } from "./formats";
 
@@ -16,6 +16,29 @@ export function humanSize(bytes: number): string {
 
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+/**
+ * Whether a source's units have numbers worth showing. A format without stored pages
+ * (`document`) is one unit as a whole: its "page 1" is the file.
+ */
+export function isNumbered(unit: PageUnit): boolean {
+  return unit !== "document";
+}
+
+/** `3 pages` or `1 slide`; `null` for a unit that is the whole file. */
+export function unitCount(count: number, unit: PageUnit): string | null {
+  return isNumbered(unit) ? plural(count, unit) : null;
+}
+
+/**
+ * Pages and slides of many files: `12 pages, 30 slides`, leaving out a kind there is none
+ * of (`0 pages` when there is none of either). Word documents have no numbered units.
+ */
+export function unitTotals(pages: number, slides: number): string {
+  const parts = pages > 0 || slides === 0 ? [plural(pages, "page")] : [];
+  if (slides > 0) parts.push(plural(slides, "slide"));
+  return parts.join(", ");
 }
 
 /** Last path component, for both POSIX and Windows paths. */

@@ -53,16 +53,29 @@ export function withoutExtension(path: string): string {
   return path.replace(/\.[^./\\]+$/, "");
 }
 
-/** Whether a result's source can be drawn next to its Markdown (only PDFs, for now). */
-export function isPreviewable(
+/** How the Preview screen draws a source: pdf.js, docx-preview, or not at all. */
+export type SourceViewer = "pdf" | "docx";
+
+/** Viewers by the media type of the formats they draw. */
+const VIEWERS: Record<string, SourceViewer> = {
+  "application/pdf": "pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
+
+/**
+ * The viewer that draws a result's source next to its Markdown, or `null`: only formats the
+ * backend marks previewable and the app has a viewer for.
+ */
+export function sourceViewer(
   sourceFormat: string | null | undefined,
   formats: readonly FormatInfo[] | null,
-): boolean {
+): SourceViewer | null {
   // Before the list loads, and for results converted before formats existed, a PDF is assumed:
   // that was the only format then.
-  if (!sourceFormat) return true;
-  if (!formats) return sourceFormat === "pdf";
-  return formats.find((f) => f.id === sourceFormat)?.previewable ?? false;
+  if (!sourceFormat) return "pdf";
+  if (!formats) return sourceFormat === "pdf" ? "pdf" : null;
+  const format = formats.find((f) => f.id === sourceFormat);
+  return format?.previewable ? (VIEWERS[format.media_type] ?? null) : null;
 }
 
 /** How many files there are, by format: `3 files (2 PDF, 1 PowerPoint)`, `2 PDF files`. */

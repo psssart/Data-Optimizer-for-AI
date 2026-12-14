@@ -8,8 +8,8 @@ import { OPTIMIZATION_MODES } from "@/screens/ConversionScreen";
 /** Changes listed per rule; the full list stays in `optimization.json`. */
 const SHOWN_PER_RULE = 200;
 
-function PageLink({ page, onPage }: { page: number | null; onPage: (page: number) => void }) {
-  if (page == null) return null;
+function PageLink({ page, onPage }: { page: number | null; onPage?: (page: number) => void }) {
+  if (page == null || !onPage) return null;
   return (
     <button
       type="button"
@@ -33,7 +33,8 @@ export function OptimizationPanel({
   onPage,
 }: {
   record: OptimizationRecord;
-  onPage: (page: number) => void;
+  /** Opens a page of the source; without it changes show no page. */
+  onPage?: (page: number) => void;
 }) {
   const verified = record.verification.status === "verified";
   const groups = changesByRule(record.changes);

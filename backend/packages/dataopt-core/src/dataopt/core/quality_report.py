@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from dataopt.core.formats import PageUnit
+from dataopt.core.formats import PageUnit, UnitTotals
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.qa import QA_VERSION, CheckStatus, QualityReport
 from dataopt.core.qa.models import worst
@@ -76,7 +76,9 @@ class FolderQualityReport(BaseModel):
     not_checked: int
     outdated: int
     pages: int
-    """Pages in all converted files."""
+    """Pages of the converted PDFs."""
+    slides: int = 0
+    """Slides of the converted presentations. Word documents have no numbered units."""
     findings: int
     checks: list[CheckTotals]
     """In the order the checks run."""
@@ -143,6 +145,7 @@ def _build(
         )
 
     overall = Counter(report.status for report in reports)
+    units = UnitTotals.of((f.unit, f.page_count) for f in files)
     return FolderQualityReport(
         output_root=str(output_root),
         generated_at=datetime.now(UTC),
@@ -151,7 +154,8 @@ def _build(
         statuses={s: overall[s] for s in STATUS_ORDER},
         not_checked=sum(f.status is None for f in files),
         outdated=sum(f.outdated for f in files),
-        pages=sum(f.page_count for f in files),
+        pages=units.pages,
+        slides=units.slides,
         findings=sum(sum(f.findings.values()) for f in files),
         checks=totals,
         status=worst([r.status for r in reports]) if reports else None,
@@ -237,7 +241,10 @@ def _status(status: CheckStatus | None) -> str:
     return "not checked" if status is None else status.value
 
 
-def _count(number: int, unit: str) -> str:
+def unit_count(number: int, unit: PageUnit) -> str | None:
+    """``3 pages``; ``None`` for a unit that is the whole file, whose count says nothing."""
+    if not unit.numbered:
+        return None
     return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
 
 
@@ -248,13 +255,14 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         f"- Output folder: {_code(folder.output_root)}",
         f"- Generated: {folder.generated_at.strftime('%Y-%m-%d %H:%M UTC')}, "
         f"checks version {folder.qa_version}",
-        f"- {len(folder.files)} converted files, {folder.pages} pages, {folder.findings} findings",
+        f"- {len(folder.files)} converted files, "
+        f"{UnitTotals(folder.pages, folder.slides).describe()}, {folder.findings} findings",
         "",
         "Each conversion is compared with its file's own text (a PDF's text layer, a "
-        "presentation's slide text and notes). Findings are for people to review: nothing "
-        "in the Markdown was changed. PDF pages without a text layer (scanned pages) cannot "
-        "be verified. A pass means the checks found nothing, not that the "
-        "conversion is proven lossless.",
+        "presentation's slide text and notes, a Word document's text and notes). Findings "
+        "are for people to review: nothing in the Markdown was changed. PDF pages without a "
+        "text layer (scanned pages) cannot be verified. A pass means the checks found "
+        "nothing, not that the conversion is proven lossless.",
         "",
     ]
     if not folder.files:
@@ -313,8 +321,16 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         lines += [
             f"### {_label(file)} ({_status(file.status)})",
             "",
-            f"Markdown: {_code(file.output_relative_path)}, {_count(file.page_count, file.unit)}, "
-            f"engine {file.engine_id}, checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
+            ", ".join(
+                part
+                for part in (
+                    f"Markdown: {_code(file.output_relative_path)}",
+                    unit_count(file.page_count, file.unit),
+                    f"engine {file.engine_id}",
+                    f"checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
+                )
+                if part
+            ),
             "",
         ]
         for result in report.checks:

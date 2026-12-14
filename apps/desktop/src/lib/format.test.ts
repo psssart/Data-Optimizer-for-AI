@@ -1,9 +1,36 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, formatDuration, humanSize, plural, suggestOutputDir } from "./format";
+import {
+  baseName,
+  formatDuration,
+  humanSize,
+  isNumbered,
+  plural,
+  suggestOutputDir,
+  unitCount,
+  unitTotals,
+} from "./format";
 import { FORMATS } from "./testFormats";
 
 describe("format helpers", () => {
+  it("counts numbered units only", () => {
+    expect(unitCount(1, "page")).toBe("1 page");
+    expect(unitCount(3, "slide")).toBe("3 slides");
+    expect(unitCount(1, "document")).toBeNull();
+    expect([isNumbered("page"), isNumbered("slide"), isNumbered("document")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("totals pages and slides apart", () => {
+    expect(unitTotals(3, 12)).toBe("3 pages, 12 slides");
+    expect(unitTotals(0, 1)).toBe("1 slide");
+    expect(unitTotals(1, 0)).toBe("1 page");
+    expect(unitTotals(0, 0)).toBe("0 pages");
+  });
+
   it("formats sizes", () => {
     expect(humanSize(512)).toBe("512 B");
     expect(humanSize(1536)).toBe("1.5 KB");

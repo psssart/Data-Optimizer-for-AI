@@ -126,6 +126,86 @@ def test_image_modes(engine: MinerUEngine, tmp_path: Path, images: ImageMode) ->
         assert ("<!-- image -->" in pictures[0].text) is placeholder
 
 
+def _word(path: Path) -> Path:
+    """Two sections: a heading, a footnote, a table and hidden text, then closing words; a
+    header and a footer. python-docx cannot add footnotes, so the part is written into the
+    package. (The Docling adapter's tests use a similar document.)"""
+    import zipfile
+
+    from docx import Document
+
+    document = Document()
+    document.add_heading("Annual report", level=1)
+    document.add_paragraph("Sales rose FOOTNOTE in spring.")
+    table = document.add_table(rows=2, cols=2)
+    for row, values in enumerate([["Year", "Units"], ["2025", "1024"]]):
+        for column, value in enumerate(values):
+            table.cell(row, column).text = value
+    document.add_paragraph().add_run("Hidden remark").font.hidden = True
+    document.add_section()
+    document.add_paragraph("Closing words")
+    document.sections[0].header.paragraphs[0].text = "ACME header"
+    document.sections[0].footer.paragraphs[0].text = "Confidential footer"
+    plain = path.with_suffix(".plain.docx")
+    document.save(plain)
+
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    footnotes = (
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {w}>'
+        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p>'
+        '</w:footnote><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r>'
+        '<w:r><w:t xml:space="preserve"> Source: survey.</w:t></w:r></w:p></w:footnote>'
+        "</w:footnotes>"
+    )
+    ct = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+    with zipfile.ZipFile(plain) as source, zipfile.ZipFile(path, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "word/document.xml":
+                reference = '</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>'
+                data = data.replace(b"FOOTNOTE", reference.encode())
+            elif info.filename == "word/_rels/document.xml.rels":
+                extra = f'<Relationship Id="rIdNotes" Type="{rel}" Target="footnotes.xml"/>'
+                data = data.replace(b"</Relationships>", f"{extra}</Relationships>".encode())
+            elif info.filename == "[Content_Types].xml":
+                extra = f'<Override PartName="/word/footnotes.xml" ContentType="{ct}"/>'
+                data = data.replace(b"</Types>", f"{extra}</Types>".encode())
+            target.writestr(info, data)
+        target.writestr("word/footnotes.xml", footnotes)
+    plain.unlink()
+    return path
+
+
+def test_word_document_is_one_page_without_notes(engine: MinerUEngine, tmp_path: Path) -> None:
+    request = ConvertRequest(
+        input_path=_word(tmp_path / "report.docx"),
+        workdir=tmp_path,
+        options=ConvertOptions.model_validate({"device": "cpu"}),
+        source_format="docx",
+    )
+    document = engine.convert(request, ConversionContext(workdir=tmp_path))
+    assert document.page_count == 1
+    assert {b.page for b in document.blocks} == {1}
+    markdown = document.markdown
+    order = ["Annual report", "Sales rose", "1024", "Hidden remark", "Closing words"]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+    assert "ACME header" not in markdown and "Confidential footer" not in markdown
+    assert "survey" not in markdown  # MinerU does not read notes, and says so
+
+    def block(text: str) -> Block:
+        return next(b for b in document.blocks if text in b.text)
+
+    assert block("ACME header").type is BlockType.PAGE_HEADER
+    assert block("Confidential footer").type is BlockType.PAGE_FOOTER
+    assert block("1024").type is BlockType.TABLE
+    assert block("Annual report").type is BlockType.HEADING
+    assert [w.code for w in document.warnings] == ["notes_not_read"]
+    assert "1 note(s)" in document.warnings[0].message
+    assert document.effective_options["markdown_includes_notes"] is False
+
+
 def _deck(path: Path) -> Path:
     """Three slides: notes on the first, a picture on the second, the third hidden with a
     table and notes. (The same deck as in the Docling adapter's tests.)"""

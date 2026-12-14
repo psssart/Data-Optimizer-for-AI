@@ -19,6 +19,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "docx-preview": "^0.4.1",
     "katex": "^0.19.1",
     "lucide-react": "^1.87.0",
     "openapi-fetch": "^0.17.0",

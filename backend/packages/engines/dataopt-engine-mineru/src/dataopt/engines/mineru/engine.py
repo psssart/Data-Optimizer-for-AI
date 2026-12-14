@@ -29,6 +29,12 @@ per slide, hidden slides included. It parses a presentation whole (it rejects pa
 ranges for anything but PDF), so the adapter drops the slides outside the requested
 range afterwards. Speaker notes come as page footnotes, which MinerU renders as HTML;
 the adapter turns them into plain paragraphs, marked with the ``notes`` content layer.
+
+Word documents: MinerU reads DOCX with its own reader too, without models or OCR. It
+returns a page per section; the adapter merges them into one page, the document. Hidden
+text and text boxes are in the Markdown, headers and footers only in the blocks.
+MinerU does not read footnotes or endnotes: the adapter counts them in the package and
+says how many are missing.
 """
 
 from __future__ import annotations
@@ -37,6 +43,7 @@ import importlib.util
 import json
 import os
 import threading
+import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -45,6 +52,7 @@ from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+from xml.etree import ElementTree
 
 from pydantic import ValidationError
 
@@ -92,7 +100,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
 ONNX_MODELS = "MinerU-4_models_onnx"
 TORCH_MODELS = "MinerU-4_models_torch"
-FORMATS = ("pdf", "pptx")
+FORMATS = ("pdf", "pptx", "docx")
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
@@ -140,6 +148,12 @@ _BLOCK_TYPES: dict[str, BlockType] = {
     "footer": BlockType.PAGE_FOOTER,
     "page_footnote": BlockType.FOOTNOTE,
     "aside_text": BlockType.OTHER,
+}
+
+_EMPTY_MESSAGES = {
+    "page": "MinerU found no content on this page (blank, or it could not be rendered).",
+    "slide": "MinerU found no content on this slide.",
+    "document": "MinerU found no content in this document.",
 }
 
 _PAGE_FURNITURE = frozenset({"header", "footer", "page_number"})
@@ -279,6 +293,8 @@ class MinerUEngine(ConversionEngine):
         warnings += self._configure(settings.device)
         if source_format == "pptx":
             return _convert_presentation(request, settings, warnings, context)
+        if source_format == "docx":
+            return _convert_word(request, settings, warnings, context)
         problem = _backend_models_problem()
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
@@ -356,6 +372,80 @@ def _convert_presentation(
         "markdown_includes_hidden_slides": True,
     }
     return _to_document(middle, request, warnings, context, effective, {}, notes, unit="slide")
+
+
+def _convert_word(
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    """A DOCX through MinerU's own reader: no models, no OCR, one page for the document."""
+    from mineru.parser import MinerUParser
+
+    context.raise_if_cancelled()
+    context.report_progress(0, None, "reading the document")
+    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
+    with _log_to(context):
+        middle = _parse(parser, request, "")
+    context.raise_if_cancelled()
+    notes = _note_count(request.input_path)
+    if notes:
+        warnings.append(
+            EngineWarning(
+                code="notes_not_read",
+                message=f"MinerU does not read footnotes or endnotes; {notes} note(s) are "
+                "missing from its output.",
+            )
+        )
+    effective = {
+        "profile": settings.profile.value,
+        "backend": "MinerU Word reader (no models, no OCR)",
+        "markdown_includes_hidden_text": True,
+        "markdown_includes_notes": False,
+    }
+    return _to_document(
+        _one_page(middle), request, warnings, context, effective, {}, frozenset(), unit="document"
+    )
+
+
+def _one_page(middle: MiddleJson) -> MiddleJson:
+    """MinerU's pages of a Word document (one per section) merged into the first."""
+    if len(middle.pages) < 2:
+        return middle
+    blocks = [block for page in middle.pages for block in page.blocks]
+    first = middle.pages[0].model_copy(update={"blocks": blocks})
+    return middle.model_copy(update={"pages": [first]})
+
+
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_NOTE_PART_LIMIT = 64 * 1024 * 1024
+
+
+def _note_count(path: Path) -> int:
+    """Footnotes and endnotes in a DOCX, separators left out; 0 if they cannot be read.
+
+    Reads the parts at their usual names; a package that names them otherwise is not
+    counted (the text coverage check still sees what is missing).
+    """
+    count = 0
+    try:
+        with zipfile.ZipFile(path) as package:
+            names = set(package.namelist())
+            for kind in ("footnote", "endnote"):
+                name = f"word/{kind}s.xml"
+                if name not in names or package.getinfo(name).file_size > _NOTE_PART_LIMIT:
+                    continue
+                root = ElementTree.fromstring(package.read(name))
+                count += sum(
+                    1
+                    for note in root.iter(f"{_W}{kind}")
+                    if note.get(f"{_W}type", "normal") == "normal"
+                    and "".join(note.itertext()).strip()
+                )
+    except (OSError, zipfile.BadZipFile, ElementTree.ParseError, KeyError, ValueError):
+        return 0
+    return count
 
 
 def _slide_range(middle: MiddleJson, request: ConvertRequest) -> MiddleJson:
@@ -622,34 +712,34 @@ def _to_document(
             for block in blocks
         ]
 
-    empty_pages = [page.page_idx + 1 for page in materialized.pages if not page.blocks]
+    empty_pages: list[int]
+    if unit == "document":
+        empty_pages = [] if blocks else [1]
+    else:
+        empty_pages = [page.page_idx + 1 for page in materialized.pages if not page.blocks]
     for page_number in empty_pages:
         warnings.append(
             EngineWarning(
                 code=f"empty_{unit}",
-                message=(
-                    "MinerU found no content on this page (blank, or it could not be rendered)."
-                    if unit == "page"
-                    else f"MinerU found no content on this {unit}."
-                ),
+                message=_EMPTY_MESSAGES[unit],
                 page=page_number,
             )
         )
     asides = Counter(b.page for b in blocks if b.metadata.get("mineru_type") == "aside_text")
-    for page_number, count in sorted(asides.items(), key=lambda item: item[0] or 0):
+    for aside_page, count in sorted(asides.items(), key=lambda item: item[0] or 0):
         warnings.append(
             EngineWarning(
                 code="aside_text_not_in_markdown",
                 message=f"{count} margin text block(s) are not in MinerU's Markdown; they "
                 "are kept in the document blocks.",
-                page=page_number,
+                page=aside_page,
             )
         )
     context.log(LogLevel.INFO, f"{len(blocks)} blocks, {len(assets)} assets")
     return ConvertedDocument(
         engine_id=ENGINE_ID,
         engine_version=_mineru_version(),
-        page_count=_page_count(middle, sizes),
+        page_count=1 if unit == "document" else _page_count(middle, sizes),
         markdown=markdown if markdown.endswith("\n") else markdown + "\n",
         blocks=blocks,
         assets=assets,

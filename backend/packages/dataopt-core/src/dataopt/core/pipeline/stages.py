@@ -377,6 +377,42 @@ def _failed_attempt(engine_id: str, started: float, exc: WorkerError) -> EngineA
     )
 
 
+TRACKED_CHANGES_WARNING = PipelineWarning(
+    code="tracked_changes",
+    message="The document has tracked changes. Its text was checked as if all of them "
+    "were accepted (insertions kept, deletions left out); the engine may have read them "
+    "differently. Accept or reject them in Word to be sure.",
+)
+
+
+def whole_file_options(
+    options: JobOptions, fmt: SourceFormat | None
+) -> tuple[JobOptions, PipelineWarning | None]:
+    """A file of a format without numbered units is converted whole: a page range has
+    nothing to select there, and engines would read it differently (some ignore it,
+    others would return nothing). The range is dropped for the file and the reader told."""
+    if fmt is None or fmt.unit.numbered:
+        return options, None
+    ranges = [options.convert.pages, *(o.pages for o in options.fallback_convert.values())]
+    if all(pages is None for pages in ranges):
+        return options, None
+    whole = options.model_copy(
+        update={
+            "convert": options.convert.model_copy(update={"pages": None}),
+            "fallback_convert": {
+                engine_id: o.model_copy(update={"pages": None})
+                for engine_id, o in options.fallback_convert.items()
+            },
+        }
+    )
+    note = PipelineWarning(
+        code="pages_ignored",
+        message=f"The page range was ignored: a {fmt.name} file is one {fmt.unit.value} "
+        "with no pages, so all of it was converted.",
+    )
+    return whole, note
+
+
 def check_assets(document: ConvertedDocument, workdir: Path) -> list[PipelineWarning]:
     """Assets must be files inside the work directory. Problems are reported, not fixed."""
     warnings: list[PipelineWarning] = []

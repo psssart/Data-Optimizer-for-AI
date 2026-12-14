@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from dataopt.core.engines import EngineManager, EngineSpec
+from dataopt.core.formats import PageUnit
 from dataopt.core.pipeline import JobOptions, run_job
 from dataopt.core.qa import (
     QA_VERSION,
@@ -18,7 +19,7 @@ from dataopt.core.qa import (
     QualityReport,
     write_report,
 )
-from dataopt.core.quality_report import export_report, folder_quality, render_markdown
+from dataopt.core.quality_report import export_report, folder_quality, render_markdown, unit_count
 from dataopt.core.results import ResultError, stored_report
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import Slide, build_pdf, build_pptx
@@ -151,8 +152,22 @@ def test_presentations_count_slides(tmp_path: Path) -> None:
     folder = folder_quality(data, output)
     [talk] = folder.files
     assert (talk.page_count, talk.unit) == (2, "slide")
+    assert (folder.pages, folder.slides) == (0, 2)
     markdown = render_markdown(data, output)
     assert "`Talk.md`, 2 slides, engine fake" in markdown
+    assert "- 1 converted files, 2 slides, " in markdown
+
+
+@pytest.mark.parametrize(
+    "count, unit, expected",
+    [
+        (1, PageUnit.PAGE, "1 page"),
+        (3, PageUnit.SLIDE, "3 slides"),
+        (1, PageUnit.DOCUMENT, None),
+    ],
+)
+def test_count_names_numbered_units_only(count: int, unit: PageUnit, expected: str | None) -> None:
+    assert unit_count(count, unit) == expected
 
 
 def test_folder_without_checks(converted: tuple[Path, Path], tmp_path: Path) -> None:

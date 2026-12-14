@@ -28,9 +28,18 @@ from dataopt.core.pipeline import (
 )
 from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import PageSpec, Slide, build_pdf, build_pptx
+from dataopt.core.testing import (
+    PageSpec,
+    Para,
+    Raw,
+    Slide,
+    Table,
+    build_docx,
+    build_pdf,
+    build_pptx,
+)
 from dataopt.core.workspace import output_key, workspace_for
-from dataopt.engine_sdk import ConvertOptions, ImageMode
+from dataopt.engine_sdk import ConvertOptions, ImageMode, PageRange
 
 SPECS = {
     spec.id: spec
@@ -383,6 +392,8 @@ def test_presentation_is_converted_by_an_engine_that_reads_it(
 ) -> None:
     report = run_job(_scan_mixed(mixed), _options(), manager)
     assert report.summary.converted == 2
+    lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
+    assert (report.summary.pages, report.summary.slides) == (lecture.page_count, 2)
     talk = next(f for f in report.files if f.relative_path == "Talk.pptx")
     assert talk.engine_id == "fake" and not talk.fallback_used and talk.page_count == 2
     # Notes and hidden slides are content: they are in the Markdown.
@@ -455,6 +466,67 @@ def test_slide_text_cannot_confirm_a_repeated_line(tmp_path: Path, manager: Engi
         "Possible page header, repeated on 3 pages; kept: the slide text has no page layout "
         "to confirm it."
     }
+
+
+def test_word_document_is_one_unit_checked_against_its_text(
+    tmp_path: Path, manager: EngineManager
+) -> None:
+    root = tmp_path / "Reports"
+    root.mkdir()
+    change = 'w:id="1" w:author="A" w:date="2026-01-05T00:00:00Z"'
+    tracked = (
+        '<w:p><w:r><w:t xml:space="preserve">Revenue grew </w:t></w:r>'
+        f"<w:ins {change}><w:r><w:t>12.5 % in 2024</w:t></w:r></w:ins></w:p>"
+    )
+    document: list[Para | Table | Raw] = [
+        Para("Annual report", style="Title"),
+        Raw(tracked),
+        Table([["Year", "Value"], ["2024", "12.5"]]),
+        Para("Results are final.", footnote="Audited in March."),
+    ]
+    (root / "Report.docx").write_bytes(build_docx(document))
+    report = run_job(
+        scan_directory(root, tmp_path / "Reports_MD", ScanOptions()), _options(), manager
+    )
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    assert result.engine_id == "fake" and result.page_count == 1
+    # One file, but no pages: a Word document has no numbered units to count.
+    assert (report.summary.pages, report.summary.slides) == (0, 0)
+    raw = Path(result.raw_dir)
+    assert json.loads((raw / "baseline.json").read_text(encoding="utf-8"))["source"] == "docx_text"
+    assert (tmp_path / "Reports_MD" / "Report.md").read_text(encoding="utf-8") == (
+        "# Annual report\n\nRevenue grew 12.5 % in 2024\n\n"
+        "| Year | Value |\n| --- | --- |\n| 2024 | 12.5 |\n\n"
+        "Results are final.\n\nAudited in March.\n"
+    )
+    # Inserted text counts as accepted on both sides, and the reader is told.
+    assert [w.code for w in result.warnings] == ["tracked_changes"]
+    assert result.quality is not None
+    assert set(result.quality.checks.values()) == {"pass"}, result.quality.checks
+    checks = {
+        c["id"]: c for c in json.loads((raw / "quality.json").read_text(encoding="utf-8"))["checks"]
+    }
+    assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [(1, "pass")]
+
+
+def test_page_range_is_dropped_for_a_word_document(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Reports"
+    root.mkdir()
+    (root / "Report.docx").write_bytes(build_docx([Para("First."), Para("Second.")]))
+    options = JobOptions(engine="fake", convert=ConvertOptions(pages=PageRange(first=2)))
+    report = run_job(scan_directory(root, tmp_path / "Reports_MD", ScanOptions()), options, manager)
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    # Without the drop, the range would select nothing past the one unit.
+    assert (tmp_path / "Reports_MD" / "Report.md").read_text(encoding="utf-8") == (
+        "First.\n\nSecond.\n"
+    )
+    assert [w.code for w in result.warnings] == ["pages_ignored"]
+    run = json.loads((Path(result.raw_dir) / "run.json").read_text(encoding="utf-8"))
+    assert run["options"]["convert"]["pages"] is None
+    assert result.quality is not None
+    assert set(result.quality.checks.values()) == {"pass"}, result.quality.checks
 
 
 def test_engine_that_cannot_read_a_format_fails_only_those_files(

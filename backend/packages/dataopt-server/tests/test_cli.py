@@ -9,7 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import PageSpec, Slide, build_pdf, build_pptx, openai_stub
+from dataopt.core.testing import (
+    PageSpec,
+    Raw,
+    Slide,
+    build_docx,
+    build_pdf,
+    build_pptx,
+    openai_stub,
+)
 from dataopt.server.cli import EXIT_OK, EXIT_PROBLEMS, EXIT_USAGE, _page_ranges, main
 
 TEXT = ["Some lecture text that is long enough to count as a text layer."]
@@ -74,6 +82,19 @@ def test_scan_inspect_counts_slides_of_presentations(tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert "talk.pptx" in output
     assert "3 slides, partial text, no text on slides 3, hidden slides 2" in output
+
+
+def test_scan_inspect_describes_documents_without_pages(tmp_path: Path) -> None:
+    root = tmp_path / "Papers"
+    root.mkdir()
+    inserted = '<w:p><w:ins w:id="1" w:author="A"><w:r><w:t>new</w:t></w:r></w:ins></w:p>'
+    (root / "draft.docx").write_bytes(build_docx(["Text", Raw(inserted)]))
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert "draft.docx" in output
+    assert "text, tracked changes)" in output
 
 
 def test_scan_json_output(university: Path, tmp_path: Path) -> None:

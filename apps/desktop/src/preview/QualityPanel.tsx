@@ -23,7 +23,7 @@ export function QualityPanel({
   checking: boolean;
   error: string | null;
   onRecheck: () => void;
-  onPage: (page: number) => void;
+  onPage?: (page: number) => void;
 }) {
   const findings = report?.checks.reduce(
     (n, check) => n + check.findings.length + check.findings_truncated,
@@ -78,7 +78,7 @@ function CheckRow({
   onPage,
 }: {
   check: QualityReport["checks"][number];
-  onPage: (page: number) => void;
+  onPage?: (page: number) => void;
 }) {
   const line = (
     <>

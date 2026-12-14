@@ -43,3 +43,29 @@ names the NVIDIA GPU when `auto` ended on the CPU (a CPU-only PyTorch build, or 
   text is not escaped). Page headers/footers are excluded from the Markdown but kept as blocks.
   Converters are cached per settings (models load once per worker), except for password-
   protected files.
+
+## Presentations (.pptx)
+
+Docling's PowerPoint backend reads the XML directly: no models, no OCR, so the profile, OCR and
+device settings change nothing. A slide's number is the page (see [pptx.md](../formats/pptx.md)).
+Speaker notes (Docling's notes layer) and hidden slides (its invisible layer) are content here,
+so the Markdown has them where their slide is; Docling's own Markdown export would leave them
+out. Cancellation is checked before and after reading, which takes seconds and cannot be
+stopped midway.
+
+## Word documents (.docx)
+
+Docling's Word backend reads the XML directly: no models, no OCR, and the profile changes
+nothing (`effective_options.backend` says so). The document is one unit, page 1 (see
+[docx.md](../formats/docx.md)). Docling 2.156.0, checked on generated test documents:
+
+- **Layers:** hidden text (`w:vanish`) goes to Docling's invisible layer and footnotes,
+  endnotes, headers and footers to its furniture layer. The Markdown holds the body and the
+  hidden text, then the footnotes and endnotes at the end, where the baseline has them.
+  Headers and footers stay out of the Markdown as `page_header` / `page_footer` blocks.
+- **Content:** tracked changes are read as accepted. Equations become inline LaTeX, text in a
+  code style becomes a fenced code block, line breaks become Markdown hard breaks (`  \n`),
+  text boxes are kept. Title is `#`, Heading 1 `##`, Heading 2 `###`.
+- **Differences from the baseline:** the cached text of a table of contents is kept, so it
+  shows as extra text. DrawingML shapes are not rendered as pictures: Docling needs LibreOffice
+  for that and logs it.

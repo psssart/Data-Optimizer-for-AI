@@ -18,6 +18,8 @@ optimizes the result.
 | Engine SDK, worker protocol, engine manager | `docs/engines/README.md` | `dataopt.engine_sdk`, `dataopt.core.engines` |
 | Engine install, uninstall, size | `docs/engines/installation.md` | `dataopt.core.engines.installer` |
 | One engine adapter | `docs/engines/<engine>.md` | `backend/packages/engines/dataopt-engine-<engine>` |
+| Source formats, format registry, units | `docs/formats/README.md` | `dataopt.core.formats` |
+| One format's inspector and baseline | `docs/formats/<format>.md` | `dataopt.core.<format>_inspection` |
 | Pipeline stages, jobs, jobs API, file safety | `docs/pipeline.md` | `dataopt.core.pipeline`, `.jobs`, `.scanner` |
 | Workspace and output folder, existing output | `docs/output-layout.md` | `dataopt.core.workspace` |
 | Results API, Preview screen | `docs/results-preview.md` | `dataopt.core.results`, `PreviewScreen.tsx` |

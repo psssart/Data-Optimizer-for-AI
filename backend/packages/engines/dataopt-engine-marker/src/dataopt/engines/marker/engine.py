@@ -24,6 +24,9 @@ cannot), and reports any later fallback as a warning.
 Presentations: the adapter draws the slides into a PDF itself (see ``presentation``),
 with speaker notes and hidden slides, and maps Marker's pages back to slides.
 
+Word documents: Marker's own route (mammoth, then WeasyPrint, then its PDF pipeline; see
+``word``). Every block belongs to the document's one unit, without a box.
+
 Progress and cancellation: the adapter runs Marker's build steps itself, reports
 each as a stage and checks for cancellation between them. Inside a step the
 application kills the worker (and the server with it) after its grace period.
@@ -74,7 +77,7 @@ from dataopt.engine_sdk import (
     source_format_of,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
-from dataopt.engines.marker import presentation
+from dataopt.engines.marker import presentation, word
 from dataopt.engines.marker.options import (
     GPU_DEVICES,
     Device,
@@ -92,7 +95,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 HF_DIR = "hf"
 CACHE_DIR = "cache"
 SURYA_SERVER_DIR = "surya-server"
-FORMATS = ("pdf", "pptx")
+FORMATS = ("pdf", "pptx", "docx")
 
 ENGINE_LICENSE = "Apache-2.0 (Marker, Surya and Indra code)"
 # From the model cards and the MODEL_LICENSE files of the downloaded repositories.
@@ -307,16 +310,23 @@ class MarkerEngine(ConversionEngine):
         server = _llama_server(settings) if settings.uses_vlm else None
 
         slides: list[int] | None = None
+        page_range: list[int] | None = None
         if source_format == "pptx":
             page_count = presentation.slide_count(request.input_path)
             selected = _page_range(request, page_count, unit="slide")
             slides = None if selected is None else [index + 1 for index in selected]
-            page_range = None  # only the selected slides are drawn
+            # only the selected slides are drawn
+        elif source_format == "docx":
+            word.check(request.input_path)
+            page_count = 1  # the drawn PDF's pages are not the document's
         else:
             page_count = _check_pdf(request)
             page_range = _page_range(request, page_count)
         warnings = _option_warnings(request)
         warnings += self._configure(settings.device, offline=True)
+        if source_format == "docx":
+            equations = word.equations_warning(word.equation_count(request.input_path))
+            warnings += [] if equations is None else [equations]
 
         context.raise_if_cancelled()
         with _log_to(context), tempfile.TemporaryDirectory(prefix="dataopt-marker-") as scratch:
@@ -330,11 +340,14 @@ class MarkerEngine(ConversionEngine):
                 models = self._load_models()
                 if server is not None:
                     _start_server(models, server, context)
-                document, converter = self._build(path, settings, page_range, models, context)
+                document, converter = self._build(
+                    path, settings, page_range, models, context, docx=source_format == "docx"
+                )
                 context.raise_if_cancelled()
                 context.report_progress(0, None, "rendering Markdown")
+                pages = _Pages(origins, whole_document=source_format == "docx")
                 return _to_document(
-                    document, converter, request, settings, page_count, warnings, origins
+                    document, converter, request, settings, page_count, warnings, pages
                 )
             except (ConversionCancelled, EngineError):
                 raise
@@ -356,8 +369,14 @@ class MarkerEngine(ConversionEngine):
         page_range: list[int] | None,
         models: dict[str, Any],
         context: ConversionContext,
+        *,
+        docx: bool = False,
     ) -> tuple[Document, PdfConverter]:
-        """``PdfConverter.build_document`` step by step, with progress and cancellation."""
+        """``PdfConverter.build_document`` step by step, with progress and cancellation.
+
+        ``docx``: the source is a Word document, which Marker's ``DocumentProvider`` draws
+        into a PDF when it opens it.
+        """
         from marker.builders.document import DocumentBuilder
         from marker.builders.line import LineBuilder
         from marker.builders.ocr import OcrBuilder
@@ -388,8 +407,14 @@ class MarkerEngine(ConversionEngine):
             context.report_progress(0, None, text)
 
         path = str(source)
-        stage("reading the PDF")
-        provider_cls = provider_from_filepath(path)
+        if docx:
+            from marker.providers.document import DocumentProvider
+
+            stage("drawing the document (mammoth and WeasyPrint)")
+            provider_cls: type[Any] = DocumentProvider
+        else:
+            stage("reading the PDF")
+            provider_cls = provider_from_filepath(path)
         layout_builder = converter.resolve_dependencies(converter.layout_builder_class)
         line_builder = converter.resolve_dependencies(LineBuilder)
         ocr_builder = converter.resolve_dependencies(OcrBuilder)
@@ -685,12 +710,12 @@ def _to_document(
     settings: MarkerSettings,
     page_count: int,
     warnings: list[EngineWarning],
-    origins: list[presentation.PageOrigin] | None = None,
+    pages: _Pages | None = None,
 ) -> ConvertedDocument:
-    """``origins``: for a presentation, where each page of the drawn PDF comes from."""
+    """``pages``: what Marker's pages are (PDF pages by default)."""
     from marker.renderers.markdown import MarkdownRenderer
 
-    pages = _Pages(origins)
+    pages = pages or _Pages()
     # Recorded before rendering: Marker's renderers can change these flags.
     hidden = {
         id(block): bool(block.ignore_for_output)
@@ -720,6 +745,14 @@ def _to_document(
                     page=slide,
                 )
             )
+    if pages.whole_document and not blocks:
+        warnings.append(
+            EngineWarning(
+                code="empty_document",
+                message="Marker found no content in this document.",
+                page=1,
+            )
+        )
 
     hidden_warning = _hidden_warning(_hidden_content(document, hidden, pages), pages.unit)
     if hidden_warning is not None:
@@ -742,32 +775,55 @@ def _to_document(
             "markdown_excludes_furniture": True,
             "images": images.value,
             "text_extraction": dict(methods),
-            **(
-                {}
-                if origins is None
-                else {
-                    "presentation_pdf": "python-pptx + WeasyPrint, a page per slide",
-                    "markdown_includes_notes": True,
-                    "markdown_includes_hidden_slides": True,
-                }
-            ),
+            **_source_options(pages),
         },
     )
 
 
-class _Pages:
-    """Numbers and content layers of Marker's pages: PDF pages, or slides of a presentation."""
+def _source_options(pages: _Pages) -> dict[str, Any]:
+    """Effective options of the drawn PDF, for a presentation or a Word document."""
+    if pages.whole_document:
+        return {
+            "document_pdf": "Marker's DocumentProvider: mammoth + WeasyPrint, A4",
+            "markdown_includes_notes": True,
+            "markdown_includes_hidden_text": True,
+        }
+    if pages.is_presentation:
+        return {
+            "presentation_pdf": "python-pptx + WeasyPrint, a page per slide",
+            "markdown_includes_notes": True,
+            "markdown_includes_hidden_slides": True,
+        }
+    return {}
 
-    def __init__(self, origins: list[presentation.PageOrigin] | None = None) -> None:
+
+class _Pages:
+    """Numbers and content layers of Marker's pages: PDF pages, slides of a presentation,
+    or the one unit of a Word document."""
+
+    def __init__(
+        self,
+        origins: list[presentation.PageOrigin] | None = None,
+        *,
+        whole_document: bool = False,
+    ) -> None:
         self._origins = origins
-        self.unit = "page" if origins is None else "slide"
+        self.whole_document = whole_document
+        self.unit = "document" if whole_document else "page" if origins is None else "slide"
 
     @property
     def is_presentation(self) -> bool:
         return self._origins is not None
 
+    @property
+    def has_boxes(self) -> bool:
+        """Boxes on Marker's pages are on the source's pages: true for a PDF only."""
+        return not (self.is_presentation or self.whole_document)
+
     def number(self, page_id: int) -> int:
-        """The 1-based page (or slide) number of Marker's 0-based page."""
+        """The 1-based page (or slide) number of Marker's 0-based page; 1 for a document."""
+        if self.whole_document:
+            return 1
         if self._origins is None:
             return page_id + 1
         return self._origins[page_id].slide
@@ -821,8 +877,8 @@ def _blocks(
 ) -> list[Block]:
     """Every top-level block in reading order, page furniture and hidden text included.
 
-    For a presentation, pages are slides, and boxes are left out: they would be on
-    the drawn PDF page, not on the slide.
+    For a presentation, pages are slides; for a Word document, all is page 1. Boxes
+    are then left out: they would be on the drawn PDF page, not on the source.
     """
     from marker.renderers.markdown import MarkdownRenderer, cleanup_text
 
@@ -862,7 +918,7 @@ def _blocks(
                     page=page_number,
                     text=text,
                     level=level if isinstance(level, int) and level >= 1 else None,
-                    bbox=None if pages.is_presentation else _bbox(block.polygon.bbox),
+                    bbox=_bbox(block.polygon.bbox) if pages.has_boxes else None,
                     metadata=metadata,
                 )
             )
@@ -884,10 +940,11 @@ def _hidden_warning(counts: dict[int, int], unit: str = "page") -> EngineWarning
     if not counts:
         return None
     pages = sorted(counts)
+    where = "" if unit == "document" else f" on {len(pages)} {unit}(s) ({_page_list(pages)})"
     return EngineWarning(
         code="hidden_text_not_in_markdown",
-        message=f"{sum(counts.values())} text block(s) on {len(pages)} {unit}(s) "
-        f"({_page_list(pages)}) are not in Marker's Markdown: Marker classified them as "
+        message=f"{sum(counts.values())} text block(s){where} "
+        "are not in Marker's Markdown: Marker classified them as "
         "text repeated from the previous page (such as slide overlays), line numbers or "
         "margin notes. They are kept in the document blocks with in_markdown=false.",
         page=pages[0] if len(pages) == 1 else None,

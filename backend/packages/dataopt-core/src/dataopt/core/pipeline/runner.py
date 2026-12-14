@@ -38,6 +38,7 @@ from dataopt.core.pipeline.models import (
 )
 from dataopt.core.pipeline.stages import (
     SKIP_REASONS,
+    TRACKED_CHANGES_WARNING,
     EnginePlan,
     UnsafeOutputPathError,
     check_assets,
@@ -56,6 +57,7 @@ from dataopt.core.pipeline.stages import (
     precheck_entry,
     result_for,
     save_raw,
+    whole_file_options,
 )
 from dataopt.core.tokens import Tokenizer, TokenizerError, TokenizerManager
 from dataopt.core.workspace import Workspace, workspace_for
@@ -268,6 +270,7 @@ def _process(
     if failure is not None:
         return result_for(entry, FileStatus.FAILED, started, error=failure)
     known = {"page_count": props.page_count, "text_layer": props.text_layer}
+    options, pages_note = whole_file_options(options, fmt)
 
     stage[0] = Stage.CONVERT
     staging = new_staging_dir(job.workspace)
@@ -337,6 +340,10 @@ def _process(
             "variant": target.variant,
         }
         warnings = check_assets(document, staging)
+        if props.tracked_changes:
+            warnings.append(TRACKED_CHANGES_WARNING)
+        if pages_note is not None:
+            warnings.append(pages_note)
         if fallback_used:
             first = attempts[0].error
             reason = f"{first.code}: {first.message}" if first else "unknown"

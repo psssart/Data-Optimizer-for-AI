@@ -17,6 +17,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
+from dataopt.core.docx_inspection import inspect_docx
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
     InspectionResult,
@@ -32,6 +33,14 @@ class PageUnit(StrEnum):
 
     PAGE = "page"
     SLIDE = "slide"
+    DOCUMENT = "document"
+    """The whole file is one unit (page 1): a format without stored pages, such as a
+    word-processor document, whose page breaks exist only once an application lays it out."""
+
+    @property
+    def numbered(self) -> bool:
+        """A file has more than one of these units, so their numbers say where."""
+        return self is not PageUnit.DOCUMENT
 
 
 class Inspector(Protocol):
@@ -79,7 +88,7 @@ class FormatInfo(BaseModel):
     """Lower-case, with the dot; the first one the usual."""
     media_type: str
     unit: PageUnit
-    """What the format's numbered units are called: ``page`` or ``slide``."""
+    """What the format's units are called: ``page``, ``slide`` or ``document``."""
     previewable: bool
     """The desktop app can draw the source next to its Markdown."""
 
@@ -104,7 +113,17 @@ PPTX = SourceFormat(
     inspect=inspect_pptx,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX]}
+DOCX = SourceFormat(
+    id="docx",
+    name="Word",
+    extensions=(".docx",),
+    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    unit=PageUnit.DOCUMENT,
+    previewable=True,
+    inspect=inspect_docx,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:
@@ -120,6 +139,43 @@ def format_of(path: Path | str) -> SourceFormat | None:
         if any(name.endswith(ext) and len(name) > len(ext) for ext in fmt.extensions):
             return fmt
     return None
+
+
+def unit_of(path: Path | str) -> PageUnit:
+    """What a file's page counts count; ``page`` for an unknown extension."""
+    fmt = format_of(path)
+    return fmt.unit if fmt else PageUnit.PAGE
+
+
+@dataclass(frozen=True)
+class UnitTotals:
+    """Numbered units of many files, by kind. A whole-file unit (a Word document) adds
+    nothing: it is counted as a file."""
+
+    pages: int = 0
+    slides: int = 0
+
+    @classmethod
+    def of(cls, counts: Iterable[tuple[PageUnit, int | None]]) -> UnitTotals:
+        pages = slides = 0
+        for unit, count in counts:
+            if unit is PageUnit.PAGE:
+                pages += count or 0
+            elif unit is PageUnit.SLIDE:
+                slides += count or 0
+        return cls(pages=pages, slides=slides)
+
+    def describe(self) -> str:
+        """``12 pages, 30 slides``, leaving out a kind there is none of (``0 pages`` when
+        there is none of either)."""
+        parts = [_plural(self.pages, "page")] if self.pages or not self.slides else []
+        if self.slides:
+            parts.append(_plural(self.slides, "slide"))
+        return ", ".join(parts)
+
+
+def _plural(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def inspect_document(

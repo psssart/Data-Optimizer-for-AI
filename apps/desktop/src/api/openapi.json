@@ -404,7 +404,8 @@
         "description": "Where a document's baseline text comes from, and so what it can confirm.\n\nThe value is stored as ``source`` in ``baseline.json``. The checks and the\noptimization word their findings after it, and use it to tell an empty page from\none whose text is unknown.",
         "enum": [
           "pdf_text_layer",
-          "pptx_text"
+          "pptx_text",
+          "docx_text"
         ],
         "title": "BaselineSource",
         "type": "string"
@@ -951,6 +952,11 @@
                 "type": "null"
               }
             ]
+          },
+          "tracked_changes": {
+            "default": false,
+            "title": "Tracked Changes",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2117,6 +2123,11 @@
             "title": "Qa Version",
             "type": "integer"
           },
+          "slides": {
+            "default": 0,
+            "title": "Slides",
+            "type": "integer"
+          },
           "status": {
             "anyOf": [
               {
@@ -2186,7 +2197,7 @@
             "type": "integer"
           },
           "note": {
-            "default": "Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes; PDF pages without a text layer (scanned pages) add nothing to it.",
+            "default": "Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes, a Word document's text with its notes; PDF pages without a text layer (scanned pages) add nothing to it.",
             "title": "Note",
             "type": "string"
           },
@@ -2915,6 +2926,11 @@
             "title": "Skipped",
             "type": "integer"
           },
+          "slides_converted": {
+            "default": 0,
+            "title": "Slides Converted",
+            "type": "integer"
+          },
           "tokens": {
             "default": [],
             "items": {
@@ -2994,6 +3010,11 @@
           "skipped": {
             "default": 0,
             "title": "Skipped",
+            "type": "integer"
+          },
+          "slides": {
+            "default": 0,
+            "title": "Slides",
             "type": "integer"
           },
           "total": {
@@ -3506,7 +3527,8 @@
         "description": "What a format's numbered units are called. Blocks' ``page`` counts them.",
         "enum": [
           "page",
-          "slide"
+          "slide",
+          "document"
         ],
         "title": "PageUnit",
         "type": "string"
@@ -8190,6 +8212,12 @@
                 }
               },
               "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

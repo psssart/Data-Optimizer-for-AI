@@ -14,6 +14,16 @@ tagged version as the release notes.
   use their own PowerPoint readers and need no models. Marker draws the slides into a PDF first
   (a page per slide, notes on their own page) and maps the pages back to slides. That path uses
   WeasyPrint, which needs the Pango library installed on Windows and macOS.
+- **Word (`.docx`) input**, read by all three engines. A document has no stored pages, so it is
+  one unit: counts, page markers and page links are left out for it. Quality checks compare it
+  with its own text (body, tables, lists, equations, text boxes, then footnotes and endnotes;
+  headers, footers, comments and the table of contents left out). Tracked changes are read as
+  accepted and flagged with a `tracked_changes` warning. Docling and MinerU use their own Word
+  readers and need no models; MinerU does not read footnotes and endnotes and says how many are
+  missing (`notes_not_read`). Marker uses its own route (mammoth to HTML, WeasyPrint to PDF,
+  then its PDF pipeline), which loses equations (`equations_not_read`) and needs Pango like
+  presentations. Legacy `.doc` files are not read. The Preview screen lays the original
+  document out next to its Markdown (docx-preview, in the app; no synced scrolling).
 - Quality checks read a presentation's slide text and notes as an exact baseline: blank slides
   pass instead of being unverifiable, and code on slides is found by its monospace typeface.
 - A format registry behind scanning, inspection, engine selection and the API (`GET
@@ -36,6 +46,12 @@ tagged version as the release notes.
   PDF-only default moves to the new default; a list the user changed is kept.
 - A file whose format the chosen engine cannot read fails with `unsupported_format` and names
   the engines that read it; a fallback engine that reads it is used and reported.
+- Totals count pages and slides apart ("12 pages, 30 slides") in the job summary, the quality
+  report and the Dashboard; Word documents, which have no pages, are no longer counted as one.
+  The API adds `slides` to job summaries and folder reports and `slides_converted` to job stats;
+  `pages` now counts PDF pages only.
+- A page range is ignored for a Word document, which is converted whole, with a
+  `pages_ignored` warning.
 - Counts, preview markers and reports say "slide" for presentations. Presentations are
   previewed as Markdown only, with a note.
 - Rule-based optimization keeps repeated lines on slides and flags them: slide text has no page

@@ -963,7 +963,7 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -1237,6 +1237,11 @@ export interface components {
              */
             tagged: boolean;
             text_layer?: components["schemas"]["TextLayer"] | null;
+            /**
+             * Tracked Changes
+             * @default false
+             */
+            tracked_changes: boolean;
         };
         /** EngineAttempt */
         EngineAttempt: {
@@ -1666,6 +1671,11 @@ export interface components {
             pages: number;
             /** Qa Version */
             qa_version: number;
+            /**
+             * Slides
+             * @default 0
+             */
+            slides: number;
             status: components["schemas"]["CheckStatus"] | null;
             /** Statuses */
             statuses: {
@@ -1687,7 +1697,7 @@ export interface components {
             not_counted: number;
             /**
              * Note
-             * @default Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes; PDF pages without a text layer (scanned pages) add nothing to it.
+             * @default Token counts are estimates made locally on the text alone, not usage measured by a provider's API: a request adds instructions and message formatting, and providers may count differently. Saved tokens compare the exported Markdown with the raw conversion. The source is the file's own text: a PDF's text layer, a presentation's slide text and speaker notes, a Word document's text with its notes; PDF pages without a text layer (scanned pages) add nothing to it.
              */
             note: string;
             /** Output Root */
@@ -2028,6 +2038,11 @@ export interface components {
              */
             skipped: number;
             /**
+             * Slides Converted
+             * @default 0
+             */
+            slides_converted: number;
+            /**
              * Tokens
              * @default []
              */
@@ -2071,6 +2086,11 @@ export interface components {
              * @default 0
              */
             skipped: number;
+            /**
+             * Slides
+             * @default 0
+             */
+            slides: number;
             /**
              * Total
              * @default 0
@@ -2311,7 +2331,7 @@ export interface components {
          * @description What a format's numbered units are called. Blocks' ``page`` counts them.
          * @enum {string}
          */
-        PageUnit: "page" | "slide";
+        PageUnit: "page" | "slide" | "document";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */
@@ -5189,6 +5209,7 @@ export interface operations {
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
             };
             /** @description Bad Request */

@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import type { ApiClient, MarkdownSegment, PageUnit } from "@/api/client";
+import { isNumbered } from "@/lib/format";
 import { assetPath, segmentForPage } from "@/lib/preview";
 import { cn } from "@/lib/utils";
 
@@ -86,7 +87,7 @@ export function MarkdownView({
           }}
           className="px-4 pb-2"
         >
-          <PageMarker page={segment.page} unit={unit} onClick={onPageClick} />
+          {isNumbered(unit) && <PageMarker page={segment.page} unit={unit} onClick={onPageClick} />}
           {mode === "source" ? (
             <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {segment.markdown}

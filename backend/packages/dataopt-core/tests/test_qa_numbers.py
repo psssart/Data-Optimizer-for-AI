@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa import CheckResult, CheckStatus, QaInput
 from dataopt.core.qa.numbers import NumericCheck, markdown_number_text, numbers
 from dataopt.engine_sdk import Block, BlockType
@@ -163,6 +166,19 @@ def test_axis_labels_of_a_chart_kept_as_picture_are_a_note() -> None:
         "All 1 numbers in the PDF text found in the Markdown "
         "(6 more probably in charts kept as pictures)."
     )
+
+
+def test_axis_labels_in_a_document_without_pages_name_no_page() -> None:
+    markdown = "Sales by year\n\n![](images/chart.png)\n\nRevenue grew by 17 percent."
+    blocks = [
+        _paragraph(0, 1, "Sales by year"),
+        Block(id="b1", type=BlockType.IMAGE, page=1, text=""),
+        _paragraph(2, 1, "Revenue grew by 17 percent."),
+    ]
+    data = replace(_input(markdown, {1: AXIS}, blocks=blocks), source=BaselineSource.DOCX_TEXT)
+    [note] = _check(data).findings
+    assert note.message.startswith("6 numbers on the document are not in the Markdown but ")
+    assert "(evenly spaced values) where the engine kept a picture." in note.message
 
 
 def test_axis_labels_of_a_dropped_chart_stay_missing_as_one_finding() -> None:

@@ -35,7 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
-import { plural } from "@/lib/format";
+import { isNumbered, plural, unitCount, unitTotals } from "@/lib/format";
 import {
   defaultReportPath,
   filterFiles,
@@ -322,8 +322,8 @@ export function QualityScreen({
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">
-              {plural(report.files.length, "converted file")}, {plural(report.pages, "page")},{" "}
-              {plural(report.findings, "finding")}
+              {plural(report.files.length, "converted file")},{" "}
+              {unitTotals(report.pages, report.slides)}, {plural(report.findings, "finding")}
             </span>
             <div className="ml-auto flex flex-wrap gap-2">
               {running ? (
@@ -436,8 +436,11 @@ export function QualityScreen({
                                 client={client}
                                 output={folder}
                                 file={file}
-                                onPage={(page) =>
-                                  onOpen(folder, file.relative_path, file.variant, page)
+                                onPage={
+                                  isNumbered(file.unit)
+                                    ? (page) =>
+                                        onOpen(folder, file.relative_path, file.variant, page)
+                                    : undefined
                                 }
                               />
                             </td>
@@ -671,7 +674,7 @@ function FileRow({
           <span className="break-all">{resultLabel(file.relative_path, file.variant)}</span>
         </button>
         <div className="mt-0.5 pl-[18px] text-xs text-muted-foreground">
-          {plural(file.page_count, file.unit)} · {file.engine_id}
+          {[unitCount(file.page_count, file.unit), file.engine_id].filter(Boolean).join(" · ")}
         </div>
       </td>
       <td className="px-3 py-2">
@@ -731,7 +734,8 @@ function FileFindings({
   client: ApiClient;
   output: string;
   file: FileQuality;
-  onPage: (page: number) => void;
+  /** Opens a page of the source; without it findings show no page. */
+  onPage?: (page: number) => void;
 }) {
   const [report, setReport] = useState<QualityReport | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -9,7 +9,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from dataopt.core.pipeline.models import FileResult, FileStatus, JobOptions, JobSummary
+from dataopt.core.pipeline.models import (
+    FileResult,
+    FileStatus,
+    JobOptions,
+    JobSummary,
+    converted_units,
+)
 from dataopt.core.tokens import TokenMethod
 
 
@@ -107,6 +113,9 @@ class JobStats(BaseModel):
     failed: int = 0
     cancelled: int = 0
     pages_converted: int = 0
+    """Pages of converted PDFs."""
+    slides_converted: int = 0
+    """Slides of converted presentations. Word documents have no numbered units."""
     tokens: list[TokenTotals] = []
     """Converted files with token estimates, per tokenizer (counts by different
     tokenizers cannot be added up). Most files first."""
@@ -119,6 +128,7 @@ def summary_of(files: list[JobFile]) -> JobSummary:
         return sum(f.status is status for f in files)
 
     results = [f.result for f in files if f.result is not None]
+    units = converted_units(results)
     return JobSummary(
         total=len(files),
         converted=count(JobFileStatus.CONVERTED),
@@ -126,7 +136,8 @@ def summary_of(files: list[JobFile]) -> JobSummary:
         failed=count(JobFileStatus.FAILED),
         cancelled=count(JobFileStatus.CANCELLED),
         fallbacks=sum(r.fallback_used for r in results),
-        pages=sum(r.page_count or 0 for r in results if r.status is FileStatus.CONVERTED),
+        pages=units.pages,
+        slides=units.slides,
     )
 
 

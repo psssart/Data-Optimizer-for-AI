@@ -3,14 +3,17 @@ import { statusTextClass } from "@/components/QualityBadge";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** What each check of one file found, by source page; `onPage` opens a page. */
+/**
+ * What each check of one file found, by source page; `onPage` opens a page. Without it
+ * (a source that is one unit as a whole) findings show no page.
+ */
 export function FindingsList({
   checks,
   onPage,
   onlyFlagged = false,
 }: {
   checks: QualityReport["checks"];
-  onPage: (page: number) => void;
+  onPage?: (page: number) => void;
   /** Leave out checks without findings. */
   onlyFlagged?: boolean;
 }) {
@@ -44,14 +47,14 @@ export function CheckFindings({
   onPage,
 }: {
   check: QualityReport["checks"][number];
-  onPage: (page: number) => void;
+  onPage?: (page: number) => void;
 }) {
   return (
     <>
       <ul className="grid gap-1">
         {check.findings.map((finding, index) => (
           <li key={index} className="flex gap-2">
-            {finding.page != null ? (
+            {!onPage ? null : finding.page != null ? (
               <button
                 type="button"
                 onClick={() => onPage(finding.page!)}

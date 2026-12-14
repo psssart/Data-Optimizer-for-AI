@@ -34,7 +34,7 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
-from dataopt.core.formats import FORMATS, format_of, inspect_document
+from dataopt.core.formats import FORMATS, UnitTotals, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
@@ -612,6 +612,9 @@ def _describe_properties(props: DocumentProperties) -> str:
     if props.status is not InspectionStatus.OK:
         return f"⚠ {props.status.value.replace('_', ' ')}"
     fmt = FORMATS.get(props.format or "")
+    if fmt is not None and not fmt.unit.numbered:
+        text = "text" if props.text_layer is TextLayer.FULL else "no text"
+        return f"{text}, tracked changes" if props.tracked_changes else text
     unit = fmt.unit.value if fmt else "page"
     pages = f"{props.page_count} {unit}{'s' if props.page_count != 1 else ''}"
     layer = _TEXT_LAYER_TEXT[props.text_layer] if props.text_layer else "empty"
@@ -1068,7 +1071,7 @@ class _ProgressPrinter:
             print(
                 f"\nDone{' (cancelled)' if event.cancelled else ''}: {s.converted} converted, "
                 f"{s.skipped} skipped, {s.failed} failed, {s.cancelled} cancelled; "
-                f"{s.pages} pages; {s.fallbacks} with fallback engine",
+                f"{UnitTotals(s.pages, s.slides).describe()}; {s.fallbacks} with fallback engine",
                 file=self.out,
             )
             if event.report_path:

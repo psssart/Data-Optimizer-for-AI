@@ -74,7 +74,13 @@ export function Dashboard() {
       value: value(stats?.failed),
       note: stats?.cancelled ? `${stats.cancelled} cancelled` : history,
     },
-    { label: "Total pages", value: value(stats?.pages_converted), note: "in converted files" },
+    {
+      label: "Total pages",
+      value: value(stats?.pages_converted),
+      note: stats?.slides_converted
+        ? `and ${plural(stats.slides_converted, "slide")} in converted files`
+        : "in converted files",
+    },
     tokensCard(stats ? pickTotals(stats.tokens, tokenizer) : null),
   ];
 
