@@ -24,6 +24,6 @@ export const FORMATS: FormatInfo[] = [
     extensions: [".docx"],
     media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     unit: "document",
-    previewable: false,
+    previewable: true,
   },
 ];

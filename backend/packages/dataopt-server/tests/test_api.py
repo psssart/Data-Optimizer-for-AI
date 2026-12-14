@@ -185,7 +185,7 @@ def test_formats(client: TestClient) -> None:
     assert (by_id["pptx"]["unit"], by_id["pptx"]["previewable"]) == ("slide", False)
     assert by_id["docx"]["extensions"] == [".docx"]
     assert by_id["docx"]["media_type"] == DOCX_TYPE
-    assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", False)
+    assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", True)
 
 
 def test_inspect_a_presentation(client: TestClient, tmp_path: Path) -> None:

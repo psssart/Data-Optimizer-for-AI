@@ -119,7 +119,7 @@ DOCX = SourceFormat(
     extensions=(".docx",),
     media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     unit=PageUnit.DOCUMENT,
-    previewable=False,
+    previewable=True,
     inspect=inspect_docx,
 )
 

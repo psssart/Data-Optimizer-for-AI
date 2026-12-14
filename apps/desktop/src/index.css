@@ -195,3 +195,13 @@
     @apply overflow-x-auto overflow-y-hidden py-1;
   }
 }
+
+/* docx-preview writes unlayered rules, so these overrides are unlayered too (DocxView). */
+.dataopt-docx-body .dataopt-docx-wrapper {
+  background: transparent;
+  padding: 12px;
+}
+.dataopt-docx-body .dataopt-docx-wrapper > section.dataopt-docx {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  margin-bottom: 12px;
+}

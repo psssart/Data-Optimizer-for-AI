@@ -23,6 +23,7 @@ from dataopt.core.results import (
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.segments import segment_markdown
 from dataopt.core.testing import Slide, build_pdf, build_pptx
+from dataopt.core.testing_docx import Para, build_docx
 from dataopt.core.workspace import workspace_for
 from dataopt.engine_sdk.models import Block, BlockType
 
@@ -229,6 +230,27 @@ def test_a_presentation_is_served_as_one(converted: tuple[Path, Path]) -> None:
     assert media_type == (
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     )
+
+
+def test_a_word_document_is_served_whole(tmp_path: Path) -> None:
+    source = tmp_path / "Reports"
+    source.mkdir()
+    (source / "Report.DOCX").write_bytes(build_docx([Para(TEXT)]))
+    output = tmp_path / "Reports_MD"
+    manager = EngineManager(
+        tmp_path / "data",
+        specs={
+            "fake": EngineSpec(
+                "fake", "Fake", "dataopt.engines.fake", "dataopt-engine-fake", testing=True
+            )
+        },
+    )
+    run_job(scan_directory(source, output, ScanOptions()), JobOptions(engine="fake"), manager)
+    detail = load_result(_data(output), output, "Report.DOCX")
+    assert (detail.source_format, detail.unit) == ("docx", "document")
+    path, media_type = source_document(_data(output), output, "Report.DOCX")
+    assert path.read_bytes() == (source / "Report.DOCX").read_bytes()
+    assert media_type == ("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
 def test_changes_after_conversion_are_reported(converted: tuple[Path, Path]) -> None:

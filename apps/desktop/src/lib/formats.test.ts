@@ -5,7 +5,7 @@ import {
   formatNames,
   formatOfPath,
   isDocumentPath,
-  isPreviewable,
+  sourceViewer,
   pickerFilters,
   withoutExtension,
 } from "./formats";
@@ -56,11 +56,12 @@ describe("source formats", () => {
     expect(fileCountText(["a.pdf"], null)).toBe("1 file");
   });
 
-  it("previews only formats the backend marks previewable", () => {
-    expect(isPreviewable("pdf", FORMATS)).toBe(true);
-    expect(isPreviewable("pptx", FORMATS)).toBe(false);
-    expect(isPreviewable("docx", FORMATS)).toBe(false);
-    expect(isPreviewable("pptx", null)).toBe(false);
-    expect(isPreviewable(null, FORMATS)).toBe(true);
+  it("draws only previewable formats the app has a viewer for", () => {
+    expect(sourceViewer("pdf", FORMATS)).toBe("pdf");
+    expect(sourceViewer("docx", FORMATS)).toBe("docx");
+    expect(sourceViewer("docx", [{ ...FORMATS[2]!, previewable: false }])).toBeNull();
+    expect(sourceViewer("pptx", [{ ...FORMATS[1]!, previewable: true }])).toBeNull();
+    expect(sourceViewer("pptx", null)).toBeNull();
+    expect(sourceViewer(null, FORMATS)).toBe("pdf");
   });
 });

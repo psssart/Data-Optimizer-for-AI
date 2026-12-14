@@ -37,7 +37,7 @@ def test_registry_is_consistent() -> None:
     assert PPTX.unit is PageUnit.SLIDE
     assert not PPTX.previewable
     assert DOCX.unit is PageUnit.DOCUMENT
-    assert not DOCX.previewable
+    assert DOCX.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:

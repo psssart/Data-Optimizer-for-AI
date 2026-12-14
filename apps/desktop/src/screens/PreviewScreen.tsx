@@ -20,9 +20,10 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { isNumbered, plural } from "@/lib/format";
-import { isPreviewable } from "@/lib/formats";
+import { sourceViewer } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import { AIPanel } from "@/preview/AIPanel";
+import { DocxView } from "@/preview/DocxView";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
@@ -42,8 +43,9 @@ export interface PreviewTarget {
 type Pane = "pdf" | "markdown";
 
 /**
- * Original PDF next to the raw Markdown of one converted file, aligned by source page. A
- * source the app cannot draw (a presentation) leaves the Markdown on its own.
+ * Original document next to the raw Markdown of one converted file: a PDF aligned by source
+ * page, a Word document side by side. A source the app cannot draw (a presentation) leaves
+ * the Markdown on its own.
  */
 export function PreviewScreen({
   target,
@@ -62,8 +64,8 @@ export function PreviewScreen({
   const formats = useFormats(client);
   const [detail, setDetail] = useState<ResultDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<Uint8Array | null>(null);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [source, setSource] = useState<Uint8Array | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [mode, setMode] = useState<MarkdownMode>("rendered");
   // An optimized result shows what was exported unless the raw conversion is asked for.
   const [showRaw, setShowRaw] = useState(false);
@@ -108,8 +110,8 @@ export function PreviewScreen({
   useEffect(() => {
     setDetail(null);
     setDetailError(null);
-    setPdf(null);
-    setPdfError(null);
+    setSource(null);
+    setSourceError(null);
     setCheckError(null);
     if (!client || !output || !file) return;
     let cancelled = false;
@@ -126,7 +128,10 @@ export function PreviewScreen({
 
   // The source is fetched only when it can be drawn, and once per loaded result (a
   // rechecked report replaces `detail` but not its source).
-  const previewable = isPreviewable(detail?.source_format, formats);
+  const viewer = sourceViewer(detail?.source_format, formats);
+  const previewable = viewer !== null;
+  // Only a PDF has pages to follow: a Word document is one unit.
+  const paged = viewer === "pdf";
   const sourceState = detail?.source_state;
   const sourceKey = detail
     ? `${detail.relative_path}\0${detail.variant ?? ""}\0${detail.converted_at}`
@@ -140,10 +145,10 @@ export function PreviewScreen({
       .GET("/api/v1/results/source", { params: { query }, parseAs: "arrayBuffer" })
       .then(({ data, error, response }) => {
         if (cancelled) return;
-        if (data instanceof ArrayBuffer) setPdf(new Uint8Array(data));
-        else setPdfError(error ? describeError(error) : `HTTP ${response.status}`);
+        if (data instanceof ArrayBuffer) setSource(new Uint8Array(data));
+        else setSourceError(error ? describeError(error) : `HTTP ${response.status}`);
       })
-      .catch((exc: unknown) => !cancelled && setPdfError(describeError(exc)));
+      .catch((exc: unknown) => !cancelled && setSourceError(describeError(exc)));
     return () => {
       cancelled = true;
     };
@@ -309,15 +314,17 @@ export function PreviewScreen({
           >
             {previewable && (
               <div className="min-h-0 border-r" {...drive("pdf")}>
-                {pdf ? (
+                {!source ? (
+                  <SourceUnavailable detail={detail} error={sourceError} />
+                ) : viewer === "docx" ? (
+                  <DocxView data={source} />
+                ) : (
                   <PdfView
                     ref={pdfRef}
-                    data={pdf}
+                    data={source}
                     initialPage={startPage}
                     onPageChange={(page) => follow("pdf", page)}
                   />
-                ) : (
-                  <SourceUnavailable detail={detail} error={pdfError} />
                 )}
               </div>
             )}
@@ -358,7 +365,7 @@ export function PreviewScreen({
                     ))}
                   </div>
                 )}
-                {previewable && (
+                {paged && (
                   <label className="ml-auto flex cursor-pointer items-center gap-1.5">
                     <Switch checked={sync} onCheckedChange={setSync} size="sm" />
                     Sync scrolling
@@ -373,9 +380,7 @@ export function PreviewScreen({
                   assets={{ client, output, file: detail.relative_path, variant: detail.variant }}
                   onPageChange={(page) => follow("markdown", page)}
                   unit={detail.unit}
-                  onPageClick={
-                    previewable ? (page) => pdfRef.current?.scrollToPage(page) : undefined
-                  }
+                  onPageClick={paged ? (page) => pdfRef.current?.scrollToPage(page) : undefined}
                 />
               </div>
             </div>
@@ -435,8 +440,10 @@ function ResultInfo({
       {detail.source_state === "modified" && (
         <p className="text-amber-700 dark:text-amber-400">
           The source file has changed since it was converted
-          {previewable ? `: the ${unit}s shown may not match this Markdown` : ""}. Convert it again
-          to refresh.
+          {previewable
+            ? `: the ${isNumbered(unit) ? `${unit}s` : "document"} shown may not match this Markdown`
+            : ""}
+          . Convert it again to refresh.
         </p>
       )}
       {!previewable && (

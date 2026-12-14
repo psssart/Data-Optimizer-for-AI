@@ -9,7 +9,7 @@ converted by the CLI preview the same way. Every path from the client is relativ
 |---|---|
 | `GET /results?output=` | Converted files: engine, profile, page count, conversion time, source size and mtime. |
 | `GET /results/file?output&file` | One result: raw Markdown cut into page segments, the optimized Markdown's segments and `optimization_record` when there is a verified one, page-mapping stats, warnings, effective engine options, `source_state` (`unchanged`, `modified`, `missing`, `unknown`) and `export_state` (`same`, `differs`, `missing`; compared with what was exported: optimized or raw). |
-| `GET /results/source?output&file` | The source PDF named by the job report (404 `source_unknown` or `source_missing`). |
+| `GET /results/source?output&file` | The source document named by the job report, as its format's media type (404 `source_unknown` or `source_missing`). |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
 | `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
 | `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
@@ -27,6 +27,9 @@ the full report.
   bundle): `PdfView` draws only pages near the viewport, `MarkdownView` renders each segment
   (GFM, KaTeX math, engine HTML through `rehype-sanitize`; links never navigate) or shows the
   source. The pane the user scrolls drives the other one; page markers jump the PDF to a page.
+  A Word document is drawn by `DocxView` instead (see [formats/docx.md](formats/docx.md#preview)),
+  without synced scrolling. The viewer is picked by the format's media type, for formats the
+  backend marks `previewable`; others show the Markdown alone.
 - pdf.js resources (cmaps, ICC profiles, standard fonts, wasm) are served from `/pdfjs/` by a
   Vite plugin and copied into `dist/`: nothing is fetched from a CDN.
 - The File Explorer marks scanned PDFs that have a result as `converted` or `outdated` (size or

@@ -251,7 +251,7 @@ def test_registered_as_a_document_without_pages() -> None:
     assert format_of("Thesis.DOCX") is DOCX
     assert format_of("old.doc") is None
     assert DOCX.unit is PageUnit.DOCUMENT
-    assert not DOCX.previewable
+    assert DOCX.previewable
 
 
 def test_zip_without_document_is_invalid(tmp_path: Path) -> None:

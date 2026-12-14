@@ -2,8 +2,19 @@
 
 Inspector: `dataopt.core.docx_inspection` (standard library only, over
 [`dataopt.core.ooxml`](README.md#office-open-xml)). Registered as `docx`, name `Word`, unit
-`document`, not previewable. Only `.docx` is accepted: a legacy `.doc`, or one renamed to `.docx`,
+`document`, previewable (see [Preview](#preview)). Only `.docx` is accepted: a legacy `.doc`, or one renamed to `.docx`,
 fails inspection with a request to save it again as `.docx`.
+
+## Preview
+
+The Preview screen lays the document out next to its Markdown with
+[docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (Apache-2.0), in the app, from
+`GET /results/source`. It shows the final view, as conversion reads it (tracked changes accepted,
+no comments), with headers, footers and notes, and breaks pages where Word last did. It is an
+approximation of Word's layout, not Word's own. As one unit the document has no page for the
+panes to follow, so scrolling is not synced. The document is untrusted: its links never navigate,
+embedded HTML parts (`altChunk`) are left out, and images and fonts are inlined as `data:` URLs,
+so nothing is fetched. The library loads only when a Word document is shown.
 
 ## One unit
 

@@ -22,7 +22,8 @@ tagged version as the release notes.
   readers and need no models; MinerU does not read footnotes and endnotes and says how many are
   missing (`notes_not_read`). Marker uses its own route (mammoth to HTML, WeasyPrint to PDF,
   then its PDF pipeline), which loses equations (`equations_not_read`) and needs Pango like
-  presentations. Legacy `.doc` files are not read.
+  presentations. Legacy `.doc` files are not read. The Preview screen lays the original
+  document out next to its Markdown (docx-preview, in the app; no synced scrolling).
 - Quality checks read a presentation's slide text and notes as an exact baseline: blank slides
   pass instead of being unverifiable, and code on slides is found by its monospace typeface.
 - A format registry behind scanning, inspection, engine selection and the API (`GET
