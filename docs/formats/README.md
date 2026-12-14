@@ -38,7 +38,8 @@ Office formats (`.pptx`, `.docx`) are zip packages of XML parts. Their inspector
   targets are ignored.
 - `metadata` reads the core properties (title, author, dates) under the keys PDFs use.
 
-Engines can't import the core, so the Fake engine keeps its own small reader.
+Engines can't import the core, so the Fake engine keeps its own small reader of both formats
+(`dataopt.engines.fake.ooxml`).
 
 ## Units
 

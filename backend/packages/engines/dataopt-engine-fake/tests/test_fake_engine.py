@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import Slide, build_pdf, build_pptx
+from dataopt.core.testing import Para, Raw, Slide, Table, TextBox, build_docx, build_pdf, build_pptx
 from dataopt.engine_sdk import (
     BlockType,
     ConversionCancelled,
@@ -152,7 +152,7 @@ def test_format_it_cannot_read(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as failed:
         AltFakeEngine().convert(request, context)
     assert failed.value.code == ErrorCode.UNSUPPORTED_FORMAT
-    other = request.model_copy(update={"source_format": "docx"})
+    other = request.model_copy(update={"source_format": "xlsx"})
     with pytest.raises(EngineError) as unknown:
         FakeEngine().convert(other, context)
     assert unknown.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -166,10 +166,92 @@ def test_not_a_presentation(tmp_path: Path) -> None:
     assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
 
 
+def _docx_request(tmp_path: Path, data: bytes, **options: object) -> ConvertRequest:
+    path = tmp_path / "report.docx"
+    path.write_bytes(data)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return ConvertRequest(
+        input_path=path,
+        workdir=workdir,
+        options=ConvertOptions.model_validate(options),
+        source_format="docx",
+    )
+
+
+_CHANGE = 'w:id="{}" w:author="A" w:date="2026-01-05T00:00:00Z"'
+
+
+def test_converts_a_word_document_as_one_page(tmp_path: Path) -> None:
+    nested = (
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p>"
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+        "</w:tc></w:tr></w:tbl>"
+    )
+    tracked = (
+        f'<w:p><w:r><w:t xml:space="preserve">Kept </w:t></w:r>'
+        f"<w:ins {_CHANGE.format(1)}><w:r><w:t>added</w:t></w:r></w:ins>"
+        f"<w:del {_CHANGE.format(2)}><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>"
+    )
+    data = build_docx(
+        [
+            Para("Report", style="Title"),
+            Para("Method", style="Heading2"),
+            Para("First line\nsecond line", footnote="A footnote."),
+            Table([["Year", "Value"], ["2024", "1|2"]]),
+            Raw(nested),
+            Para("Anchor"),
+            TextBox("Boxed"),
+            Raw(tracked),
+        ],
+        endnotes=["An endnote."],
+    )
+    request = _docx_request(tmp_path, data)
+    progress: list[tuple[int, int | None]] = []
+    context = ConversionContext(
+        workdir=request.workdir, report_progress=lambda c, t, _m: progress.append((c, t))
+    )
+    document = FakeEngine().convert(request, context)
+
+    assert document.page_count == 1
+    assert [(b.type, b.page, b.text, b.level) for b in document.blocks] == [
+        (BlockType.HEADING, 1, "# Report", 1),
+        (BlockType.HEADING, 1, "## Method", 2),
+        (BlockType.PARAGRAPH, 1, "First line", None),
+        (BlockType.PARAGRAPH, 1, "second line", None),
+        (BlockType.TABLE, 1, "| Year | Value |\n| --- | --- |\n| 2024 | 1\\|2 |", None),
+        (BlockType.TABLE, 1, "| a inner |\n| --- |", None),
+        (BlockType.PARAGRAPH, 1, "Anchor", None),
+        (BlockType.PARAGRAPH, 1, "Boxed", None),
+        (BlockType.PARAGRAPH, 1, "Kept added", None),
+        (BlockType.FOOTNOTE, 1, "A footnote.", None),
+        (BlockType.FOOTNOTE, 1, "An endnote.", None),
+    ]
+    assert document.markdown.count("Boxed") == 1  # the VML fallback is not read again
+    assert document.warnings == []
+    assert progress == [(1, 1)]
+
+
+def test_empty_word_document(tmp_path: Path) -> None:
+    request = _docx_request(tmp_path, build_docx([Para("")]))
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert document.blocks == []
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_document", 1)]
+
+
+@pytest.mark.parametrize("data", [b"PK not really", build_pptx([Slide(title="x")])])
+def test_not_a_word_document(tmp_path: Path, data: bytes) -> None:
+    request = _docx_request(tmp_path, data)
+    with pytest.raises(EngineError) as failed:
+        FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+    assert "Not a readable Word document" in failed.value.message
+
+
 def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
-    assert info.capabilities.formats == ("pdf", "pptx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx")
     alt = AltFakeEngine().get_info()
     assert alt.id == "fake-alt" and alt.capabilities.formats == ("pdf",)
 

@@ -45,8 +45,10 @@ Which Python runs an engine (`EngineManager`, first match wins):
 3. The current interpreter, if the engine module is importable there (dev/test setups).
 
 The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides it.
-Registered engines: `fake` (testing only; copies the PDF text layer; `untidy=true` adds the
-trailing whitespace and blank-line runs real engines leave), `docling`, `mineru`, `marker`.
+Registered engines: `fake` (testing only; copies the PDF text layer, the text of a presentation's
+slides and notes, and a Word document's text with its tables as Markdown tables; `untidy=true`
+adds the trailing whitespace and blank-line runs real engines leave; `fake-alt` reads PDF only),
+`docling`, `mineru`, `marker`.
 
 Installing and deleting engines: [installation.md](installation.md). Each adapter has its own file
 (profiles, options, models and their licenses, device, cancellation, output):

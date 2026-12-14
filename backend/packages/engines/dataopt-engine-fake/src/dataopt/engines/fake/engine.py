@@ -3,10 +3,11 @@
 Each non-empty text line becomes a block (``# `` lines become headings), so tests get
 real page references from real PDFs. Presentations (.pptx) work the same way: each
 paragraph of a slide becomes a block (slide titles become headings), notes included, and
-the slide number is the page. ``fake-alt`` reads PDF only, so tests can exercise engines
-that cannot read a file's format. ``engine_options`` switch on failure modes the
-application must handle: slow pages, errors, crashes, stray stdout output, ignored
-cancellation.
+the slide number is the page. A Word document (.docx) is one page: its paragraphs,
+headings, tables (as Markdown tables), text boxes and notes, see ``docx``. ``fake-alt``
+reads PDF only, so tests can exercise engines that cannot read a file's format.
+``engine_options`` switch on failure modes the application must handle: slow pages,
+errors, crashes, stray stdout output, ignored cancellation.
 
 ``prepare`` writes a small "model" file into the models directory. Environment variables
 control it, since prepare takes no options: ``DATAOPT_FAKE_PREPARE_DELAY`` (seconds per
@@ -45,7 +46,9 @@ from dataopt.engine_sdk import (
     models_dir,
     source_format_of,
 )
-from dataopt.engines.fake.pptx import PptxError, SlideText, read_slides
+from dataopt.engines.fake.docx import TextBlock, read_document
+from dataopt.engines.fake.ooxml import PackageError
+from dataopt.engines.fake.pptx import SlideText, read_slides
 
 ENGINE_ID = "fake"
 ALT_ENGINE_ID = "fake-alt"
@@ -83,7 +86,7 @@ def _version() -> str:
 class FakeEngine(ConversionEngine):
     id = ENGINE_ID
     name = "Fake (testing only)"
-    formats: tuple[str, ...] = ("pdf", "pptx")
+    formats: tuple[str, ...] = ("pdf", "pptx", "docx")
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(
@@ -129,17 +132,8 @@ class FakeEngine(ConversionEngine):
             raise EngineError(
                 ErrorCode.UNSUPPORTED_FORMAT, f"{self.name} cannot read {source_format} files."
             )
-        page_count, read_page, close = (
-            _open_pdf(request) if source_format == "pdf" else _open_pptx(request)
-        )
-        empty_page = (
-            EngineWarning(
-                code="no_text_layer",
-                message="Page has no text layer and this engine does no OCR.",
-            )
-            if source_format == "pdf"
-            else EngineWarning(code="empty_slide", message="Slide has no text.")
-        )
+        page_count, read_page, close = _OPENERS[source_format](request)
+        empty_page = _EMPTY_PAGE[source_format]
         try:
             page_numbers = (
                 request.options.pages.pages(page_count)
@@ -224,7 +218,7 @@ def _open_pdf(request: ConvertRequest) -> PageReader:
 def _open_pptx(request: ConvertRequest) -> PageReader:
     try:
         slides = read_slides(request.input_path)
-    except PptxError as exc:
+    except PackageError as exc:
         raise EngineError(
             ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable presentation: {exc}"
         ) from exc
@@ -233,6 +227,30 @@ def _open_pptx(request: ConvertRequest) -> PageReader:
         lambda number, start: _slide_blocks(slides[number - 1], number, start),
         _noop,
     )
+
+
+def _open_docx(request: ConvertRequest) -> PageReader:
+    try:
+        blocks = read_document(request.input_path)
+    except PackageError as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable Word document: {exc}"
+        ) from exc
+    return 1, lambda number, start: _document_blocks(blocks, number, start), _noop
+
+
+_OPENERS: dict[str, Callable[[ConvertRequest], PageReader]] = {
+    "pdf": _open_pdf,
+    "pptx": _open_pptx,
+    "docx": _open_docx,
+}
+_EMPTY_PAGE = {
+    "pdf": EngineWarning(
+        code="no_text_layer", message="Page has no text layer and this engine does no OCR."
+    ),
+    "pptx": EngineWarning(code="empty_slide", message="Slide has no text."),
+    "docx": EngineWarning(code="empty_document", message="Document has no text."),
+}
 
 
 def _noop() -> None:
@@ -248,6 +266,13 @@ def _slide_blocks(slide: SlideText, page: int, start: int) -> list[Block]:
         block_id = f"b{start + len(blocks)}"
         blocks.append(Block(id=block_id, type=BlockType.PARAGRAPH, page=page, text=line))
     return blocks
+
+
+def _document_blocks(blocks: list[TextBlock], page: int, start: int) -> list[Block]:
+    return [
+        Block(id=f"b{start + i}", type=b.type, page=page, text=b.text, level=b.level)
+        for i, b in enumerate(blocks)
+    ]
 
 
 def _page_text(pdf: pdfium.PdfDocument, number: int) -> str:
