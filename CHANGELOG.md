@@ -44,6 +44,9 @@ Downloaded models are kept.
   offers only the choices its profile supports. Engine cards show what each engine is good at
   (formulas, tables, images, OCR, layout, GPU), which one is recommended, and where each one
   is weak.
+- **Uninstalling on Windows removes the engines too:** the uninstaller's "Delete the application
+  data" box is ticked by default and also deletes the engines, their models, the settings and
+  the job history. Installing a newer version over the app keeps them.
 - **Engine updates:** when a new version of the app ships changed engine packages, an engine
   installed by an older version is marked `outdated`, and no conversion starts it, since its
   worker protocol may no longer match; releases that leave an engine's packages alone keep it

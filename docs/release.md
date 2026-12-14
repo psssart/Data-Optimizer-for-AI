@@ -64,3 +64,30 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
   only that job can write to the repository. The installers are **not code-signed** and the macOS
   build is not notarized: Windows SmartScreen warns, and macOS needs right-click → Open (or
   `xattr -dr com.apple.quarantine`) the first time.
+
+## Uninstalling
+
+What the app keeps outside its install directory: `<data dir>` (platformdirs, see
+`dataopt.core.settings`: engines with their models and private uv cache, the job database,
+`settings.json`) and Tauri's folder named after the identifier `ai.dataoptimizer.desktop` (logs,
+WebView data).
+
+| OS | Data dir |
+|---|---|
+| Windows | `%LOCALAPPDATA%\data-optimizer-for-ai` (settings included) |
+| Linux | `~/.local/share/data-optimizer-for-ai`, settings in `~/.config/data-optimizer-for-ai` |
+| macOS | `~/Library/Application Support/data-optimizer-for-ai` (settings included) |
+
+Tauri's logs are listed in `docs/desktop-app.md`; on Windows its folder is
+`%LOCALAPPDATA%\ai.dataoptimizer.desktop`.
+
+- **Windows (NSIS):** the uninstall page's "Delete the application data" checkbox starts ticked
+  and removes both folders. The hooks in `apps/desktop/src-tauri/windows/hooks.nsh` add the data
+  dir to Tauri's own deletion, and tick the box by giving the uninstall entry `/DELETEAPPDATA`
+  (the only way the template allows). Installing another version runs the old uninstaller
+  through that entry, so the installer takes the flag off before its pages run and puts it back
+  after installing: an upgrade keeps the engines. Updates (`/UPDATE`) never delete data. The hook
+  file spells out the uninstall key, which holds the product name; a mismatch fails the build. A
+  silent uninstall (`/S`) through the entry also deletes the data.
+- **Windows (MSI), Linux and macOS:** no uninstall step can ask, so the data stays; deleting
+  engines in Conversion Settings first, or the folders above afterwards, removes it.
