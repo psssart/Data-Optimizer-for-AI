@@ -60,11 +60,11 @@ def test_info_without_marker() -> None:
     assert info.problems == ["The marker-pdf package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
-    request = ConvertRequest(input_path=tmp_path / "a.docx", workdir=tmp_path, source_format="docx")
+    request = ConvertRequest(input_path=tmp_path / "a.xlsx", workdir=tmp_path, source_format="xlsx")
     with pytest.raises(EngineError) as caught:
         MarkerEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert caught.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -189,7 +189,7 @@ def test_page_range(tmp_path: Path) -> None:
 
 def test_pages_of_a_presentation() -> None:
     pdf = _Pages()
-    assert pdf.unit == "page" and not pdf.is_presentation
+    assert pdf.unit == "page" and not pdf.is_presentation and pdf.has_boxes
     assert pdf.number(4) == 5 and pdf.layer(4) is None and pdf.slides() == []
     slides = _Pages(
         [
@@ -200,7 +200,7 @@ def test_pages_of_a_presentation() -> None:
             PageOrigin(slide=5, notes=True, hidden=True),
         ]
     )
-    assert slides.unit == "slide" and slides.is_presentation
+    assert slides.unit == "slide" and slides.is_presentation and not slides.has_boxes
     assert [slides.number(page) for page in range(5)] == [2, 2, 2, 5, 5]
     assert slides.slides() == [2, 5]
     assert [slides.layer(page) for page in range(5)] == [

@@ -99,10 +99,10 @@ separately, from **Conversion Settings** in the app, when you first need them.
 - **GPU (optional):** an NVIDIA GPU with CUDA makes conversion much faster. Docling is usable on a
   CPU; MinerU and Marker are slow without a GPU.
 - **Internet:** only to download engines, models and tokenizers. Conversion itself works offline.
-- **PowerPoint with Marker:** Marker reads presentations by laying the slides out with
-  WeasyPrint, which needs the [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
+- **PowerPoint and Word with Marker:** Marker reads presentations and Word documents by laying
+  them out with WeasyPrint, which needs the [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
   library. Linux has it; on macOS run `brew install pango`, and on Windows install it through
-  MSYS2 or the GTK runtime. Docling and MinerU read presentations without it, and without models.
+  MSYS2 or the GTK runtime. Docling and MinerU read both without it, and without models.
 
 ## Quick start
 

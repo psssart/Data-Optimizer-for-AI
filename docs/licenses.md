@@ -116,9 +116,9 @@ engines`, `dataopt tokenizers`). The user accepts those terms, not the app's. De
 | Tokenizer vocabularies | `tiktoken` (MIT) | OpenAI encodings, MIT (tiktoken) |
 
 Engine environments also install third-party packages such as PyTorch, which have their own
-licenses. For PowerPoint files, Marker's environment adds python-pptx (MIT) and WeasyPrint
-(BSD-3-Clause); WeasyPrint loads the system's Pango library (LGPL), which the user installs
-and the project never ships. Reading `.pptx` in the core uses only the standard library, so the
+licenses. For PowerPoint and Word files, Marker's environment adds python-pptx (MIT), mammoth
+and its dependency cobble (BSD-2-Clause) and WeasyPrint (BSD-3-Clause); WeasyPrint loads the
+system's Pango library (LGPL), which the user installs and the project never ships. Reading `.pptx` in the core uses only the standard library, so the
 installers gained no dependency. They are installed into the user's data directory and never redistributed by the
 project.
 

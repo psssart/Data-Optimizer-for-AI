@@ -81,7 +81,7 @@ def slide_count(path: Path) -> int:
 
 def draw_slides(source: Path, target: Path, numbers: list[int] | None = None) -> Slides:
     """Write the slides (1-based ``numbers``, or all) to ``target`` as a PDF."""
-    weasyprint = _weasyprint()
+    weasyprint = load_weasyprint()
     presentation = open_presentation(source)
     slides = list(presentation.slides)
     wanted = set(numbers) if numbers is not None else None
@@ -131,7 +131,7 @@ def _notes(slide: Any) -> list[str]:
     return [line.strip() for line in frame.text.splitlines() if line.strip()]
 
 
-def _weasyprint() -> Any:
+def load_weasyprint() -> Any:
     try:
         import weasyprint
     except ImportError as exc:
@@ -142,8 +142,8 @@ def _weasyprint() -> Any:
     except OSError as exc:  # its system libraries
         raise EngineError(
             ErrorCode.ENGINE_UNAVAILABLE,
-            "Marker reads presentations through WeasyPrint, which needs the Pango library "
-            "(https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
+            "Marker reads presentations and Word documents through WeasyPrint, which needs "
+            "the Pango library (https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
             f"{exc}",
         ) from exc
     return weasyprint

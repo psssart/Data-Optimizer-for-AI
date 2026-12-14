@@ -53,3 +53,25 @@ runs (Marker takes no password).
   stay in the blocks with `in_markdown=false` and one `hidden_text_not_in_markdown` warning
   listing the pages. Images are JPEG files next to the Markdown, named as Marker links them.
   Measured on CPU (WSL, fast profile): the 95-page lecture in 17 s.
+
+## Word documents (.docx)
+
+Marker's own route, used as it is: its `DocumentProvider` turns the document into HTML with
+mammoth, WeasyPrint lays that out as an A4 PDF (so the Pango library is needed, as for
+presentations), and Marker's PDF pipeline reads the PDF with the chosen profile.
+`effective_options.document_pdf` says so. The drawn PDF's pages are not the document's: every
+block is on the one unit, page 1, without a bbox (see [docx.md](../formats/docx.md)), and page
+ranges are ignored. Before Marker runs, the adapter checks the file (an encrypted one fails with
+`password_required`, a non-ZIP one with `unsupported_document`) and the libraries
+(`engine_unavailable`). An empty result gives `empty_document`. Marker 2.2.1 with mammoth 1.13,
+checked on generated test documents (`tests/test_marker_word.py`):
+
+- **Kept:** body, headings, lists, text boxes, hidden text, tracked changes as accepted.
+  Footnotes and endnotes that the body refers to come after the body, as a numbered list with
+  mammoth's `↑` back-links; the references are `[1]`, `[2]`, …. Headers and footers are left
+  out, as in the baseline.
+- **Lost: equations.** mammoth drops OMML math. The adapter counts the equations in the body
+  and the notes and warns with `equations_not_read`.
+- **Differences from the baseline:** the cached text of a table of contents is kept; Marker
+  sees the drawn page, so a small table can come out as paragraphs, short paragraphs can run
+  together, and text in a code style is plain text (the code check warns).
