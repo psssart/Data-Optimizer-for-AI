@@ -57,8 +57,9 @@ builds `apps/desktop/src-tauri/resources/backend/` for the current OS and archit
   which the release config installs next to the app. See `docs/licenses.md`.
 - `release.yml` runs on `v*` tags and on demand. On Ubuntu 22.04 (the oldest supported glibc) it
   builds `.deb` and `.rpm` (no AppImage: it would redistribute GPL/LGPL system libraries), on
-  Windows NSIS and MSI, on macOS (Apple silicon only) the
-  `.dmg`, each after writing the notices (a disallowed license fails the build). A first job extracts the version's `CHANGELOG.md` section (`packaging/release_notes.py`; none
+  Windows the NSIS `.exe` (no MSI: its uninstall cannot offer to delete the data, see below), on macOS (Apple silicon only) the
+  `.dmg`, each after writing the notices (a disallowed license fails the build). `tauri.conf.json`
+  lists the same bundle types, so a local `tauri build` makes them too. A first job extracts the version's `CHANGELOG.md` section (`packaging/release_notes.py`; none
   fails the run before anything is built). A tag also creates a **draft** GitHub release with the
   installers, `SHA256SUMS` and that section as its notes;
   only that job can write to the repository. The installers are **not code-signed** and the macOS
@@ -89,5 +90,5 @@ Tauri's logs are listed in `docs/desktop-app.md`; on Windows its folder is
   after installing: an upgrade keeps the engines. Updates (`/UPDATE`) never delete data. The hook
   file spells out the uninstall key, which holds the product name; a mismatch fails the build. A
   silent uninstall (`/S`) through the entry also deletes the data.
-- **Windows (MSI), Linux and macOS:** no uninstall step can ask, so the data stays; deleting
+- **Linux and macOS:** no uninstall step can ask, so the data stays; deleting
   engines in Conversion Settings first, or the folders above afterwards, removes it.

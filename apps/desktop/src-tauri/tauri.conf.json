@@ -27,7 +27,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "rpm", "nsis", "app", "dmg"],
     "publisher": "Pall",
     "copyright": "Copyright (c) 2026 Pall",
     "license": "MIT",

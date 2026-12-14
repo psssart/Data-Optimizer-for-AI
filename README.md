@@ -82,7 +82,7 @@ Download the installer for your system from the [latest release](../../releases/
 
 | System | Installer | Status |
 |---|---|---|
-| Windows (x64) | `.exe` (recommended) or `.msi` | Tested |
+| Windows (x64) | `.exe` | Tested |
 | Linux (x64, glibc 2.35+, e.g. Ubuntu 22.04+) | `.deb` or `.rpm` | Built by CI |
 | macOS (Apple silicon) | `.dmg` | **Not yet tested on a Mac** |
 

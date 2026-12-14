@@ -84,6 +84,8 @@ Downloaded models are kept.
   tokenizers are collapsed and show their size, and Remove buttons are icons.
 - The File Explorer marks entries reached through a symbolic link, and skipped links point to
   the setting for following them.
+- Windows ships only the NSIS `.exe` installer; the `.msi` is gone (its uninstall cannot offer
+  to delete the engines). Installing 0.2.0 over an MSI install of 0.1.0 removes the old one.
 
 ### Fixed
 
