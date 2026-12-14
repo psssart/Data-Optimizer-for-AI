@@ -1061,7 +1061,7 @@ function DeleteEngineDialog({
           {!removal && !error && (
             <span className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              Measuring…
+              Measuring how much space it frees…
             </span>
           )}
           {removal && <span>Frees about {humanSize(removal.space_freed)}.</span>}
@@ -1074,7 +1074,7 @@ function DeleteEngineDialog({
           <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
           <Button
             variant="destructive"
-            disabled={!removal || Boolean(removal.blocked) || deleting}
+            disabled={Boolean(removal?.blocked) || deleting}
             onClick={remove}
           >
             {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
