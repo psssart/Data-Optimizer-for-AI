@@ -392,6 +392,8 @@ def test_presentation_is_converted_by_an_engine_that_reads_it(
 ) -> None:
     report = run_job(_scan_mixed(mixed), _options(), manager)
     assert report.summary.converted == 2
+    lecture = next(f for f in report.files if f.relative_path == "Lecture1.pdf")
+    assert (report.summary.pages, report.summary.slides) == (lecture.page_count, 2)
     talk = next(f for f in report.files if f.relative_path == "Talk.pptx")
     assert talk.engine_id == "fake" and not talk.fallback_used and talk.page_count == 2
     # Notes and hidden slides are content: they are in the Markdown.
@@ -489,6 +491,8 @@ def test_word_document_is_one_unit_checked_against_its_text(
     result = report.files[0]
     assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
     assert result.engine_id == "fake" and result.page_count == 1
+    # One file, but no pages: a Word document has no numbered units to count.
+    assert (report.summary.pages, report.summary.slides) == (0, 0)
     raw = Path(result.raw_dir)
     assert json.loads((raw / "baseline.json").read_text(encoding="utf-8"))["source"] == "docx_text"
     assert (tmp_path / "Reports_MD" / "Report.md").read_text(encoding="utf-8") == (

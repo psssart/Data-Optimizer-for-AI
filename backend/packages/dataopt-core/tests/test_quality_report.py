@@ -152,8 +152,10 @@ def test_presentations_count_slides(tmp_path: Path) -> None:
     folder = folder_quality(data, output)
     [talk] = folder.files
     assert (talk.page_count, talk.unit) == (2, "slide")
+    assert (folder.pages, folder.slides) == (0, 2)
     markdown = render_markdown(data, output)
     assert "`Talk.md`, 2 slides, engine fake" in markdown
+    assert "- 1 converted files, 2 slides, " in markdown
 
 
 @pytest.mark.parametrize(

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from dataopt.core.formats import PageUnit
+from dataopt.core.formats import PageUnit, UnitTotals
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.qa import QA_VERSION, CheckStatus, QualityReport
 from dataopt.core.qa.models import worst
@@ -76,7 +76,9 @@ class FolderQualityReport(BaseModel):
     not_checked: int
     outdated: int
     pages: int
-    """Pages in all converted files."""
+    """Pages of the converted PDFs."""
+    slides: int = 0
+    """Slides of the converted presentations. Word documents have no numbered units."""
     findings: int
     checks: list[CheckTotals]
     """In the order the checks run."""
@@ -143,6 +145,7 @@ def _build(
         )
 
     overall = Counter(report.status for report in reports)
+    units = UnitTotals.of((f.unit, f.page_count) for f in files)
     return FolderQualityReport(
         output_root=str(output_root),
         generated_at=datetime.now(UTC),
@@ -151,7 +154,8 @@ def _build(
         statuses={s: overall[s] for s in STATUS_ORDER},
         not_checked=sum(f.status is None for f in files),
         outdated=sum(f.outdated for f in files),
-        pages=sum(f.page_count for f in files),
+        pages=units.pages,
+        slides=units.slides,
         findings=sum(sum(f.findings.values()) for f in files),
         checks=totals,
         status=worst([r.status for r in reports]) if reports else None,
@@ -251,7 +255,8 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         f"- Output folder: {_code(folder.output_root)}",
         f"- Generated: {folder.generated_at.strftime('%Y-%m-%d %H:%M UTC')}, "
         f"checks version {folder.qa_version}",
-        f"- {len(folder.files)} converted files, {folder.pages} pages, {folder.findings} findings",
+        f"- {len(folder.files)} converted files, "
+        f"{UnitTotals(folder.pages, folder.slides).describe()}, {folder.findings} findings",
         "",
         "Each conversion is compared with its file's own text (a PDF's text layer, a "
         "presentation's slide text and notes, a Word document's text and notes). Findings "

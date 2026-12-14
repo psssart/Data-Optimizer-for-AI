@@ -35,7 +35,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
 import { isActive, processedFiles, skipText } from "@/jobs/state";
-import { baseName, formatDuration, plural, unitCount } from "@/lib/format";
+import { baseName, formatDuration, plural, unitCount, unitTotals } from "@/lib/format";
 import { formatOfPath } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 
@@ -218,7 +218,9 @@ function JobCard({
             label="used a fallback engine"
             className="text-amber-600 dark:text-amber-400"
           />
-          {s.pages > 0 && <span className="text-muted-foreground">{plural(s.pages, "page")}</span>}
+          {(s.pages > 0 || s.slides > 0) && (
+            <span className="text-muted-foreground">{unitTotals(s.pages, s.slides)}</span>
+          )}
           {job.finished_at && job.started_at && (
             <span className="text-muted-foreground">
               {formatDuration(Date.parse(job.finished_at) - Date.parse(job.started_at))}

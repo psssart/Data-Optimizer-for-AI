@@ -141,6 +141,43 @@ def format_of(path: Path | str) -> SourceFormat | None:
     return None
 
 
+def unit_of(path: Path | str) -> PageUnit:
+    """What a file's page counts count; ``page`` for an unknown extension."""
+    fmt = format_of(path)
+    return fmt.unit if fmt else PageUnit.PAGE
+
+
+@dataclass(frozen=True)
+class UnitTotals:
+    """Numbered units of many files, by kind. A whole-file unit (a Word document) adds
+    nothing: it is counted as a file."""
+
+    pages: int = 0
+    slides: int = 0
+
+    @classmethod
+    def of(cls, counts: Iterable[tuple[PageUnit, int | None]]) -> UnitTotals:
+        pages = slides = 0
+        for unit, count in counts:
+            if unit is PageUnit.PAGE:
+                pages += count or 0
+            elif unit is PageUnit.SLIDE:
+                slides += count or 0
+        return cls(pages=pages, slides=slides)
+
+    def describe(self) -> str:
+        """``12 pages, 30 slides``, leaving out a kind there is none of (``0 pages`` when
+        there is none of either)."""
+        parts = [_plural(self.pages, "page")] if self.pages or not self.slides else []
+        if self.slides:
+            parts.append(_plural(self.slides, "slide"))
+        return ", ".join(parts)
+
+
+def _plural(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
 def inspect_document(
     path: Path,
     *,

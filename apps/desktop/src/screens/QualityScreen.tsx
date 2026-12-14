@@ -35,7 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
-import { isNumbered, plural, unitCount } from "@/lib/format";
+import { isNumbered, plural, unitCount, unitTotals } from "@/lib/format";
 import {
   defaultReportPath,
   filterFiles,
@@ -322,8 +322,8 @@ export function QualityScreen({
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">
-              {plural(report.files.length, "converted file")}, {plural(report.pages, "page")},{" "}
-              {plural(report.findings, "finding")}
+              {plural(report.files.length, "converted file")},{" "}
+              {unitTotals(report.pages, report.slides)}, {plural(report.findings, "finding")}
             </span>
             <div className="ml-auto flex flex-wrap gap-2">
               {running ? (

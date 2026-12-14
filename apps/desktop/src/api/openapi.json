@@ -2123,6 +2123,11 @@
             "title": "Qa Version",
             "type": "integer"
           },
+          "slides": {
+            "default": 0,
+            "title": "Slides",
+            "type": "integer"
+          },
           "status": {
             "anyOf": [
               {
@@ -2921,6 +2926,11 @@
             "title": "Skipped",
             "type": "integer"
           },
+          "slides_converted": {
+            "default": 0,
+            "title": "Slides Converted",
+            "type": "integer"
+          },
           "tokens": {
             "default": [],
             "items": {
@@ -3000,6 +3010,11 @@
           "skipped": {
             "default": 0,
             "title": "Skipped",
+            "type": "integer"
+          },
+          "slides": {
+            "default": 0,
+            "title": "Slides",
             "type": "integer"
           },
           "total": {

@@ -10,9 +10,11 @@ from dataopt.core.formats import (
     PDF,
     PPTX,
     PageUnit,
+    UnitTotals,
     format_of,
     inspect_document,
     supported_extensions,
+    unit_of,
 )
 from dataopt.core.inspection import InspectionStatus
 from dataopt.core.scanner import ScanOptions, scan_directory
@@ -118,3 +120,20 @@ def test_scan_can_be_narrowed(tmp_path: Path) -> None:
     (src / "b.pptx").write_bytes(b"")
     manifest = scan_directory(src, tmp_path / "out", ScanOptions(extensions=frozenset({"pdf"})))
     assert [e.relative_path for e in manifest.entries] == ["a.pdf"]
+
+
+def test_unit_totals_count_pages_and_slides_but_not_documents() -> None:
+    assert [unit_of(n) for n in ("a.PDF", "b.pptx", "c.docx", "d.txt")] == [
+        PageUnit.PAGE,
+        PageUnit.SLIDE,
+        PageUnit.DOCUMENT,
+        PageUnit.PAGE,
+    ]
+    totals = UnitTotals.of(
+        [(PageUnit.PAGE, 3), (PageUnit.SLIDE, 12), (PageUnit.DOCUMENT, 1), (PageUnit.PAGE, None)]
+    )
+    assert totals == UnitTotals(pages=3, slides=12)
+    assert totals.describe() == "3 pages, 12 slides"
+    assert UnitTotals(pages=1).describe() == "1 page"
+    assert UnitTotals(slides=1).describe() == "1 slide"
+    assert UnitTotals().describe() == "0 pages"

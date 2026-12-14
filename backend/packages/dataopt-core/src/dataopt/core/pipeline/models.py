@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from dataopt.core.formats import UnitTotals, unit_of
 from dataopt.core.inspection import DEFAULT_MIN_CHARS_PER_PAGE, TextLayer
 from dataopt.core.optimize.models import OptimizationMode, OptimizationSummary
 from dataopt.core.qa.models import QualitySummary
@@ -153,12 +154,16 @@ class JobSummary(BaseModel):
     cancelled: int = 0
     fallbacks: int = 0
     pages: int = 0
+    """Pages of converted PDFs."""
+    slides: int = 0
+    """Slides of converted presentations. Word documents have no numbered units."""
 
     @classmethod
     def of(cls, files: list[FileResult]) -> JobSummary:
         def count(status: FileStatus) -> int:
             return sum(f.status is status for f in files)
 
+        units = converted_units(files)
         return cls(
             total=len(files),
             converted=count(FileStatus.CONVERTED),
@@ -166,8 +171,18 @@ class JobSummary(BaseModel):
             failed=count(FileStatus.FAILED),
             cancelled=count(FileStatus.CANCELLED),
             fallbacks=sum(f.fallback_used for f in files),
-            pages=sum(f.page_count or 0 for f in files if f.status is FileStatus.CONVERTED),
+            pages=units.pages,
+            slides=units.slides,
         )
+
+
+def converted_units(results: list[FileResult]) -> UnitTotals:
+    """Pages and slides of the converted files."""
+    return UnitTotals.of(
+        (unit_of(r.relative_path), r.page_count)
+        for r in results
+        if r.status is FileStatus.CONVERTED
+    )
 
 
 class JobReport(BaseModel):

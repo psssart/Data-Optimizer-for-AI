@@ -1671,6 +1671,11 @@ export interface components {
             pages: number;
             /** Qa Version */
             qa_version: number;
+            /**
+             * Slides
+             * @default 0
+             */
+            slides: number;
             status: components["schemas"]["CheckStatus"] | null;
             /** Statuses */
             statuses: {
@@ -2033,6 +2038,11 @@ export interface components {
              */
             skipped: number;
             /**
+             * Slides Converted
+             * @default 0
+             */
+            slides_converted: number;
+            /**
              * Tokens
              * @default []
              */
@@ -2076,6 +2086,11 @@ export interface components {
              * @default 0
              */
             skipped: number;
+            /**
+             * Slides
+             * @default 0
+             */
+            slides: number;
             /**
              * Total
              * @default 0

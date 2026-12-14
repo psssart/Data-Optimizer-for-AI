@@ -34,7 +34,7 @@ from dataopt.core.engines import (
     UvNotFound,
     read_record,
 )
-from dataopt.core.formats import FORMATS, format_of, inspect_document
+from dataopt.core.formats import FORMATS, UnitTotals, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
@@ -1071,7 +1071,7 @@ class _ProgressPrinter:
             print(
                 f"\nDone{' (cancelled)' if event.cancelled else ''}: {s.converted} converted, "
                 f"{s.skipped} skipped, {s.failed} failed, {s.cancelled} cancelled; "
-                f"{s.pages} pages; {s.fallbacks} with fallback engine",
+                f"{UnitTotals(s.pages, s.slides).describe()}; {s.fallbacks} with fallback engine",
                 file=self.out,
             )
             if event.report_path:

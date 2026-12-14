@@ -55,3 +55,8 @@ counts:
 A `document` unit is not numbered (`PageUnit.numbered`). Findings name it as "the document"
 instead of "Page 1". The quality report and the desktop app leave out its count, page markers
 and page links.
+
+Totals over many files (a job's summary, the folder quality report, the history stats behind the
+Dashboard) count pages and slides apart (`pages` and `slides`, `UnitTotals` in
+`dataopt.core.formats`), so they read "12 pages, 30 slides". A `document` unit adds to neither:
+the file is already counted as a file.

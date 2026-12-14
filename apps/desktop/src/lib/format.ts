@@ -31,6 +31,16 @@ export function unitCount(count: number, unit: PageUnit): string | null {
   return isNumbered(unit) ? plural(count, unit) : null;
 }
 
+/**
+ * Pages and slides of many files: `12 pages, 30 slides`, leaving out a kind there is none
+ * of (`0 pages` when there is none of either). Word documents have no numbered units.
+ */
+export function unitTotals(pages: number, slides: number): string {
+  const parts = pages > 0 || slides === 0 ? [plural(pages, "page")] : [];
+  if (slides > 0) parts.push(plural(slides, "slide"));
+  return parts.join(", ");
+}
+
 /** Last path component, for both POSIX and Windows paths. */
 export function baseName(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, "");

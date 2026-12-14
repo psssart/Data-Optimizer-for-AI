@@ -131,6 +131,39 @@ def test_store_round_trip(tmp_path: Path) -> None:
     store.close()
 
 
+def test_stats_count_pages_and_slides_apart(tmp_path: Path) -> None:
+    store = JobStore(tmp_path / "jobs.sqlite3")
+    names = ["Lecture.pdf", "Talk.PPTX", "Report.docx"]
+    files = [
+        JobFile(index=i, relative_path=name, output_relative_path=f"{i}.md")
+        for i, name in enumerate(names)
+    ]
+    store.create(_job("j1"), files)
+    counts = {"Lecture.pdf": 3, "Talk.PPTX": 12, "Report.docx": 1}
+    store.update_files(
+        "j1",
+        [
+            f.model_copy(
+                update={
+                    "status": JobFileStatus.CONVERTED,
+                    "result": FileResult(
+                        relative_path=f.relative_path,
+                        output_relative_path=f.output_relative_path,
+                        status=FileStatus.CONVERTED,
+                        page_count=counts[f.relative_path],
+                    ),
+                }
+            )
+            for f in files
+        ],
+    )
+    stats = store.stats()
+    assert (stats.converted, stats.pages_converted, stats.slides_converted) == (3, 3, 12)
+    summary = summary_of(store.files("j1"))
+    assert (summary.pages, summary.slides) == (3, 12)
+    store.close()
+
+
 def test_store_marks_unfinished_jobs_interrupted(tmp_path: Path) -> None:
     path = tmp_path / "jobs.sqlite3"
     store = JobStore(path)

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from dataopt.core.formats import UnitTotals, unit_of
 from dataopt.core.jobs.models import Job, JobFile, JobFileStatus, JobStats, JobStatus, TokenTotals
 from dataopt.core.pipeline.models import FileResult, FileStatus, JobOptions, JobSummary
 from dataopt.core.tokens import TokenMethod, percent
@@ -210,10 +211,13 @@ class JobStore:
                     "SELECT status, COUNT(*) FROM job_files GROUP BY status"
                 ).fetchall()
             )
-            pages = self._conn.execute(
-                "SELECT COALESCE(SUM(page_count), 0) FROM job_files WHERE status = ?",
-                (FileStatus.CONVERTED.value,),
-            ).fetchone()[0]
+            units = UnitTotals.of(
+                (unit_of(relative_path), page_count)
+                for relative_path, page_count in self._conn.execute(
+                    "SELECT relative_path, page_count FROM job_files WHERE status = ?",
+                    (FileStatus.CONVERTED.value,),
+                )
+            )
             # Only the latest conversion of each output file counts: converting a file
             # again must not add its tokens a second time.
             tokens = self._conn.execute(
@@ -241,7 +245,8 @@ class JobStore:
             skipped=counts.get(FileStatus.SKIPPED.value, 0),
             failed=counts.get(FileStatus.FAILED.value, 0),
             cancelled=counts.get(FileStatus.CANCELLED.value, 0),
-            pages_converted=pages,
+            pages_converted=units.pages,
+            slides_converted=units.slides,
             tokens=[
                 TokenTotals(
                     tokenizer=tokenizer,

@@ -45,6 +45,10 @@ tagged version as the release notes.
   PDF-only default moves to the new default; a list the user changed is kept.
 - A file whose format the chosen engine cannot read fails with `unsupported_format` and names
   the engines that read it; a fallback engine that reads it is used and reported.
+- Totals count pages and slides apart ("12 pages, 30 slides") in the job summary, the quality
+  report and the Dashboard; Word documents, which have no pages, are no longer counted as one.
+  The API adds `slides` to job summaries and folder reports and `slides_converted` to job stats;
+  `pages` now counts PDF pages only.
 - A page range is ignored for a Word document, which is converted whole, with a
   `pages_ignored` warning.
 - Counts, preview markers and reports say "slide" for presentations. Presentations are
