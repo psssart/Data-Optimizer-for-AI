@@ -16,6 +16,7 @@ import pytest
 from dataopt.core.engines import (
     EngineInstaller,
     EngineManager,
+    EngineState,
     InstallCancelled,
     InstallError,
     InstallLocked,
@@ -23,10 +24,10 @@ from dataopt.core.engines import (
     read_record,
 )
 from dataopt.core.engines import installer as installer_module
+from dataopt.core.engines import manager as manager_module
 from dataopt.core.engines.installer import (
     LOCK_FILE,
     UV_CACHE_ENV_VAR,
-    SourceKind,
     _process_alive,
     cuda_crash_message,
     engine_lock,
@@ -35,6 +36,7 @@ from dataopt.core.engines.installer import (
     package_source,
     plan_cuda,
 )
+from dataopt.core.engines.records import SourceKind, dataopt_version, write_record
 from dataopt.core.engines.registry import (
     ENGINE_SPECS,
     LocationSource,
@@ -245,8 +247,13 @@ def test_prepare_without_managed_install(tmp_path: Path) -> None:
         failing.prepare("fake")
 
 
+def test_update_needs_a_managed_install(tmp_path: Path) -> None:
+    with pytest.raises(InstallError, match="no managed installation"):
+        EngineInstaller(_manager(tmp_path)).update("fake")
+
+
 @needs_uv
-def test_install_prepare_uninstall(tmp_path: Path) -> None:
+def test_install_prepare_uninstall(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lines: list[str] = []
     progress: list[int] = []
     manager = _manager(tmp_path)
@@ -276,6 +283,23 @@ def test_install_prepare_uninstall(tmp_path: Path) -> None:
     assert stored.models_error and "download failed" in stored.models_error
     retried = installer.prepare("fake")
     assert retried is not None and retried.models_prepared and retried.models_error is None
+
+    # Installed by an older application whose engine wheels differ: outdated until updated.
+    monkeypatch.setattr(manager_module, "engine_fingerprint", lambda spec, environ: "new")
+    write_record(
+        tmp_path,
+        retried.model_copy(
+            update={"dataopt_version": "0.0.1", "source": SourceKind.WHEELS, "fingerprint": "old"}
+        ),
+    )
+    assert manager.status("fake").state is EngineState.OUTDATED
+    lines.clear()
+    updated = installer.update("fake")
+    assert any("installed by Data Optimizer 0.0.1" in line for line in lines)
+    assert updated.dataopt_version == dataopt_version() and updated.models_prepared
+    assert updated.source is SourceKind.WORKSPACE and updated.torch_backend is None
+    assert read_record(tmp_path, "fake") == updated
+    assert manager.status("fake").available
 
     assert installer.uninstall("fake", keep_models=True)
     assert not managed_venv_dir(tmp_path, "fake").exists()

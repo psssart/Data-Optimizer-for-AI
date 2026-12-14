@@ -5,6 +5,7 @@
 | `dataopt scan IN OUT` | Show what would be converted. |
 | `dataopt engines [--json]` | List engines, where their Python comes from, install record, model state, licenses. |
 | `dataopt engines install ID [--torch-backend B] [--skip-models]` | Create the managed environment and download models. |
+| `dataopt engines update ID` | Install an `outdated` engine (made by another app version) again with the same settings; models are kept. |
 | `dataopt engines prepare ID` | Download or verify models (retry after a failed download). |
 | `dataopt engines uninstall ID [--keep-models]` | Remove the managed environment, then the private uv cache entries no engine uses. |
 | `dataopt quality OUT [--recheck outdated\|all] [--json] [-o FILE]` | Quality report of an output folder as Markdown (or `--json`); `--recheck` checks never-checked and outdated (or all) files first; `-o` writes it to a `.md` or `.json` file. |

@@ -11,6 +11,11 @@ tagged version as the release notes.
 
 Word and PowerPoint input next to PDF, extracted images in the Markdown, and settings per engine.
 
+**Upgrading from 0.1.0:** engines installed by 0.1.0 are marked *outdated* and cannot convert
+until they are updated: use the amber update button next to the engine (or the one above the
+list, which updates them all) in Conversion Settings, or `dataopt engines update <id>`.
+Downloaded models are kept.
+
 ### Added
 
 - **PowerPoint (`.pptx`) input**, read by all three engines. Each slide becomes a page of the
@@ -39,6 +44,12 @@ Word and PowerPoint input next to PDF, extracted images in the Markdown, and set
   offers only the choices its profile supports. Engine cards show what each engine is good at
   (formulas, tables, images, OCR, layout, GPU), which one is recommended, and where each one
   is weak.
+- **Engine updates:** when a new version of the app ships changed engine packages, an engine
+  installed by an older version is marked `outdated`, and no conversion starts it, since its
+  worker protocol may no longer match; releases that leave an engine's packages alone keep it
+  as it is. An update button per engine, one that updates all outdated engines, `dataopt
+  engines update <id>` and `POST /api/v1/engines/{id}/update` install it again with the same
+  PyTorch backend and keep its models; a failed update leaves the old installation in place.
 - **Editable AI prompts** in Settings, with writing tips and a reset to the default. Each AI
   result records the prompt it used and is marked stale when the prompt changes.
 - **Optional meaning check for AI rewrites:** a second model pass judges whether each

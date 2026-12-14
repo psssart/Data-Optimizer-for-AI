@@ -8,7 +8,7 @@ PyPI package's binary, else `uv` on `PATH`):
   venv/          uv venv --relocatable --managed-python, Python from the spec (3.12): always
                  uv's own CPython in <data dir>/python, never one installed on the machine
   models/        filled by the worker's `prepare`
-  install.json   source, torch backend, `uv pip freeze`, models_prepared / models_error
+  install.json   app version, source, wheel fingerprint, torch backend, `uv pip freeze`, models_prepared / models_error
   size.json      last measured size, stamped with the mtimes of venv/, models/, install.json
   .lock          held during install / uninstall (stale locks of dead processes are taken over; checked with `OpenProcess` on Windows)
 <data dir>/engines/.uv-cache/   uv's cache for all engine installs (`DATAOPT_UV_CACHE_DIR` overrides)
@@ -64,6 +64,36 @@ by the application (`DATAOPT_ENGINE_<ID>_PYTHON`, development) get no measured s
    files, and the next try would be just as slow.
 3. Run `prepare`. A model download failure keeps the install and is recorded in
    `models_error`; `dataopt engines prepare <id>` retries.
+
+**Update.** The packaged app installs engines from its own wheels, which carry that version's
+adapter and SDK, and updating the app leaves the engine environments as they are. When the
+engine code changes, an old environment can no longer serve the app: 0.2.0 added
+`ConvertOptions.images` and `ConvertRequest.source_format`, which a 0.1.0 SDK rejects as extra
+fields, and a 0.1.0 adapter reads only PDFs. Releases that leave an engine alone must not make
+users reinstall it, so the check compares contents, not app versions. `engine_fingerprint`
+(`dataopt.core.engines.records`) hashes the SDK wheel and the engine's adapter wheel found in
+`DATAOPT_ENGINE_WHEELS`: for each, its distribution name, the path and hash of every file in
+`RECORD` (sizes and the `.dist-info/` files left out) and the `Requires-Python`,
+`Requires-Dist` and `Provides-Extra` lines of `METADATA`. Version numbers appear only in the
+wheel and `.dist-info` names, so wheels rebuilt at a new version from unchanged code give the
+same fingerprint, while a changed file or dependency gives another (checked by building both
+packages at 0.2.0 and 0.3.0). The install stores it in `install.json` as `fingerprint`; it is
+cached per wheel path, mtime and size.
+
+An engine whose record says `source: wheels` with a fingerprint other than the current one is
+`outdated` (`InstallRecord.outdated`); a record without one, written by 0.1.0, counts as
+outdated too. The manager then starts no worker for it: its status is `outdated` without
+probing, and opening a worker raises `EngineOutdated` (`engine_outdated`), so a job that
+selects it fails with that message. Without application wheels (a development server) nothing
+is compared. Installs from the source checkout are editable and never outdated; an engine found
+elsewhere (`DATAOPT_ENGINE_<ID>_PYTHON`) is not looked at.
+
+`EngineInstaller.update` (`dataopt engines update <id>`, `POST /engines/{id}/update`, the amber
+update button in an engine's row in Conversion Settings, or the one in the card header that
+updates every outdated engine at once, in parallel) runs the install above again with the
+recorded torch backend, so the new environment replaces the old one only once it works, and
+the models already in `models/` are only verified. If the update fails or is cancelled before
+the switch, the record keeps the old fingerprint and the engine stays outdated.
 
 Uninstall removes the directory (optionally keeping `models/`), then prunes the private uv
 cache: an unpacked wheel (`.uv-cache/archive-v0/<entry>/`) is deleted when none of its files is

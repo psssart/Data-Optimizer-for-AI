@@ -24,10 +24,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
-
-from pydantic import BaseModel, ValidationError
 
 from dataopt.core.engines.client import (
     LogCallback,
@@ -39,6 +36,16 @@ from dataopt.core.engines.client import (
 )
 from dataopt.core.engines.manager import EngineManager
 from dataopt.core.engines.process import kill_tree, new_group_kwargs
+from dataopt.core.engines.records import (
+    SDK_DISTRIBUTION,
+    WHEELS_ENV_VAR,
+    InstallRecord,
+    SourceKind,
+    dataopt_version,
+    engine_fingerprint,
+    read_record,
+    write_record,
+)
 from dataopt.core.engines.registry import (
     EngineSpec,
     engine_home,
@@ -49,16 +56,12 @@ from dataopt.core.engines.registry import (
 )
 from dataopt.core.engines.size import prune_cache as prune_uv_cache
 from dataopt.core.engines.size import space_freed as home_space_freed
-from dataopt.core.fsutil import atomic_write_text
 from dataopt.engine_sdk.hardware import NvidiaGpu, detect_nvidia_gpus, stray_wsl_cuda_driver
 
 UV_ENV_VAR = "DATAOPT_UV"
 """Path to the ``uv`` executable, if not the bundled or the one on ``PATH``."""
-WHEELS_ENV_VAR = "DATAOPT_ENGINE_WHEELS"
-"""Directory with adapter wheels; used instead of the source checkout when set."""
 UV_CACHE_ENV_VAR = "DATAOPT_UV_CACHE_DIR"
 """uv cache for installs, instead of the private one in the data directory."""
-INSTALL_RECORD = "install.json"
 LOCK_FILE = ".lock"
 STALE_LOCK_SECONDS = 6 * 3600
 """Where a lock's owner cannot be checked (Windows), an older lock counts as stale."""
@@ -104,35 +107,6 @@ class InstallLocked(InstallError):
 
 class UvNotFound(InstallError):
     pass
-
-
-SDK_DISTRIBUTION = "dataopt-engine-sdk"
-
-
-class SourceKind(StrEnum):
-    WORKSPACE = "workspace"
-    """Editable install from the source checkout (development)."""
-    WHEELS = "wheels"
-    """Adapter wheels from ``DATAOPT_ENGINE_WHEELS`` (packaged application)."""
-
-
-class InstallRecord(BaseModel):
-    engine_id: str
-    distribution: str
-    installed_at: datetime
-    dataopt_version: str
-    source: SourceKind
-    python_version: str | None = None
-    torch_backend: str | None = None
-    extras: list[str] = []
-    """Adapter extras installed, such as ``cuda``."""
-    gpu: str | None = None
-    """The NVIDIA GPU the CUDA extra was installed for."""
-    packages: list[str] = []
-    """``uv pip freeze`` of the environment."""
-    models_prepared: bool = False
-    models_prepared_at: datetime | None = None
-    models_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -277,26 +251,6 @@ def cuda_crash_message(returncode: int, packages: list[str], stray_driver: Path 
     )
 
 
-# --- install records -----------------------------------------------------------------
-
-
-def record_path(data_dir: Path, engine_id: str) -> Path:
-    return engine_home(data_dir, engine_id) / INSTALL_RECORD
-
-
-def read_record(data_dir: Path, engine_id: str) -> InstallRecord | None:
-    """The install record, or ``None`` if missing or unreadable."""
-    try:
-        text = record_path(data_dir, engine_id).read_text(encoding="utf-8")
-        return InstallRecord.model_validate_json(text)
-    except (OSError, ValidationError):
-        return None
-
-
-def _write_record(data_dir: Path, record: InstallRecord) -> None:
-    atomic_write_text(record_path(data_dir, record.engine_id), record.model_dump_json(indent=2))
-
-
 # --- lock ----------------------------------------------------------------------------
 
 
@@ -425,6 +379,11 @@ class EngineInstaller:
             self.on_line(cuda.message)
         with_torch = spec.uses_torch or bool(cuda.extras)
         source = package_source(spec, self.manager.environ, cuda.extras)
+        fingerprint = (
+            engine_fingerprint(spec, self.manager.environ)
+            if source.kind is SourceKind.WHEELS
+            else None
+        )
         uv = find_uv(self.manager.environ)
         home = engine_home(self.data_dir, engine_id)
         with engine_lock(self.data_dir, engine_id):
@@ -461,19 +420,50 @@ class EngineInstaller:
                 engine_id=engine_id,
                 distribution=spec.distribution,
                 installed_at=datetime.now(UTC),
-                dataopt_version=_dataopt_version(),
+                dataopt_version=dataopt_version(),
                 source=source.kind,
                 python_version=python_version,
                 torch_backend=torch_backend if with_torch else None,
                 extras=cuda.extras,
                 gpu=cuda.gpu.describe() if cuda.gpu else None,
                 packages=[line for line in packages if line and not line.startswith("#")],
+                fingerprint=fingerprint,
             )
-            _write_record(self.data_dir, record)
+            write_record(self.data_dir, record)
 
         if not skip_models:
             record = self._prepare_and_record(engine_id, on_progress, on_log, record)
         return record
+
+    def update(
+        self,
+        engine_id: str,
+        *,
+        on_progress: ProgressCallback | None = None,
+        on_log: LogCallback | None = None,
+    ) -> InstallRecord:
+        """Install the managed engine again from this version's packages, as it was set up.
+
+        The PyTorch backend of the previous install is kept (with ``auto``, the GPU is
+        looked at again), and so are the downloaded models: they are only verified. As with
+        ``install``, the new environment replaces the old one only once it works.
+        """
+        self.manager.spec(engine_id)
+        record = read_record(self.data_dir, engine_id)
+        if record is None:
+            raise InstallError(
+                f"Engine {engine_id!r} has no managed installation to update; install it."
+            )
+        self.on_line(
+            f"Updating engine {engine_id!r}, installed by Data Optimizer "
+            f"{record.dataopt_version}, for {dataopt_version()}."
+        )
+        return self.install(
+            engine_id,
+            torch_backend=record.torch_backend or "auto",
+            on_progress=on_progress,
+            on_log=on_log,
+        )
 
     def prepare(
         self,
@@ -573,7 +563,7 @@ class EngineInstaller:
             record = record.model_copy(
                 update={"models_prepared": False, "models_error": "cancelled"}
             )
-            _write_record(self.data_dir, record)
+            write_record(self.data_dir, record)
             raise
         except InstallError as exc:
             record = record.model_copy(
@@ -587,7 +577,7 @@ class EngineInstaller:
                     "models_error": None,
                 }
             )
-        _write_record(self.data_dir, record)
+        write_record(self.data_dir, record)
         return record
 
     def _prepare(
@@ -810,9 +800,3 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
     else:
         path.unlink()
-
-
-def _dataopt_version() -> str:
-    from dataopt.core.pipeline.runner import dataopt_version
-
-    return dataopt_version()

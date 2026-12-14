@@ -35,6 +35,15 @@ class InstallAction(StrEnum):
     """Install the environment, then download the models."""
     PREPARE = "prepare"
     """Download the models of an installed engine."""
+    UPDATE = "update"
+    """Install a managed engine again for this application version, as it was set up."""
+
+
+_VERBS = {
+    InstallAction.INSTALL: "installed",
+    InstallAction.PREPARE: "prepared",
+    InstallAction.UPDATE: "updated",
+}
 
 
 class EngineInstallRun(BaseModel):
@@ -116,7 +125,7 @@ class InstallRunManager:
                 raise InstallRunConflict(f"{engine_id} is being deleted.")
             current = self._runs.get(engine_id)
             if current and current.snapshot().state is InstallRunState.RUNNING:
-                verb = "installed" if current.status.action is InstallAction.INSTALL else "prepared"
+                verb = _VERBS[current.status.action]
                 raise InstallRunConflict(f"{engine_id} is already being {verb}.")
             run = _Run(engine_id, action)
             self._runs[engine_id] = run
@@ -194,6 +203,9 @@ class InstallRunManager:
             if run.status.action is InstallAction.PREPARE:
                 installer.prepare(engine_id, on_progress=on_progress, on_log=on_log)
                 models_error = None
+            elif run.status.action is InstallAction.UPDATE:
+                record = installer.update(engine_id, on_progress=on_progress, on_log=on_log)
+                models_error = record.models_error
             else:
                 record = installer.install(engine_id, on_progress=on_progress, on_log=on_log)
                 models_error = record.models_error

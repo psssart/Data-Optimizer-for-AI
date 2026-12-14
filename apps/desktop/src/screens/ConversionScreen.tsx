@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Ban,
   ChevronRight,
+  CircleArrowUp,
   Download,
   Info,
   Loader2,
@@ -95,6 +96,7 @@ const STATES: Record<EngineStatus["state"], { label: string; className: string }
   available: { label: "available", className: "bg-emerald-600 text-white" },
   unavailable: { label: "unavailable", className: "bg-amber-500 text-white" },
   not_installed: { label: "not installed", className: "bg-muted text-muted-foreground" },
+  outdated: { label: "outdated", className: "bg-amber-500 text-white" },
   broken: { label: "broken", className: "bg-destructive text-white" },
   unchecked: { label: "checking…", className: "bg-muted text-muted-foreground" },
 };
@@ -695,20 +697,37 @@ function EnginesCard({
   onRemoved: (removed: EngineRemoved) => void;
 }) {
   const [deleting, setDeleting] = useState<EngineStatus | null>(null);
+  const outdated = (engines ?? []).filter(
+    (engine) => engine.state === "outdated" && installs.runs.get(engine.id)?.state !== "running",
+  );
   return (
     <Card>
       <CardHeader className="flex items-center justify-between gap-4">
         <CardTitle className="text-base">Engines</CardTitle>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={reload}
-          disabled={loading}
-          title="Check again"
-          aria-label="Check engines again"
-        >
-          <RefreshCw className={loading ? "animate-spin" : undefined} />
-        </Button>
+        <div className="flex items-center gap-1">
+          {outdated.length > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+              onClick={() => outdated.forEach((engine) => installs.update(engine.id))}
+              title={`Update all outdated engines: ${outdated.map((engine) => engine.name).join(", ")} (the models are kept)`}
+              aria-label="Update all outdated engines"
+            >
+              <CircleArrowUp />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={reload}
+            disabled={loading}
+            title="Check again"
+            aria-label="Check engines again"
+          >
+            <RefreshCw className={loading ? "animate-spin" : undefined} />
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="grid gap-3">
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -721,6 +740,7 @@ function EnginesCard({
             run={installs.runs.get(engine.id)}
             onInstall={() => installs.start(engine.id)}
             onPrepare={() => installs.prepare(engine.id)}
+            onUpdate={() => installs.update(engine.id)}
             onCancel={() => installs.cancel(engine.id)}
             onDelete={() => setDeleting(engine)}
           />
@@ -814,6 +834,15 @@ function useInstalls(client: ApiClient | null, onFinished: () => Promise<void>) 
           }),
         ),
       ),
+    update: (id: string) =>
+      client &&
+      act(() =>
+        call(
+          client.POST("/api/v1/engines/{engine_id}/update", {
+            params: { path: { engine_id: id } },
+          }),
+        ),
+      ),
     cancel: (id: string) =>
       client &&
       act(() =>
@@ -831,6 +860,7 @@ function EngineRow({
   run,
   onInstall,
   onPrepare,
+  onUpdate,
   onCancel,
   onDelete,
 }: {
@@ -838,6 +868,7 @@ function EngineRow({
   run: EngineInstallRun | undefined;
   onInstall: () => void;
   onPrepare: () => void;
+  onUpdate: () => void;
   onCancel: () => void;
   onDelete: () => void;
 }) {
@@ -892,6 +923,18 @@ function EngineRow({
               </Button>
             )
           )}
+          {engine.state === "outdated" && !installing && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+              title={`Update ${engine.name} for this version of the app (the models are kept)`}
+              aria-label={`Update ${engine.name}`}
+              onClick={onUpdate}
+            >
+              <CircleArrowUp />
+            </Button>
+          )}
           {canDelete && (
             <Button
               variant="ghost"
@@ -928,7 +971,17 @@ function EngineRow({
           {problem}
         </p>
       ))}
-      {engine.error && <p className="text-xs text-destructive">{engine.error}</p>}
+      {engine.error && (
+        <p
+          className={
+            engine.state === "outdated"
+              ? "text-xs text-amber-600 dark:text-amber-400"
+              : "text-xs text-destructive"
+          }
+        >
+          {engine.error}
+        </p>
+      )}
       {hasDetails && (
         <details className="group text-xs text-muted-foreground">
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -1033,16 +1086,38 @@ function DeleteEngineDialog({
   );
 }
 
+const RUN_TEXTS: Record<
+  EngineInstallRun["action"],
+  { running: string; succeeded: string; cancelled: string; failed: string }
+> = {
+  install: {
+    running: "Installing…",
+    succeeded: "Installed.",
+    cancelled: "Installation cancelled.",
+    failed: "Installation failed",
+  },
+  prepare: {
+    running: "Downloading models…",
+    succeeded: "Models downloaded.",
+    cancelled: "Model download cancelled.",
+    failed: "Model download failed",
+  },
+  update: {
+    running: "Updating…",
+    succeeded: "Updated.",
+    cancelled: "Update cancelled.",
+    failed: "Update failed",
+  },
+};
+
 function InstallProgress({ run }: { run: EngineInstallRun }) {
-  const prepare = run.action === "prepare";
+  const texts = RUN_TEXTS[run.action ?? "install"];
   if (run.state === "running") {
     return (
       <div className="grid gap-1 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <Loader2 className="size-3 animate-spin" />
-          <span className="truncate">
-            {run.step ?? (prepare ? "Downloading models…" : "Installing…")}
-          </span>
+          <span className="truncate">{run.step ?? texts.running}</span>
           {run.total ? (
             <span className="ml-auto tabular-nums">
               {run.current ?? 0} / {run.total}
@@ -1056,23 +1131,19 @@ function InstallProgress({ run }: { run: EngineInstallRun }) {
   if (run.state === "succeeded") {
     return (
       <p className="text-xs text-emerald-600 dark:text-emerald-400">
-        {prepare ? "Models downloaded." : "Installed."}
+        {texts.succeeded}
         {run.models_error && ` The models are not downloaded yet: ${run.models_error}`}
         {run.selected_as_default && " Selected as the default engine."}
       </p>
     );
   }
   if (run.state === "cancelled") {
-    return (
-      <p className="text-xs text-muted-foreground">
-        {prepare ? "Model download cancelled." : "Installation cancelled."}
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">{texts.cancelled}</p>;
   }
   return (
     <details className="text-xs text-destructive">
       <summary className="cursor-pointer">
-        {prepare ? "Model download failed" : "Installation failed"}: {run.error}
+        {texts.failed}: {run.error}
       </summary>
       {run.details && (
         <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-muted-foreground">

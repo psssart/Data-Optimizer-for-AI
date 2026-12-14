@@ -516,6 +516,24 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise ApiError(409, "install_running", str(exc)) from exc
 
     @private.post(
+        "/engines/{engine_id}/update",
+        response_model=EngineInstallRun,
+        status_code=202,
+        tags=["engines"],
+        responses=install_errors,
+    )
+    def update_engine(engine_id: str) -> EngineInstallRun:
+        """Start installing a managed engine again for this application version, with the
+        settings it was installed with (an ``outdated`` engine needs this). Runs in the
+        background like an install: poll ``/engines/installs``."""
+        try:
+            return services.installs.start(engine_id, InstallAction.UPDATE)
+        except UnknownEngineError as exc:
+            raise ApiError(404, "unknown_engine", str(exc)) from exc
+        except InstallRunConflict as exc:
+            raise ApiError(409, "install_running", str(exc)) from exc
+
+    @private.post(
         "/engines/{engine_id}/install/cancel",
         response_model=EngineInstallRun,
         tags=["engines"],

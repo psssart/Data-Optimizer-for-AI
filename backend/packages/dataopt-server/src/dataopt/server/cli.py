@@ -215,6 +215,11 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--skip-models", action="store_true", help="do not download models now")
     prepare = engine_commands.add_parser("prepare", help="download or verify the engine's models")
     prepare.add_argument("engine", help="engine id")
+    update = engine_commands.add_parser(
+        "update",
+        help="install the engine again for this version of Data Optimizer, as it was set up",
+    )
+    update.add_argument("engine", help="engine id")
     uninstall = engine_commands.add_parser(
         "uninstall", help="remove the engine's environment (and its models)"
     )
@@ -690,6 +695,7 @@ _STATE_TEXT = {
     EngineState.AVAILABLE: "available",
     EngineState.UNAVAILABLE: "unavailable",
     EngineState.NOT_INSTALLED: "not installed",
+    EngineState.OUTDATED: "outdated",
     EngineState.BROKEN: "broken",
     EngineState.UNCHECKED: "installed, not checked",
 }
@@ -753,6 +759,8 @@ def _print_engine(status: EngineStatus, record: InstallRecord | None, out: TextI
             print(f"  models: run `dataopt engines prepare {status.id}`", file=out)
     if status.error:
         print(f"  error: {status.error}", file=out)
+    if status.state is EngineState.OUTDATED:
+        print(f"  run: dataopt engines update {status.id}", file=out)
 
 
 def _cmd_engine_action(args: argparse.Namespace, manager: EngineManager, out: TextIO) -> int:
@@ -786,6 +794,18 @@ def _cmd_engine_action(args: argparse.Namespace, manager: EngineManager, out: Te
                 if args.skip_models:
                     print(f"Models: run `dataopt engines prepare {engine_id}`.", file=out)
                     return EXIT_OK
+                if record.models_error is not None:
+                    print(
+                        f"error: models are not ready: {record.models_error}\n"
+                        f"Retry with `dataopt engines prepare {engine_id}`.",
+                        file=sys.stderr,
+                    )
+                    return EXIT_PROBLEMS
+                print("Models are ready.", file=out)
+            elif args.engines_command == "update":
+                print(f"Updating {engine_id} in {manager.data_dir / 'engines'}", file=out)
+                record = installer.update(engine_id, on_progress=on_progress, on_log=on_log)
+                print(f"Updated {engine_id} ({len(record.packages)} packages).", file=out)
                 if record.models_error is not None:
                     print(
                         f"error: models are not ready: {record.models_error}\n"

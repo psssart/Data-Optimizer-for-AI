@@ -266,6 +266,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/engines/{engine_id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Engine
+         * @description Start installing a managed engine again for this application version, with the
+         *     settings it was installed with (an ``outdated`` engine needs this). Runs in the
+         *     background like an install: poll ``/engines/installs``.
+         */
+        post: operations["update_engine_api_v1_engines__engine_id__update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/formats": {
         parameters: {
             query?: never;
@@ -1420,7 +1442,7 @@ export interface components {
          * EngineState
          * @enum {string}
          */
-        EngineState: "available" | "unavailable" | "not_installed" | "broken" | "unchecked";
+        EngineState: "available" | "unavailable" | "not_installed" | "outdated" | "broken" | "unchecked";
         /** EngineStatus */
         EngineStatus: {
             capabilities: components["schemas"]["Capabilities"];
@@ -1828,7 +1850,7 @@ export interface components {
          * InstallAction
          * @enum {string}
          */
-        InstallAction: "install" | "prepare";
+        InstallAction: "install" | "prepare" | "update";
         /**
          * InstallRunState
          * @enum {string}
@@ -3759,6 +3781,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EngineRemoval"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_engine_api_v1_engines__engine_id__update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineInstallRun"];
                 };
             };
             /** @description Bad Request */

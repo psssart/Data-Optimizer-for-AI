@@ -464,6 +464,27 @@ def test_engine_install_prepare_uninstall(
     assert code == EXIT_PROBLEMS and "download failed" in capsys.readouterr().err
     monkeypatch.delenv("DATAOPT_FAKE_PREPARE_FAIL")
 
+    # As if an older application had installed it from wheels that have changed since.
+    monkeypatch.setattr(
+        "dataopt.core.engines.manager.engine_fingerprint", lambda spec, environ: "new"
+    )
+    record_file = data_dir / "engines" / "fake" / "install.json"
+    record = json.loads(record_file.read_text(encoding="utf-8"))
+    record_file.write_text(
+        json.dumps(
+            {**record, "dataopt_version": "0.0.1", "source": "wheels", "fingerprint": "old"}
+        ),
+        encoding="utf-8",
+    )
+    code, output = run("engines", settings=settings)
+    assert "fake: outdated" in output and "run: dataopt engines update fake" in output
+    code, output = run("engines", "update", "fake", settings=settings)
+    assert code == EXIT_OK, capsys.readouterr().err
+    assert "installed by Data Optimizer 0.0.1" in output and "Updated fake (" in output
+    assert "Models are ready." in output
+    code, output = run("engines", settings=settings)
+    assert "outdated" not in output
+
     code, output = run("engines", "uninstall", "fake", "--keep-models", settings=settings)
     assert code == EXIT_OK and output.startswith("Removed fake")
     assert (data_dir / "engines" / "fake" / "models" / "fake-model.txt").is_file()

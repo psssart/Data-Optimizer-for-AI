@@ -24,17 +24,17 @@ from dataopt.core.engines.installer import (
     InstallCancelled,
     InstallError,
     InstallLocked,
-    InstallRecord,
     UvNotFound,
-    read_record,
 )
 from dataopt.core.engines.manager import (
     EngineManager,
     EngineNotInstalled,
+    EngineOutdated,
     EngineState,
     EngineStatus,
     UnknownEngineError,
 )
+from dataopt.core.engines.records import InstallRecord, read_record
 from dataopt.core.engines.registry import ENGINE_SPECS, EngineLocation, EngineSpec
 
 __all__ = [
@@ -45,6 +45,7 @@ __all__ = [
     "EngineLocation",
     "EngineManager",
     "EngineNotInstalled",
+    "EngineOutdated",
     "EngineSpec",
     "EngineState",
     "EngineStatus",

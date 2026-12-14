@@ -17,6 +17,12 @@ from dataopt.core.engines.client import (
     WorkerError,
 )
 from dataopt.core.engines.conversion_settings import EngineSettingsSchema
+from dataopt.core.engines.records import (
+    InstallRecord,
+    dataopt_version,
+    engine_fingerprint,
+    read_record,
+)
 from dataopt.core.engines.registry import (
     ENGINE_SPECS,
     EngineLocation,
@@ -41,11 +47,17 @@ class EngineNotInstalled(WorkerError):
     code = "engine_not_installed"
 
 
+class EngineOutdated(WorkerError):
+    code = "engine_outdated"
+
+
 class EngineState(StrEnum):
     AVAILABLE = "available"
     UNAVAILABLE = "unavailable"
     """Installed, but the engine reports it cannot run (see ``info.problems``)."""
     NOT_INSTALLED = "not_installed"
+    OUTDATED = "outdated"
+    """Installed by another application version: update it before use (no worker is run)."""
     BROKEN = "broken"
     """Installed, but the worker failed to start or answer."""
     UNCHECKED = "unchecked"
@@ -111,6 +123,9 @@ class EngineManager:
             location = locate_engine(spec, self.data_dir, self.environ)
             if location is None:
                 raise EngineNotInstalled(f"Engine {spec.name!r} is not installed.")
+            outdated = self.outdated_record(engine_id, location)
+            if outdated is not None:
+                raise EngineOutdated(outdated_message(spec.name, outdated))
             python = location.python
         return WorkerClient(
             [str(python), "-m", spec.module],
@@ -119,6 +134,19 @@ class EngineManager:
             hello_timeout=self.hello_timeout if hello_timeout is None else hello_timeout,
             cancel_grace=self.cancel_grace,
         )
+
+    def outdated_record(
+        self, engine_id: str, location: EngineLocation | None
+    ) -> InstallRecord | None:
+        """The install record of a managed install whose engine packages are not the ones
+        this application ships (see ``engine_fingerprint``)."""
+        if location is None or location.source is not LocationSource.MANAGED:
+            return None
+        record = read_record(self.data_dir, engine_id)
+        if record is None:
+            return None
+        current = engine_fingerprint(self.spec(engine_id), self.environ)
+        return record if record.outdated(current) else None
 
     def open_worker(self, engine_id: str, *, python: Path | None = None) -> WorkerClient:
         """Start the engine's worker. The caller closes it."""
@@ -162,6 +190,14 @@ class EngineManager:
         base["size"] = size
         if location is None:
             return EngineStatus(**base, state=EngineState.NOT_INSTALLED)
+        outdated = self.outdated_record(engine_id, location)
+        if outdated is not None:
+            return EngineStatus(
+                **base,
+                state=EngineState.OUTDATED,
+                location=location,
+                error=outdated_message(spec.name, outdated),
+            )
         if not probe:
             return EngineStatus(**base, state=EngineState.UNCHECKED, location=location)
         try:
@@ -186,3 +222,10 @@ class EngineManager:
             return [self.status(engine_id, probe=probe) for engine_id in ids]
         with ThreadPoolExecutor(max_workers=len(ids)) as pool:
             return list(pool.map(self.status, ids))
+
+
+def outdated_message(name: str, record: InstallRecord) -> str:
+    return (
+        f"Engine {name!r} was installed by Data Optimizer {record.dataopt_version}, and "
+        f"{dataopt_version()} ships a changed engine: update it to use it."
+    )

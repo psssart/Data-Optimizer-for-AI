@@ -1410,6 +1410,7 @@
           "available",
           "unavailable",
           "not_installed",
+          "outdated",
           "broken",
           "unchecked"
         ],
@@ -2484,7 +2485,8 @@
       "InstallAction": {
         "enum": [
           "install",
-          "prepare"
+          "prepare",
+          "update"
         ],
         "title": "InstallAction",
         "type": "string"
@@ -6153,6 +6155,104 @@
           }
         ],
         "summary": "Engine Removal",
+        "tags": [
+          "engines"
+        ]
+      }
+    },
+    "/api/v1/engines/{engine_id}/update": {
+      "post": {
+        "description": "Start installing a managed engine again for this application version, with the\nsettings it was installed with (an ``outdated`` engine needs this). Runs in the\nbackground like an install: poll ``/engines/installs``.",
+        "operationId": "update_engine_api_v1_engines__engine_id__update_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engine_id",
+            "required": true,
+            "schema": {
+              "title": "Engine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineInstallRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Engine",
         "tags": [
           "engines"
         ]

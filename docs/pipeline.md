@@ -43,6 +43,7 @@
 |---|---|
 | `GET /engines?include_testing=&probe=` | Engine statuses, licenses, capabilities, problems. Each installed engine's worker is started to answer, in parallel; `probe=false` answers at once, with installed engines `unchecked`. |
 | `GET /engines/{id}` | One engine's status (starts its worker when installed). The UI lists engines with `probe=false`, then checks each one this way. |
+| `POST /engines/{id}/install`, `/prepare`, `/update`, `/install/cancel`; `GET /engines/installs` | Install, download models, update an `outdated` engine (see [installation](engines/installation.md)), cancel; runs go on in the background. 404 `unknown_engine`, 409 `install_running`. |
 | `GET /engines/{id}/removal` | Space a delete would free and, if it cannot happen now, why (`blocked`). 404 `unknown_engine`, 409 `not_installed`. |
 | `DELETE /engines/{id}` | Delete the managed install and its models, prune the uv cache, fix the default engine and fallbacks → `{space_freed, default_engine, default_changed}`. 409 `engine_busy` while installing or used by a job, 409 `not_installed`, 500 `delete_failed`. |
 | `POST /jobs` | `{input, output, files?, options}` → 201 queued job. Engines are checked and the folder rescanned first (`unknown_engine`, `invalid_directories`, `unknown_files`, `no_files`). |
