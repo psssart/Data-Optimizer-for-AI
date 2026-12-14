@@ -287,7 +287,7 @@ wheels = [
 
 [[package]]
 name = "dataopt-core"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/dataopt-core" }
 dependencies = [
     { name = "dataopt-engine-sdk" },
@@ -310,7 +310,7 @@ requires-dist = [
 
 [[package]]
 name = "dataopt-engine-fake"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/engines/dataopt-engine-fake" }
 dependencies = [
     { name = "dataopt-engine-sdk" },
@@ -325,7 +325,7 @@ requires-dist = [
 
 [[package]]
 name = "dataopt-engine-sdk"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/dataopt-engine-sdk" }
 dependencies = [
     { name = "pydantic" },
@@ -336,7 +336,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "dataopt-server"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/dataopt-server" }
 dependencies = [
     { name = "dataopt-core" },

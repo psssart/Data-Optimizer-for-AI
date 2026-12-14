@@ -5,6 +5,7 @@ import json
 import shutil
 import sys
 from collections.abc import Iterator
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -180,7 +181,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_engines_lists_fake(tmp_path: Path, data_dir: Path) -> None:
     code, output = run("engines", settings=tmp_path / "s.json")
     assert code == EXIT_OK
-    assert "fake 0.1.0: available  [testing]" in output
+    assert f"fake {version('dataopt-engine-fake')}: available  [testing]" in output
 
     code, output = run("engines", "--json", settings=tmp_path / "s.json")
     statuses = json.loads(output)

@@ -7,6 +7,10 @@ tagged version as the release notes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Word and PowerPoint input next to PDF, extracted images in the Markdown, and settings per engine.
+
 ### Added
 
 - **PowerPoint (`.pptx`) input**, read by all three engines. Each slide becomes a page of the
@@ -71,6 +75,23 @@ tagged version as the release notes.
 
 - An AI run stops after the set number of failed requests in a row again, meaning-check
   requests included; the counter could be reset too early.
+
+### Known limitations
+
+- **The macOS build is untested.** It is built and packaged by CI, but no one has run it on a
+  Mac yet. Please report what you find in an issue.
+- The installers are not code-signed, and the macOS build is not notarized. On Windows,
+  SmartScreen asks for confirmation; on macOS, open the app the first time with right-click → Open.
+- No Intel macOS build, no AppImage and no Linux ARM build yet.
+- Marker reads presentations and Word documents through WeasyPrint, which needs the Pango
+  library. Linux has it; on Windows and macOS it has to be installed first (see the README).
+- Legacy `.doc` and `.ppt` files are not read. Presentations are previewed as Markdown only, and
+  the Word preview does not scroll in sync with the Markdown.
+- Engines need several gigabytes of disk space for their environments and models. A CUDA GPU
+  speeds them up a lot; MinerU and Marker are slow on CPU.
+- Engine licenses differ from the app's. MinerU adds terms for large commercial use, and
+  Marker's model weights restrict commercial use above revenue and funding limits. The app shows
+  each license before installing.
 
 ## [0.1.0] - 2026-12-07
 
@@ -152,4 +173,6 @@ The first public release: PDF → Markdown, local-first, on Linux, Windows and m
   Marker's model weights restrict commercial use above revenue and funding limits. The app shows
   each license before installing.
 
+[Unreleased]: https://github.com/psssart/Data-Optimizer-for-AI/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/psssart/Data-Optimizer-for-AI/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/psssart/Data-Optimizer-for-AI/releases/tag/v0.1.0

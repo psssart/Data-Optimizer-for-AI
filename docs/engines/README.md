@@ -35,8 +35,17 @@ with `WorkerClient` and never imports engine code.
 - **Orphans:** when stdin closes (parent gone), the worker cancels the current request and
   exits after 30 s at most.
 - **Work directory:** each conversion gets an empty `workdir`; engine assets must stay inside it
-  (`raw.md`, `document.json`, `baseline.json`, `run.json`, `quality.json`, `optimized.md`,
-  `optimization.json` are reserved names).
+  (`raw.md`, `document.json`, `baseline.json`, `run.json`, `quality.json`, `export.json` are
+  reserved names, `RESERVED_WORKDIR_NAMES`). The pipeline checks the listed assets and warns
+  (`asset_outside_workdir`, `asset_reserved_name`, `asset_missing`) instead of failing.
+- **Images** (`ConvertOptions.images`, `ImageMode`): `files` saves pictures in the work
+  directory, lists them as assets and links them from the Markdown, as `![alt](path)` or, inside
+  HTML tables, `<img src="path">`, with paths relative to the work directory. `placeholder`
+  replaces each picture with `<!-- image -->` and `off` leaves pictures out; neither writes image
+  files. Only the Markdown differs between modes: detection, the text around pictures and
+  captions stay the same. The SDK's `engine_sdk.images` finds, rewrites and replaces these
+  links. An engine advertises pictures with the `images` capability; how the exported Markdown
+  links them is in [../output-layout.md](../output-layout.md#images).
 
 Which Python runs an engine (`EngineManager`, first match wins):
 

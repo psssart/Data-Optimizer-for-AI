@@ -1,7 +1,7 @@
 # Licenses
 
 This document covers what the installers ship, the license policy for it, the results of the
-audit (December 2026, version 0.1.0), and what the app downloads later under its own terms. This
+audit (December 2026, version 0.2.0), and what the app downloads later under its own terms. This
 is an engineering review, not legal advice.
 
 The app itself is MIT (`LICENSE`).
@@ -64,13 +64,13 @@ workflow writes the notices after building the backend, so a disallowed license 
 `tauri.release.conf.json` installs the notices next to the app (`THIRD_PARTY_NOTICES.md` in the
 resource directory). The generated file is not committed.
 
-## Audit results (0.1.0)
+## Audit results (0.2.0)
 
 | Part | Count | Licenses found |
 |---|---|---|
 | Python packages | 23 | MIT, BSD-3-Clause, Apache-2.0, PSF-2.0, CNRI-Python (regex), MPL-2.0 (certifi), MIT OR Apache-2.0 (uv), pypdfium2 (see below) |
 | Rust crates | 261 on Linux, 387 across all platforms | MIT and/or Apache-2.0 for most; also Unicode-3.0, MPL-2.0, Zlib, ISC, BSD-2/3-Clause, Unlicense, 0BSD |
-| npm packages | 216 on Linux | MIT for most; also ISC, Apache-2.0, 0BSD, BSD-2-Clause |
+| npm packages | 230 on Linux | MIT for most; also ISC, Apache-2.0, 0BSD, BSD-2-Clause, MIT AND Zlib (pako) |
 | CPython and native libraries | 12 | see `packaging/licenses/python-build-standalone.md` |
 
 Findings and decisions:
@@ -98,6 +98,8 @@ Findings and decisions:
   Apache-2.0 OR MIT): alloc-stdlib, dlopen2, dlopen2_derive, libappindicator-sys, selectors,
   react-remove-scroll-bar, rehype-katex, remark-math, @napi-rs/canvas platform builds. The
   notices list them with their declared license.
+- **jszip** (pulled in by docx-preview, Apache-2.0, for the Word preview) is dual-licensed
+  MIT OR GPL-3.0-or-later; the app uses it under MIT.
 - **The app's own Python wheels** (`dataopt-*`) declare MIT. The app's `LICENSE` heads the
   notices.
 - **Unsigned installers** are a trust and usability issue, not a licensing one.

@@ -1,6 +1,6 @@
 [project]
 name = "dataopt-engine-mineru"
-version = "0.1.0"
+version = "0.2.0"
 description = "MinerU conversion engine for Data Optimizer for AI"
 license = "MIT"
 requires-python = ">=3.11"
