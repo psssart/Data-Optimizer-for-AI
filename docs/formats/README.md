@@ -2,7 +2,7 @@
 
 The formats the app converts are registered in `dataopt.core.formats`, and nowhere else in the
 core or the desktop app names one. One format's own rules (what its baseline holds, how it is
-inspected) are in its own file here: [docx.md](docx.md).
+inspected) are in its own file here: [pptx.md](pptx.md), [docx.md](docx.md).
 
 ## The registry
 

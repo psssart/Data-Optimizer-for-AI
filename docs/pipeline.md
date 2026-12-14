@@ -8,11 +8,11 @@
 | – | prepare | case-collision → failed; existing output → another engine's copy or skipped, see [output-layout.md](output-layout.md#existing-output) |
 | 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted documents fail here; a document with tracked changes gets a `tracked_changes` warning ([docx.md](formats/docx.md)) |
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
-| 5 | convert | requested engine, then fallbacks in order (only with `--fallback`) |
+| 5 | convert | requested engine, then fallbacks in order (only with `--fallback`); a format with one unnumbered unit (a Word document) is converted whole, its page range dropped with a `pages_ignored` warning |
 | 6 | save raw | written to staging, then renamed into place |
 | 7 | optimize | selected mode (`none`, `lossless`, `rules`) on the saved raw Markdown (and, for `rules`, its blocks and `baseline.json`) → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |
-| – | tokens | estimated tokens of the PDF text layer, raw and exported Markdown → `tokens.json`, `FileResult.tokens`; a tokenizer that cannot be loaded (once per job) is a `tokens_not_counted` warning, never a failed file |
+| – | tokens | estimated tokens of the source's own text, raw and exported Markdown → `tokens.json`, `FileResult.tokens`; a tokenizer that cannot be loaded (once per job) is a `tokens_not_counted` warning, never a failed file |
 | 9 | report | job report with each file's quality summary |
 | 10 | export | the verified optimized Markdown, else the raw Markdown; atomic write; never outside the output tree |
 

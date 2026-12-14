@@ -30,8 +30,8 @@ ESTIMATE_NOTE = (
     "provider's API: a request adds instructions and message formatting, and providers "
     "may count differently. Saved tokens compare the exported Markdown with the raw "
     "conversion. The source is the file's own text: a PDF's text layer, a presentation's "
-    "slide text and speaker notes; PDF pages without a text layer (scanned pages) add "
-    "nothing to it."
+    "slide text and speaker notes, a Word document's text with its notes; PDF pages "
+    "without a text layer (scanned pages) add nothing to it."
 )
 
 

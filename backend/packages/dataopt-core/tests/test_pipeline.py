@@ -39,7 +39,7 @@ from dataopt.core.testing import (
     build_pptx,
 )
 from dataopt.core.workspace import output_key, workspace_for
-from dataopt.engine_sdk import ConvertOptions, ImageMode
+from dataopt.engine_sdk import ConvertOptions, ImageMode, PageRange
 
 SPECS = {
     spec.id: spec
@@ -504,6 +504,25 @@ def test_word_document_is_one_unit_checked_against_its_text(
         c["id"]: c for c in json.loads((raw / "quality.json").read_text(encoding="utf-8"))["checks"]
     }
     assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [(1, "pass")]
+
+
+def test_page_range_is_dropped_for_a_word_document(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Reports"
+    root.mkdir()
+    (root / "Report.docx").write_bytes(build_docx([Para("First."), Para("Second.")]))
+    options = JobOptions(engine="fake", convert=ConvertOptions(pages=PageRange(first=2)))
+    report = run_job(scan_directory(root, tmp_path / "Reports_MD", ScanOptions()), options, manager)
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    # Without the drop, the range would select nothing past the one unit.
+    assert (tmp_path / "Reports_MD" / "Report.md").read_text(encoding="utf-8") == (
+        "First.\n\nSecond.\n"
+    )
+    assert [w.code for w in result.warnings] == ["pages_ignored"]
+    run = json.loads((Path(result.raw_dir) / "run.json").read_text(encoding="utf-8"))
+    assert run["options"]["convert"]["pages"] is None
+    assert result.quality is not None
+    assert set(result.quality.checks.values()) == {"pass"}, result.quality.checks
 
 
 def test_engine_that_cannot_read_a_format_fails_only_those_files(

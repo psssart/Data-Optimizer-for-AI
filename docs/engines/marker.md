@@ -54,6 +54,19 @@ runs (Marker takes no password).
   listing the pages. Images are JPEG files next to the Markdown, named as Marker links them.
   Measured on CPU (WSL, fast profile): the 95-page lecture in 17 s.
 
+## Presentations (.pptx)
+
+Marker would write the slides out as HTML and lay them out as an A4 PDF with WeasyPrint, but its
+own provider leaves speaker notes out and runs slides together across pages. The adapter draws
+the PDF itself (`presentation.py`), with Marker's HTML for each shape: every slide starts a
+landscape A4 page, its notes follow on a page of their own, and each page carries the slide's
+anchor, so blocks get slide numbers and notes can be told from slide text (see
+[pptx.md](../formats/pptx.md)). Hidden slides are included, their blocks marked with the invisible content layer and notes with
+the notes layer. The pages are a layout
+of the slide content, not pictures of the slides: shapes follow each other in the slide's order
+and their positions are not kept. WeasyPrint needs the Pango library; without it the conversion fails
+with `engine_unavailable` and a link to WeasyPrint's install notes.
+
 ## Word documents (.docx)
 
 Marker's own route, used as it is: its `DocumentProvider` turns the document into HTML with

@@ -20,8 +20,8 @@ If you've ever pasted a converted PDF into ChatGPT or Claude, you know the probl
 *looks* fine, but a formula has quietly lost its exponent, a table column has shifted by one,
 or half a page is missing. Most converters don't tell you.
 
-**Data Optimizer for AI** is a desktop app that converts whole folders of PDFs and PowerPoint
-presentations into Markdown with the engine of your choice (**Docling**, **MinerU** or
+**Data Optimizer for AI** is a desktop app that converts whole folders of PDFs, PowerPoint
+presentations and Word documents into Markdown with the engine of your choice (**Docling**, **MinerU** or
 **Marker**), then checks the result against the original and reports anything that looks wrong: missing text, changed numbers,
 broken formulas, damaged tables and code. Everything runs locally on your machine. No account,
 no API key, no uploads.
@@ -33,8 +33,9 @@ no API key, no uploads.
 **Conversion**
 - Converts a whole folder tree at once and mirrors its structure: `Math/Calculus.pdf` becomes
   `Math/Calculus.md`.
-- Reads **PDF** and **PowerPoint (`.pptx`)**. Presentations come out slide by slide, with
-  speaker notes and hidden slides included.
+- Reads **PDF**, **PowerPoint (`.pptx`)** and **Word (`.docx`)**. Presentations come out slide
+  by slide, with speaker notes and hidden slides included. A Word document is read as a whole,
+  footnotes and endnotes included; tracked changes are read as accepted and flagged.
 - Three interchangeable engines, installed from inside the app only when you need them. Run the
   same file through two engines and keep both results side by side as `Name.md` and
   `Name (marker).md`.
@@ -46,7 +47,7 @@ no API key, no uploads.
 
 **Quality assurance**
 - Every conversion is checked against the source's own text (a PDF's text layer, a slide's
-  text and notes) for text coverage, numbers, formulas, tables and code listings.
+  text and notes, a Word document's text and notes) for text coverage, numbers, formulas, tables and code listings.
 - Each finding links to its source page or slide. Uncertain results are flagged for you to review, never
   silently "fixed".
 - A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page.
@@ -108,7 +109,7 @@ separately, from **Conversion Settings** in the app, when you first need them.
 
 1. Open the app, go to **Conversion Settings** and install an engine. **Docling** is a good first
    choice if you don't have a GPU.
-2. On the **Convert** screen, pick (or drag in) a folder of PDFs or presentations and an output folder.
+2. On the **Convert** screen, pick (or drag in) a folder of PDFs, presentations or Word documents and an output folder.
 3. Choose a profile and, if you like, an optimization mode, then start the conversion.
 4. Open any finished file in **Preview** to compare it with the source, or check the
    **Quality Report** to see which files need a closer look.
@@ -185,10 +186,10 @@ packaging/      release build scripts
 
 ## Roadmap
 
-Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`) has been added since. Planned
-next:
+Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`) and Word (`.docx`) have been
+added since. Planned next:
 
-- More input formats: DOCX, XLSX, HTML, EPUB
+- More input formats: XLSX, HTML, EPUB
 - Drawing presentations next to their Markdown in Preview
 - Signed installers, Intel macOS and Linux ARM builds
 - Linking extracted images from the exported Markdown

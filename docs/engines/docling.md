@@ -44,6 +44,15 @@ names the NVIDIA GPU when `auto` ended on the CPU (a CPU-only PyTorch build, or 
   Converters are cached per settings (models load once per worker), except for password-
   protected files.
 
+## Presentations (.pptx)
+
+Docling's PowerPoint backend reads the XML directly: no models, no OCR, so the profile, OCR and
+device settings change nothing. A slide's number is the page (see [pptx.md](../formats/pptx.md)).
+Speaker notes (Docling's notes layer) and hidden slides (its invisible layer) are content here,
+so the Markdown has them where their slide is; Docling's own Markdown export would leave them
+out. Cancellation is checked before and after reading, which takes seconds and cannot be
+stopped midway.
+
 ## Word documents (.docx)
 
 Docling's Word backend reads the XML directly: no models, no OCR, and the profile changes

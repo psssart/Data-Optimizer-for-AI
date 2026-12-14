@@ -40,6 +40,19 @@ A line is monospace when most of its characters are in a monospace typeface, so 
 checked. The typeface is taken from the run, then its character style, then its paragraph style
 (following `basedOn`), then the document defaults. A theme font counts as proportional.
 
+## Engines
+
+All three engines read Word documents, each in its own way:
+
+| Engine | How | What differs |
+|---|---|---|
+| [Docling](../engines/docling.md#word-documents-docx) | Its Word backend reads the XML; no models. | Notes are at the end of the Markdown, as in the baseline. |
+| [MinerU](../engines/mineru.md#word-documents-docx) | Its own reader; no models. | Footnotes and endnotes are lost (`notes_not_read`). |
+| [Marker](../engines/marker.md#word-documents-docx) | mammoth and WeasyPrint draw a PDF, which Marker's PDF pipeline reads. | Equations are lost (`equations_not_read`); needs Pango. |
+
+All three keep the cached text of a table of contents, which the baseline leaves out. Page ranges
+don't apply to the one unit.
+
 ## Tests
 
 `dataopt.core.testing.build_docx` writes small documents from `Para`, `Table`, `TextBox` and `Raw`

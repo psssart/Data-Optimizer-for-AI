@@ -14,8 +14,9 @@ is not measured anywhere yet.
   so counting works offline once downloaded. States: `available`, `not_downloaded`, `broken`.
   More providers' tokenizers (Anthropic models have no public local tokenizer) can be added as
   specs.
-- **Counts** (`count_tokens(raw_dir, tokenizer)` → `TokenCounts`): `source` (the PDF text
-  layer from `baseline.json`, a lower bound when pages have no text layer,
+- **Counts** (`count_tokens(raw_dir, tokenizer)` → `TokenCounts`): `source` (the file's own
+  text from `baseline.json`: a PDF's text layer, a presentation's slide text and notes, a Word
+  document's text and notes; a lower bound when PDF pages have no text layer,
   `source_pages_without_text`), `raw` (`raw.md`), `optimized` (only a verified `optimized.md`),
   `exported`, `saved = raw - exported`, `reduction_percent`. Cached per tokenizer in
   `tokens.json` next to `raw.md`, keyed by a SHA-256 of the three texts and `TOKENS_VERSION`, so

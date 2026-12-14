@@ -51,6 +51,15 @@ Passwords are not supported by MinerU: encrypted PDFs fail with `password_requir
   boxes scaled to points), margin text with a warning. Images are written to `images/` in the
   raw directory. Measured on CPU (WSL, mathematics profile): a 95-page lecture in 187 s.
 
+## Presentations (.pptx)
+
+MinerU reads PPTX with its own reader: no models, no OCR, a page per slide, hidden slides
+included (see [pptx.md](../formats/pptx.md)). It parses a presentation whole, because it rejects
+page ranges for anything but PDF, so the adapter drops the slides outside the requested range
+afterwards; a range starting past the last slide is an error. Speaker notes come as page
+footnotes, which MinerU renders as HTML; the adapter turns them into plain paragraphs marked
+with the notes content layer.
+
 ## Word documents (.docx)
 
 MinerU reads DOCX with its own reader (DocVortex): no models, no OCR, and the profile changes

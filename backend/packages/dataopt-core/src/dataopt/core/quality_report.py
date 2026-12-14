@@ -254,10 +254,10 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         f"- {len(folder.files)} converted files, {folder.pages} pages, {folder.findings} findings",
         "",
         "Each conversion is compared with its file's own text (a PDF's text layer, a "
-        "presentation's slide text and notes). Findings are for people to review: nothing "
-        "in the Markdown was changed. PDF pages without a text layer (scanned pages) cannot "
-        "be verified. A pass means the checks found nothing, not that the "
-        "conversion is proven lossless.",
+        "presentation's slide text and notes, a Word document's text and notes). Findings "
+        "are for people to review: nothing in the Markdown was changed. PDF pages without a "
+        "text layer (scanned pages) cannot be verified. A pass means the checks found "
+        "nothing, not that the conversion is proven lossless.",
         "",
     ]
     if not folder.files:
