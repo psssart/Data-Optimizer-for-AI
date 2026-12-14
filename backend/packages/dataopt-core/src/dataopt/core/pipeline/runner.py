@@ -38,6 +38,7 @@ from dataopt.core.pipeline.models import (
 )
 from dataopt.core.pipeline.stages import (
     SKIP_REASONS,
+    TRACKED_CHANGES_WARNING,
     EnginePlan,
     UnsafeOutputPathError,
     check_assets,
@@ -337,6 +338,8 @@ def _process(
             "variant": target.variant,
         }
         warnings = check_assets(document, staging)
+        if props.tracked_changes:
+            warnings.append(TRACKED_CHANGES_WARNING)
         if fallback_used:
             first = attempts[0].error
             reason = f"{first.code}: {first.message}" if first else "unknown"

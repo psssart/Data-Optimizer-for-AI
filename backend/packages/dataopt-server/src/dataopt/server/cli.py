@@ -612,6 +612,9 @@ def _describe_properties(props: DocumentProperties) -> str:
     if props.status is not InspectionStatus.OK:
         return f"⚠ {props.status.value.replace('_', ' ')}"
     fmt = FORMATS.get(props.format or "")
+    if fmt is not None and not fmt.unit.numbered:
+        text = "text" if props.text_layer is TextLayer.FULL else "no text"
+        return f"{text}, tracked changes" if props.tracked_changes else text
     unit = fmt.unit.value if fmt else "page"
     pages = f"{props.page_count} {unit}{'s' if props.page_count != 1 else ''}"
     layer = _TEXT_LAYER_TEXT[props.text_layer] if props.text_layer else "empty"

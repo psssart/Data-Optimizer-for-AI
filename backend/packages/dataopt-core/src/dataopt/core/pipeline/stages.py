@@ -377,6 +377,14 @@ def _failed_attempt(engine_id: str, started: float, exc: WorkerError) -> EngineA
     )
 
 
+TRACKED_CHANGES_WARNING = PipelineWarning(
+    code="tracked_changes",
+    message="The document has tracked changes. Its text was checked as if all of them "
+    "were accepted (insertions kept, deletions left out); the engine may have read them "
+    "differently. Accept or reject them in Word to be sure.",
+)
+
+
 def check_assets(document: ConvertedDocument, workdir: Path) -> list[PipelineWarning]:
     """Assets must be files inside the work directory. Problems are reported, not fixed."""
     warnings: list[PipelineWarning] = []

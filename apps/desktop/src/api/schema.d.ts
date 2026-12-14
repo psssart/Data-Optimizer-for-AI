@@ -1237,6 +1237,11 @@ export interface components {
              */
             tagged: boolean;
             text_layer?: components["schemas"]["TextLayer"] | null;
+            /**
+             * Tracked Changes
+             * @default false
+             */
+            tracked_changes: boolean;
         };
         /** EngineAttempt */
         EngineAttempt: {
@@ -5189,6 +5194,7 @@ export interface operations {
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
             };
             /** @description Bad Request */

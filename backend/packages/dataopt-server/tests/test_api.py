@@ -165,6 +165,7 @@ def test_inspect(client: TestClient, pdf_tree: Path) -> None:
 
 
 PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def test_formats(client: TestClient) -> None:
@@ -182,6 +183,9 @@ def test_formats(client: TestClient) -> None:
     assert by_id["pptx"]["extensions"] == [".pptx"]
     assert by_id["pptx"]["media_type"] == PPTX_TYPE
     assert (by_id["pptx"]["unit"], by_id["pptx"]["previewable"]) == ("slide", False)
+    assert by_id["docx"]["extensions"] == [".docx"]
+    assert by_id["docx"]["media_type"] == DOCX_TYPE
+    assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", False)
 
 
 def test_inspect_a_presentation(client: TestClient, tmp_path: Path) -> None:

@@ -2,14 +2,14 @@
 
 The formats the app converts are registered in `dataopt.core.formats`, and nowhere else in the
 core or the desktop app names one. One format's own rules (what its baseline holds, how it is
-inspected) are in its own file here.
+inspected) are in its own file here: [docx.md](docx.md).
 
 ## The registry
 
 A `SourceFormat` has:
 
 - `id`: stable, e.g. `pdf`. Engines list the ids they read in `Capabilities.formats`.
-- `name`, shown to people (`PDF`, `PowerPoint`).
+- `name`, shown to people (`PDF`, `PowerPoint`, `Word`).
 - `extensions`: lower case with the dot; matched in any letter case.
 - `media_type`.
 - `unit`: what its numbered units are called (see below).

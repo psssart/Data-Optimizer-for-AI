@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from dataopt.core.formats import (
+    DOCX,
     FORMATS,
     PDF,
     PPTX,
@@ -15,12 +16,13 @@ from dataopt.core.formats import (
 )
 from dataopt.core.inspection import InspectionStatus
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import Slide, build_pdf, build_pptx
+from dataopt.core.testing import Slide, build_docx, build_pdf, build_pptx
 
 
 def test_registry_is_consistent() -> None:
     assert FORMATS["pdf"] is PDF
     assert FORMATS["pptx"] is PPTX
+    assert FORMATS["docx"] is DOCX
     seen: set[str] = set()
     for fmt in FORMATS.values():
         assert fmt.extensions, fmt.id
@@ -32,6 +34,8 @@ def test_registry_is_consistent() -> None:
     assert PDF.unit is PageUnit.PAGE
     assert PPTX.unit is PageUnit.SLIDE
     assert not PPTX.previewable
+    assert DOCX.unit is PageUnit.DOCUMENT
+    assert not DOCX.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:
@@ -50,6 +54,8 @@ def test_only_a_whole_document_unit_is_not_numbered() -> None:
         ("Deck.PPTX", "pptx"),
         ("old.ppt", None),
         ("a.pptx.bak", None),
+        ("Thesis.DOCX", "docx"),
+        ("old.doc", None),
     ],
 )
 def test_format_of(name: str, expected: str | None) -> None:
@@ -73,6 +79,15 @@ def test_inspect_document_reads_presentations(tmp_path: Path) -> None:
     assert result.properties.status is InspectionStatus.OK
     assert result.properties.format == "pptx"
     assert result.properties.page_count == 2
+
+
+def test_inspect_document_reads_word_documents(tmp_path: Path) -> None:
+    path = tmp_path / "report.docx"
+    path.write_bytes(build_docx(["Hello", "World"]))
+    result = inspect_document(path)
+    assert result.properties.status is InspectionStatus.OK
+    assert result.properties.format == "docx"
+    assert result.properties.page_count == 1
 
 
 def test_inspect_document_reports_unknown_format(tmp_path: Path) -> None:

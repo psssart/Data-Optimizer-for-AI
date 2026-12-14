@@ -952,6 +952,11 @@
                 "type": "null"
               }
             ]
+          },
+          "tracked_changes": {
+            "default": false,
+            "title": "Tracked Changes",
+            "type": "boolean"
           }
         },
         "required": [
@@ -8192,6 +8197,12 @@
                 }
               },
               "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

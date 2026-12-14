@@ -175,6 +175,9 @@ class DocumentProperties(BaseModel):
     encrypted: bool = False
     """Has a security handler (possibly opened without a password, e.g. owner-only)."""
     tagged: bool = False
+    tracked_changes: bool = False
+    """A word-processor document with tracked changes not yet accepted or rejected. Its
+    baseline is the text as if all of them were accepted."""
     text_layer: TextLayer | None = None
     pages: list[PageInfo] = []
     metadata: dict[str, str] = {}

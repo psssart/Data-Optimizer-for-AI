@@ -17,6 +17,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
+from dataopt.core.docx_inspection import inspect_docx
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
     InspectionResult,
@@ -87,7 +88,7 @@ class FormatInfo(BaseModel):
     """Lower-case, with the dot; the first one the usual."""
     media_type: str
     unit: PageUnit
-    """What the format's numbered units are called: ``page`` or ``slide``."""
+    """What the format's units are called: ``page``, ``slide`` or ``document``."""
     previewable: bool
     """The desktop app can draw the source next to its Markdown."""
 
@@ -112,7 +113,17 @@ PPTX = SourceFormat(
     inspect=inspect_pptx,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX]}
+DOCX = SourceFormat(
+    id="docx",
+    name="Word",
+    extensions=(".docx",),
+    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    unit=PageUnit.DOCUMENT,
+    previewable=False,
+    inspect=inspect_docx,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:

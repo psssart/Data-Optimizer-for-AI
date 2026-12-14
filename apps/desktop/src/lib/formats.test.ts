@@ -15,6 +15,8 @@ describe("source formats", () => {
   it("finds a file's format by extension, in any case", () => {
     expect(formatOfPath("/a/Talk.PPTX", FORMATS)?.id).toBe("pptx");
     expect(formatOfPath("C:\\a\\b.pdf ", FORMATS)?.id).toBe("pdf");
+    expect(formatOfPath("/a/Thesis.DOCX", FORMATS)?.unit).toBe("document");
+    expect(formatOfPath("/a/old.doc", FORMATS)).toBeNull();
     expect(formatOfPath("/a/.pdf", FORMATS)).toBeNull();
     expect(formatOfPath("/a/notes.txt", FORMATS)).toBeNull();
     expect(isDocumentPath("/a/folder", FORMATS)).toBe(false);
@@ -22,17 +24,18 @@ describe("source formats", () => {
   });
 
   it("names the formats for sentences", () => {
-    expect(formatNames(FORMATS)).toBe("PDF or PowerPoint");
+    expect(formatNames(FORMATS)).toBe("PDF, PowerPoint or Word");
     expect(formatNames(FORMATS.slice(0, 1))).toBe("PDF");
-    expect(formatNames([...FORMATS, { ...FORMATS[1]!, id: "docx", name: "Word" }], "and")).toBe(
-      "PDF, PowerPoint and Word",
-    );
+    expect(formatNames(FORMATS.slice(0, 2), "and")).toBe("PDF and PowerPoint");
     expect(formatNames(null)).toBe("document");
   });
 
   it("builds a file dialog filter from the list", () => {
     expect(pickerFilters(FORMATS)).toEqual([
-      { name: "PDF and PowerPoint", extensions: ["pdf", "PDF", "pptx", "PPTX"] },
+      {
+        name: "PDF, PowerPoint and Word",
+        extensions: ["pdf", "PDF", "pptx", "PPTX", "docx", "DOCX"],
+      },
     ]);
     expect(pickerFilters(null)).toBeUndefined();
   });
@@ -46,8 +49,8 @@ describe("source formats", () => {
   it("counts files by format", () => {
     expect(fileCountText(["a.pdf", "b/c.PDF"], FORMATS)).toBe("2 PDF files");
     expect(fileCountText(["a.pptx"], FORMATS)).toBe("1 PowerPoint file");
-    expect(fileCountText(["a.pdf", "b.pptx", "c.pdf"], FORMATS)).toBe(
-      "3 files (2 PDF, 1 PowerPoint)",
+    expect(fileCountText(["a.pdf", "b.pptx", "c.pdf", "d.docx"], FORMATS)).toBe(
+      "4 files (2 PDF, 1 PowerPoint, 1 Word)",
     );
     expect(fileCountText([], FORMATS)).toBe("0 files");
     expect(fileCountText(["a.pdf"], null)).toBe("1 file");
@@ -56,6 +59,7 @@ describe("source formats", () => {
   it("previews only formats the backend marks previewable", () => {
     expect(isPreviewable("pdf", FORMATS)).toBe(true);
     expect(isPreviewable("pptx", FORMATS)).toBe(false);
+    expect(isPreviewable("docx", FORMATS)).toBe(false);
     expect(isPreviewable("pptx", null)).toBe(false);
     expect(isPreviewable(null, FORMATS)).toBe(true);
   });
