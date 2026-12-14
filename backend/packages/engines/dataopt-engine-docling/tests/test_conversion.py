@@ -99,6 +99,84 @@ def _deck_request(tmp_path: Path, **options: object) -> ConvertRequest:
     )
 
 
+def _word(path: Path) -> Path:
+    """A Word document with a heading, a table, a hidden paragraph, a header, a footer and a
+    footnote. python-docx cannot add footnotes, so the part is written into the package."""
+    import zipfile
+
+    from docx import Document
+
+    document = Document()
+    document.add_heading("Annual report", level=1)
+    document.add_paragraph("Sales rose FOOTNOTE in spring.")
+    table = document.add_table(rows=2, cols=2)
+    for row, values in enumerate([["Year", "Units"], ["2025", "1024"]]):
+        for column, value in enumerate(values):
+            table.cell(row, column).text = value
+    document.add_paragraph().add_run("Hidden remark").font.hidden = True
+    document.add_paragraph("Closing words")
+    document.sections[0].header.paragraphs[0].text = "ACME header"
+    document.sections[0].footer.paragraphs[0].text = "Confidential footer"
+    plain = path.with_suffix(".plain.docx")
+    document.save(plain)
+
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    note = '<w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> Source: survey.</w:t></w:r>'
+    footnotes = (
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {w}>'
+        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p>'
+        '</w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r>'
+        "<w:continuationSeparator/></w:r></w:p></w:footnote>"
+        f'<w:footnote w:id="1"><w:p>{note}</w:p></w:footnote></w:footnotes>'
+    )
+    ct = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+    with zipfile.ZipFile(plain) as source, zipfile.ZipFile(path, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "word/document.xml":
+                reference = '</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>'
+                data = data.replace(b"FOOTNOTE", reference.encode())
+            elif info.filename == "word/_rels/document.xml.rels":
+                extra = f'<Relationship Id="rIdNotes" Type="{rel}" Target="footnotes.xml"/>'
+                data = data.replace(b"</Relationships>", f"{extra}</Relationships>".encode())
+            elif info.filename == "[Content_Types].xml":
+                extra = f'<Override PartName="/word/footnotes.xml" ContentType="{ct}"/>'
+                data = data.replace(b"</Types>", f"{extra}</Types>".encode())
+            target.writestr(info, data)
+        target.writestr("word/footnotes.xml", footnotes)
+    plain.unlink()
+    return path
+
+
+def test_word_document_is_one_page_with_notes_last(engine: DoclingEngine, tmp_path: Path) -> None:
+    request = ConvertRequest(
+        input_path=_word(tmp_path / "report.docx"),
+        workdir=tmp_path,
+        options=ConvertOptions.model_validate({}),
+        source_format="docx",
+    )
+    document = engine.convert(request, ConversionContext(workdir=tmp_path))
+    assert document.page_count == 1
+    assert {b.page for b in document.blocks} == {1}
+    markdown = document.markdown
+    order = ["Annual report", "Sales rose", "1024", "Hidden remark", "Closing words", "survey."]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+    assert markdown.rstrip().endswith("Source: survey."), markdown
+    assert "ACME header" not in markdown and "Confidential footer" not in markdown
+
+    def block(text: str) -> Block:
+        return next(b for b in document.blocks if text in b.text)
+
+    assert block("ACME header").type is BlockType.PAGE_HEADER
+    assert block("Confidential footer").type is BlockType.PAGE_FOOTER
+    assert block("survey.").type is BlockType.FOOTNOTE
+    assert block("1024").type is BlockType.TABLE
+    assert block("Hidden remark").metadata["content_layer"] == "invisible"
+    assert document.effective_options["markdown_includes_notes"] is True
+
+
 def test_presentation_with_notes_and_hidden_slides(engine: DoclingEngine, tmp_path: Path) -> None:
     document = engine.convert(
         _deck_request(tmp_path, images=ImageMode.FILES), ConversionContext(workdir=tmp_path)

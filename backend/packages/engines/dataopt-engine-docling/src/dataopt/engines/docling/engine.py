@@ -16,6 +16,12 @@ slide's number is the page. Speaker notes (Docling's ``notes`` layer) and hidden
 (its ``invisible`` layer) are content here, so the Markdown includes them where their
 slide is; Docling's own Markdown export leaves them out. Cancellation is checked before
 and after: reading a presentation takes seconds and cannot be stopped midway.
+
+Word documents (.docx) go through Docling's Word backend, which reads the XML the same
+way. The whole document is one page. Docling puts hidden text in its ``invisible`` layer
+and footnotes, endnotes, page headers and footers in ``furniture``; the Markdown has the
+body, the hidden text and, at its end, the footnotes and endnotes, as the core's baseline
+does. Headers and footers are blocks only.
 """
 
 from __future__ import annotations
@@ -77,7 +83,7 @@ IMAGE_PLACEHOLDER = "<!-- image -->"
 PICTURE_SCALE = 2.0
 """Pictures are rendered at 144 dpi (72 dpi times this)."""
 PICTURE_DIR = "images"
-FORMATS = ("pdf", "pptx")
+FORMATS = ("pdf", "pptx", "docx")
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -150,7 +156,7 @@ class DoclingEngine(ConversionEngine):
 
     def __init__(self) -> None:
         self._converters: dict[DoclingSettings, tuple[DocumentConverter, PdfPipelineOptions]] = {}
-        self._pptx_converter: DocumentConverter | None = None
+        self._office_converters: dict[str, DocumentConverter] = {}
 
     # --- info and models ---------------------------------------------------------------
 
@@ -230,6 +236,8 @@ class DoclingEngine(ConversionEngine):
         source_format = source_format_of(request)
         if source_format == "pptx":
             return self._convert_pptx(request, settings, context)
+        if source_format == "docx":
+            return self._convert_docx(request, settings, context)
         if source_format != "pdf":
             raise EngineError(
                 ErrorCode.UNSUPPORTED_FORMAT, f"Docling cannot read {source_format} files here."
@@ -295,13 +303,11 @@ class DoclingEngine(ConversionEngine):
         from docling_core.types.doc import ContentLayer
 
         context.raise_if_cancelled()
-        if self._pptx_converter is None:
-            self._pptx_converter = _build_pptx_converter()
         pages = request.options.pages
         page_range = (pages.first, pages.last or sys.maxsize) if pages else (1, sys.maxsize)
         context.report_progress(0, None, "reading slides")
         try:
-            result = self._pptx_converter.convert(
+            result = self._office_converter("pptx").convert(
                 request.input_path, raises_on_error=False, page_range=page_range
             )
         except Exception as exc:
@@ -326,6 +332,45 @@ class DoclingEngine(ConversionEngine):
                 {ContentLayer.BODY, ContentLayer.NOTES, ContentLayer.INVISIBLE}
             ),
         )
+
+    def _convert_docx(
+        self, request: ConvertRequest, settings: DoclingSettings, context: ConversionContext
+    ) -> ConvertedDocument:
+        from docling_core.types.doc import ContentLayer
+
+        context.raise_if_cancelled()
+        context.report_progress(0, None, "reading the document")
+        try:
+            result = self._office_converter("docx").convert(
+                request.input_path, raises_on_error=False
+            )
+        except Exception as exc:
+            raise _engine_error(exc, has_password=False, kind="document") from exc
+        context.raise_if_cancelled()
+        effective = {
+            "profile": settings.profile,
+            "backend": "docling Word backend (no models, no OCR)",
+            "markdown_includes_hidden_text": True,
+            "markdown_includes_notes": True,
+            "markdown_excludes_furniture": True,
+        }
+        return _to_document(
+            result,
+            request.options.images,
+            request.workdir,
+            [],
+            context,
+            effective,
+            "",
+            markdown_layers=frozenset({ContentLayer.BODY, ContentLayer.INVISIBLE}),
+            whole_document=True,
+        )
+
+    def _office_converter(self, source_format: str) -> DocumentConverter:
+        """The converter of an Office format; it loads no models, so one is kept each."""
+        if source_format not in self._office_converters:
+            self._office_converters[source_format] = _build_office_converter(source_format)
+        return self._office_converters[source_format]
 
     def _converter(
         self, settings: DoclingSettings, password: str | None
@@ -458,14 +503,19 @@ def _build_converter(
     return converter, pipeline_options
 
 
-def _build_pptx_converter() -> DocumentConverter:
+def _build_office_converter(source_format: str) -> DocumentConverter:
     from docling.datamodel.base_models import InputFormat
-    from docling.document_converter import DocumentConverter, PowerpointFormatOption
-
-    return DocumentConverter(
-        allowed_formats=[InputFormat.PPTX],
-        format_options={InputFormat.PPTX: PowerpointFormatOption()},
+    from docling.document_converter import (
+        DocumentConverter,
+        PowerpointFormatOption,
+        WordFormatOption,
     )
+
+    if source_format == "pptx":
+        input_format, option = InputFormat.PPTX, PowerpointFormatOption()
+    else:
+        input_format, option = InputFormat.DOCX, WordFormatOption()
+    return DocumentConverter(allowed_formats=[input_format], format_options={input_format: option})
 
 
 def _progress_reporter(context: ConversionContext) -> Any:
@@ -508,9 +558,14 @@ def _to_document(
     effective_options: dict[str, Any],
     formula_hint: str,
     markdown_layers: frozenset[ContentLayer] | None = None,
+    whole_document: bool = False,
 ) -> ConvertedDocument:
     """``markdown_layers``: Docling's content layers in the Markdown, by default only the
-    body. The blocks have page headers and footers (furniture) too."""
+    body. The blocks have page headers and footers (furniture) too.
+
+    ``whole_document``: the source has no pages (a Word document). Everything is on page
+    1, and footnotes and endnotes, which Docling counts as furniture, end the Markdown.
+    """
     from docling_core.types.doc import ContentLayer
 
     from docling.datamodel.base_models import ConversionStatus
@@ -542,10 +597,15 @@ def _to_document(
         )
 
     document = result.document
+    default_page = 1 if whole_document else None
     assets = (
-        _save_pictures(document, workdir, warnings, layers) if images is ImageMode.FILES else {}
+        _save_pictures(document, workdir, warnings, layers, default_page)
+        if images is ImageMode.FILES
+        else {}
     )
     blocks = _blocks(document, images, assets, layers | {ContentLayer.FURNITURE})
+    if whole_document:
+        blocks = [b if b.page else b.model_copy(update={"page": 1}) for b in blocks]
     undecoded = Counter(
         b.page for b in blocks if b.type is BlockType.FORMULA and b.text == FORMULA_PLACEHOLDER
     )
@@ -559,11 +619,14 @@ def _to_document(
             )
         )
     markdown = _markdown(document, images, layers)
+    if whole_document:
+        notes = [b.text for b in blocks if b.type is BlockType.FOOTNOTE and b.text]
+        markdown = "\n\n".join([markdown.rstrip(), *notes]).lstrip()
     context.log(LogLevel.INFO, f"{len(blocks)} blocks, status {result.status.value}")
     return ConvertedDocument(
         engine_id=ENGINE_ID,
         engine_version=_docling_version(),
-        page_count=result.input.page_count,
+        page_count=1 if whole_document else result.input.page_count,
         markdown=markdown if markdown.endswith("\n") else markdown + "\n",
         blocks=blocks,
         assets=list(assets.values()),
@@ -577,6 +640,7 @@ def _save_pictures(
     workdir: Path,
     warnings: list[EngineWarning],
     layers: frozenset[ContentLayer],
+    default_page: int | None = None,
 ) -> dict[str, Asset]:
     """Save each body picture as a PNG and point the document at it, by picture ref.
 
@@ -591,7 +655,7 @@ def _save_pictures(
     ):
         if not isinstance(item, PictureItem):
             continue
-        page = item.prov[0].page_no if item.prov else None
+        page = item.prov[0].page_no if item.prov else default_page
         image = item.get_image(document)
         if image is None or item.image is None:
             missing[page] += 1
@@ -740,6 +804,8 @@ def _block(
             DocItemLabel.TEXT: BlockType.PARAGRAPH,
             DocItemLabel.PARAGRAPH: BlockType.PARAGRAPH,
         }.get(item.label, BlockType.OTHER)
+        if block_type is BlockType.PARAGRAPH and item.content_layer.value == "furniture":
+            block_type = _furniture_type(item, document)
         text = item.text
     else:
         block_type, text = BlockType.OTHER, ""
@@ -768,6 +834,18 @@ def _block(
         bbox=bbox,
         metadata=metadata,
     )
+
+
+def _furniture_type(item: NodeItem, document: DoclingDocument) -> BlockType:
+    """A Word document's page header or footer: Docling labels it text, in a group named
+    after it."""
+    parent = item.parent.resolve(document) if item.parent else None
+    name = getattr(parent, "name", "")
+    if name == "page header":
+        return BlockType.PAGE_HEADER
+    if name == "page footer":
+        return BlockType.PAGE_FOOTER
+    return BlockType.PARAGRAPH
 
 
 def _picture_text(ref: str, images: ImageMode, assets: dict[str, Asset]) -> str:
