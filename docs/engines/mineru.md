@@ -50,3 +50,21 @@ Passwords are not supported by MinerU: encrypted PDFs fail with `password_requir
   text left out); every top-level block is kept with its page and bbox (MinerU's normalized
   boxes scaled to points), margin text with a warning. Images are written to `images/` in the
   raw directory. Measured on CPU (WSL, mathematics profile): a 95-page lecture in 187 s.
+
+## Word documents (.docx)
+
+MinerU reads DOCX with its own reader (DocVortex): no models, no OCR, and the profile changes
+nothing (`effective_options.backend` says so). It rejects page ranges for anything but PDF, so
+the whole document is read. It returns a page per section; the adapter merges them into the
+one unit, page 1 (see [docx.md](../formats/docx.md)). MinerU 4.3.0, checked on generated test
+documents:
+
+- **Kept:** body, headings (Title `#`, Heading 1 `##`, …, rendered bold), lists, tables,
+  text boxes, inline equations as LaTeX, hidden text. Tracked changes are read as accepted.
+  Headers and footers are `page_header` / `page_footer` blocks, not in the Markdown.
+- **Lost: footnotes and endnotes.** The reader has no code for them. The adapter counts the
+  notes in the package (`word/footnotes.xml`, `word/endnotes.xml`, separators and empty notes
+  left out) and warns with `notes_not_read`; the text coverage check reports the missing
+  words as well. Use Docling when the notes matter.
+- **Differences from the baseline:** the cached text of a table of contents is kept (extra
+  text); text in a code style is plain paragraphs, not a code block, so the code check warns.

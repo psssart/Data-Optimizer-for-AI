@@ -30,6 +30,7 @@ from dataopt.engines.mineru.engine import (
     _device_warnings,
     _environment,
     _models_problem,
+    _note_count,
     _option_warnings,
     _plain_text,
 )
@@ -45,11 +46,11 @@ def test_info_without_mineru() -> None:
     assert info.problems == ["The mineru package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
-    request = ConvertRequest(input_path=tmp_path / "a.docx", workdir=tmp_path, source_format="docx")
+    request = ConvertRequest(input_path=tmp_path / "a.xlsx", workdir=tmp_path, source_format="xlsx")
     with pytest.raises(EngineError) as raised:
         MinerUEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert raised.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -205,3 +206,38 @@ def test_blocks_map_types(monkeypatch: pytest.MonkeyPatch) -> None:
     assert blocks[0].metadata["content_layer"] == "notes"
     assert "content_layer" not in blocks[1].metadata
     assert blocks[2].bbox is not None and blocks[2].bbox.y1 == pytest.approx(140)
+
+
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def _notes(kind: str, *texts: str) -> str:
+    separators = (
+        f'<w:{kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:{kind}>'
+        f'<w:{kind} w:type="continuationSeparator" w:id="0"><w:p/></w:{kind}>'
+    )
+    notes = "".join(
+        f'<w:{kind} w:id="{i}"><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:{kind}>'
+        for i, text in enumerate(texts, start=1)
+    )
+    return f"<w:{kind}s {_W}>{separators}{notes}</w:{kind}s>"
+
+
+def test_note_count(tmp_path: Path) -> None:
+    import zipfile
+
+    path = tmp_path / "a.docx"
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr("word/document.xml", f"<w:document {_W}/>")
+        package.writestr("word/footnotes.xml", _notes("footnote", "One.", "Two.", " "))
+        package.writestr("word/endnotes.xml", _notes("endnote", "Three."))
+    assert _note_count(path) == 3  # separators and empty notes left out
+
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr("word/document.xml", f"<w:document {_W}/>")
+    assert _note_count(path) == 0
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr("word/footnotes.xml", "<not xml")
+    assert _note_count(path) == 0
+    path.write_bytes(b"not a zip")
+    assert _note_count(path) == 0
