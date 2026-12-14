@@ -283,7 +283,7 @@ def test_delete_engine(client: TestClient, settings_path: Path, tmp_path: Path) 
     removed = client.delete(f"{API_PREFIX}/engines/fake")
     assert removed.status_code == 200
     body = removed.json()
-    assert body["engine_id"] == "fake" and body["space_freed"] == 1000
+    assert body["engine_id"] == "fake" and "space_freed" not in body
     assert body["default_changed"] and body["default_engine"] != "fake"
     assert not models.parent.exists()
     assert client.get(f"{API_PREFIX}/settings").json()["conversion"]["engine"] != "fake"

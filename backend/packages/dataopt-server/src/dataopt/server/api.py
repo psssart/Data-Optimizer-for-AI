@@ -265,8 +265,6 @@ class EngineRemoval(BaseModel):
 
 class EngineRemoved(BaseModel):
     engine_id: str
-    space_freed: int
-    """The estimate made before deleting, as ``EngineRemoval.space_freed``."""
     default_engine: str | None
     """The default engine afterwards."""
     default_changed: bool
@@ -603,9 +601,9 @@ def create_app(config: ServerConfig) -> FastAPI:
                 blocked = removal_blocker(engine_id)
                 if blocked:
                     raise ApiError(409, "engine_busy", blocked)
-                installer = EngineInstaller(services.engines)
-                freed = installer.space_freed(engine_id)
-                installer.uninstall(engine_id)
+                # Not measured again: the dialog has asked /removal, and walking a large
+                # install would hold up the delete for seconds.
+                EngineInstaller(services.engines).uninstall(engine_id)
         except InstallRunConflict as exc:
             raise ApiError(409, "engine_busy", str(exc)) from exc
         except InstallError as exc:  # InstallLocked: the CLI is installing it
@@ -615,7 +613,6 @@ def create_app(config: ServerConfig) -> FastAPI:
         changed = forget_engine(services.engines, engine_id, services.settings_path)
         return EngineRemoved(
             engine_id=engine_id,
-            space_freed=freed,
             default_engine=load_settings(services.settings_path).conversion.engine,
             default_changed=changed,
         )

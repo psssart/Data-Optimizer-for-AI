@@ -86,8 +86,9 @@ Downloaded models are kept.
 
 - An AI run stops after the set number of failed requests in a row again, meaning-check
   requests included; the counter could be reset too early.
-- The Delete button in the engine delete dialog no longer waits for the space-freed
-  estimate, which can take seconds for a large engine.
+- Deleting an engine no longer waits for the space-freed estimate, which can take seconds for
+  a large engine: the dialog's Delete button works while it is measured, and the delete does
+  not measure again.
 
 ### Known limitations
 

@@ -1407,8 +1407,6 @@ export interface components {
             default_engine: string | null;
             /** Engine Id */
             engine_id: string;
-            /** Space Freed */
-            space_freed: number;
         };
         /** EngineSettingsSchema */
         EngineSettingsSchema: {

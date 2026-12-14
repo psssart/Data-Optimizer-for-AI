@@ -106,7 +106,7 @@ from an entry nothing links to yet, and never touches a cache set with `DATAOPT_
 installed (`location.source == "managed"`). The confirm dialog asks
 `GET /engines/{id}/removal` for the space freed, which takes seconds for a large install; its
 Delete button does not wait for it, since the delete checks again and is refused while the
-engine is busy. A file counts as freed when all of its links are in the
+engine is busy. `DELETE` itself does not measure, so it returns as soon as the files are gone. A file counts as freed when all of its links are in the
 engine's directory or in cache entries only that engine uses (on Windows `st_nlink` comes from
 `os.stat`, as `DirEntry.stat` reports 0). Deletion is refused (409 `engine_busy`, and `blocked`
 in the preview) while the engine is installing or downloading models, or while a queued or

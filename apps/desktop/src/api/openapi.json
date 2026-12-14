@@ -1287,15 +1287,10 @@
           "engine_id": {
             "title": "Engine Id",
             "type": "string"
-          },
-          "space_freed": {
-            "title": "Space Freed",
-            "type": "integer"
           }
         },
         "required": [
           "engine_id",
-          "space_freed",
           "default_engine",
           "default_changed"
         ],
