@@ -53,7 +53,8 @@ export function AIPanel({
   variant?: string | null;
   /** Changes when the file was converted again. */
   version: string;
-  onPage: (page: number) => void;
+  /** Opens a page of the source; without it passages show no page. */
+  onPage?: (page: number) => void;
   /** Opens the settings, where providers are set up. */
   onOpenSettings: () => void;
 }) {
@@ -305,7 +306,7 @@ function ResultSummary({
   );
 }
 
-function ResultDetails({ result, onPage }: { result: AIResult; onPage: (page: number) => void }) {
+function ResultDetails({ result, onPage }: { result: AIResult; onPage?: (page: number) => void }) {
   const { record } = result;
   const usage = usageText(record.usage);
   const sent = record.paragraphs.filter((p) => p.status !== "not_sent");
@@ -357,7 +358,7 @@ function ResultDetails({ result, onPage }: { result: AIResult; onPage: (page: nu
                   line {p.line}
                   {p.end_line > p.line && `–${p.end_line}`}
                 </span>
-                {p.page != null && (
+                {p.page != null && onPage && (
                   <button
                     type="button"
                     className="text-muted-foreground underline underline-offset-2 hover:text-foreground"

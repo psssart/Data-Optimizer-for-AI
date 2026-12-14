@@ -32,6 +32,14 @@ class PageUnit(StrEnum):
 
     PAGE = "page"
     SLIDE = "slide"
+    DOCUMENT = "document"
+    """The whole file is one unit (page 1): a format without stored pages, such as a
+    word-processor document, whose page breaks exist only once an application lays it out."""
+
+    @property
+    def numbered(self) -> bool:
+        """A file has more than one of these units, so their numbers say where."""
+        return self is not PageUnit.DOCUMENT
 
 
 class Inspector(Protocol):

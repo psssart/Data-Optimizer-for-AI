@@ -19,6 +19,7 @@ from dataopt.core.qa import (
     run_checks,
 )
 from dataopt.core.qa.coverage import TextCoverageCheck, baseline_words, markdown_text
+from dataopt.core.qa.framework import page_list_text
 from dataopt.engine_sdk import Block, BlockType
 
 INTRO = (
@@ -262,3 +263,16 @@ def test_missing_baseline_file_is_tolerated(tmp_path: Path) -> None:
     _write_raw(raw, INTRO, [INTRO])
     (raw / "baseline.json").unlink()
     assert check_raw_dir(raw).status is CheckStatus.UNVERIFIABLE
+
+
+@pytest.mark.parametrize(
+    "pages, unit, expected",
+    [
+        ([3], "page", "Page 3"),
+        ([2, 3, 4, 7], "page", "Pages 2-4, 7"),
+        ([1, 2], "slide", "Slides 1-2"),
+        ([1], "document", "The document"),
+    ],
+)
+def test_page_list_text(pages: list[int], unit: str, expected: str) -> None:
+    assert page_list_text(pages, unit) == expected

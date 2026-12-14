@@ -81,6 +81,10 @@ class BaselineSource(StrEnum):
     exact, so a slide without text is empty; but it is in drawing order (not where the
     text sits on the slide), and of its fonts records only which runs name a monospace
     typeface."""
+    DOCX_TEXT = "docx_text"
+    """The text of a word-processor document read from its XML, as one unit (the file has
+    no stored pages): the body in reading order, with its footnotes, endnotes and text
+    boxes. It is exact, but has no layout."""
 
     @property
     def exact(self) -> bool:
@@ -98,17 +102,26 @@ class BaselineSource(StrEnum):
         return {
             BaselineSource.PDF_TEXT_LAYER: "PDF text",
             BaselineSource.PPTX_TEXT: "slide text",
+            BaselineSource.DOCX_TEXT: "document text",
         }[self]
 
     @property
     def document(self) -> str:
         """The source in findings, e.g. "differs from the PDF"."""
-        return "slides" if self is BaselineSource.PPTX_TEXT else "PDF"
+        return {
+            BaselineSource.PDF_TEXT_LAYER: "PDF",
+            BaselineSource.PPTX_TEXT: "slides",
+            BaselineSource.DOCX_TEXT: "document",
+        }[self]
 
     @property
     def unit(self) -> str:
         """What a numbered page of the source is called."""
-        return "slide" if self is BaselineSource.PPTX_TEXT else "page"
+        return {
+            BaselineSource.PDF_TEXT_LAYER: "page",
+            BaselineSource.PPTX_TEXT: "slide",
+            BaselineSource.DOCX_TEXT: "document",
+        }[self]
 
 
 class PageInfo(BaseModel):

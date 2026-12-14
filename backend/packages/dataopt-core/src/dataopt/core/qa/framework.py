@@ -22,6 +22,7 @@ from typing import Protocol
 
 from pydantic import ValidationError
 
+from dataopt.core.formats import PageUnit
 from dataopt.core.fsutil import atomic_write_text
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityReport, worst
@@ -201,7 +202,13 @@ def read_report(raw_dir: Path) -> QualityReport | None:
 
 
 def page_list_text(pages: list[int], unit: str = "page") -> str:
-    """``Page 3`` or ``Pages 2-4, 7`` (``pages`` ascending; ``unit`` names them)."""
+    """``Page 3`` or ``Pages 2-4, 7`` (``pages`` ascending; ``unit`` names them).
+
+    A source that is one unit as a whole (``document``) has no numbers to list: it is
+    ``The document``.
+    """
+    if unit == PageUnit.DOCUMENT:
+        return "The document"
     name = unit.capitalize()
     if len(pages) == 1:
         return f"{name} {pages[0]}"

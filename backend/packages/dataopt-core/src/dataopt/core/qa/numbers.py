@@ -43,6 +43,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
+from dataopt.core.formats import PageUnit
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
 from dataopt.core.qa.latex import MATH
@@ -463,11 +464,12 @@ def _page_findings(page: _Page, unexpected: list[str], unit: str) -> list[Findin
 def _chart_note(pages: list[_Page], unit: str) -> Finding:
     count = sum(p.in_charts_total for p in pages)
     where = page_list_text([p.number for p in pages], unit)
+    where_kept = "where" if unit == PageUnit.DOCUMENT else f"on {unit}s where"
     return Finding(
         code="numbers_in_charts",
         status=CheckStatus.PASS,
         message=f"{count} numbers on {where[0].lower()}{where[1:]} are not in the Markdown "
-        f"but read like chart axis labels (evenly spaced values) on {unit}s where the engine "
+        f"but read like chart axis labels (evenly spaced values) {where_kept} the engine "
         "kept a picture. Check the picture if the values matter.",
     )
 

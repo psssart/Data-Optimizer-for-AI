@@ -237,7 +237,10 @@ def _status(status: CheckStatus | None) -> str:
     return "not checked" if status is None else status.value
 
 
-def _count(number: int, unit: str) -> str:
+def unit_count(number: int, unit: PageUnit) -> str | None:
+    """``3 pages``; ``None`` for a unit that is the whole file, whose count says nothing."""
+    if not unit.numbered:
+        return None
     return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
 
 
@@ -313,8 +316,16 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         lines += [
             f"### {_label(file)} ({_status(file.status)})",
             "",
-            f"Markdown: {_code(file.output_relative_path)}, {_count(file.page_count, file.unit)}, "
-            f"engine {file.engine_id}, checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
+            ", ".join(
+                part
+                for part in (
+                    f"Markdown: {_code(file.output_relative_path)}",
+                    unit_count(file.page_count, file.unit),
+                    f"engine {file.engine_id}",
+                    f"checked {report.checked_at.strftime('%Y-%m-%d %H:%M UTC')}",
+                )
+                if part
+            ),
             "",
         ]
         for result in report.checks:

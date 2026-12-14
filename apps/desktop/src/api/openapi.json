@@ -404,7 +404,8 @@
         "description": "Where a document's baseline text comes from, and so what it can confirm.\n\nThe value is stored as ``source`` in ``baseline.json``. The checks and the\noptimization word their findings after it, and use it to tell an empty page from\none whose text is unknown.",
         "enum": [
           "pdf_text_layer",
-          "pptx_text"
+          "pptx_text",
+          "docx_text"
         ],
         "title": "BaselineSource",
         "type": "string"
@@ -3506,7 +3507,8 @@
         "description": "What a format's numbered units are called. Blocks' ``page`` counts them.",
         "enum": [
           "page",
-          "slide"
+          "slide",
+          "document"
         ],
         "title": "PageUnit",
         "type": "string"

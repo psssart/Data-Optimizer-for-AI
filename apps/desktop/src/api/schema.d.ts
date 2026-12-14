@@ -963,7 +963,7 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -2311,7 +2311,7 @@ export interface components {
          * @description What a format's numbered units are called. Blocks' ``page`` counts them.
          * @enum {string}
          */
-        PageUnit: "page" | "slide";
+        PageUnit: "page" | "slide" | "document";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */

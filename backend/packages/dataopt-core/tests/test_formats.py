@@ -34,6 +34,10 @@ def test_registry_is_consistent() -> None:
     assert not PPTX.previewable
 
 
+def test_only_a_whole_document_unit_is_not_numbered() -> None:
+    assert [unit for unit in PageUnit if not unit.numbered] == [PageUnit.DOCUMENT]
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [

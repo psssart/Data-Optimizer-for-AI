@@ -35,7 +35,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useJobs } from "@/jobs/JobsContext";
 import { isActive, processedFiles, skipText } from "@/jobs/state";
-import { baseName, formatDuration, plural } from "@/lib/format";
+import { baseName, formatDuration, plural, unitCount } from "@/lib/format";
 import { formatOfPath } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 
@@ -343,7 +343,7 @@ function FileRow({
   const result = file.result;
   const warnings = (result?.warnings.length ?? 0) + (result?.engine_warnings.length ?? 0);
   const details = [
-    result?.page_count != null ? plural(result.page_count, unit) : null,
+    result?.page_count != null ? unitCount(result.page_count, unit) : null,
     result && result.duration_s > 0 ? formatDuration(result.duration_s * 1000) : null,
   ]
     .filter(Boolean)

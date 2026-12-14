@@ -7,7 +7,7 @@ from pathlib import Path
 import pikepdf
 import pytest
 
-from dataopt.core.inspection import InspectionStatus, TextLayer, inspect_pdf
+from dataopt.core.inspection import BaselineSource, InspectionStatus, TextLayer, inspect_pdf
 from dataopt.core.testing import Code
 
 MakePdf = Callable[..., Path]
@@ -125,3 +125,18 @@ def test_monospace_lines_with_their_positions(make_pdf: MakePdf) -> None:
     assert page.text.split("\n")[1:3] == ["def f(x):", "return x"]
     assert page.monospace is not None
     assert [(m.line, m.x, m.advance) for m in page.monospace] == [(1, 72.0, 6.0), (2, 96.0, 6.0)]
+
+
+@pytest.mark.parametrize(
+    "source, text, document, unit, exact, has_layout",
+    [
+        (BaselineSource.PDF_TEXT_LAYER, "PDF text", "PDF", "page", False, True),
+        (BaselineSource.PPTX_TEXT, "slide text", "slides", "slide", True, False),
+        (BaselineSource.DOCX_TEXT, "document text", "document", "document", True, False),
+    ],
+)
+def test_baseline_source_wording(
+    source: BaselineSource, text: str, document: str, unit: str, exact: bool, has_layout: bool
+) -> None:
+    assert (source.text, source.document, source.unit) == (text, document, unit)
+    assert (source.exact, source.has_layout) == (exact, has_layout)
