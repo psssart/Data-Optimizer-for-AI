@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa import CheckResult, CheckStatus, QaInput
 from dataopt.core.qa.tables import TableCheck, markdown_tables
 from dataopt.engine_sdk import Block, BlockType
@@ -96,6 +99,32 @@ def test_values_in_an_almost_empty_column() -> None:
     result = _check(_input(table, {1: pdf}))
     assert [f.code for f in result.findings] == ["table_stray_cells"]
     assert "(row 4)" in result.findings[0].message
+
+
+def test_sheets_are_tables_however_sparse() -> None:
+    def sheet(markdown: str, text: str) -> CheckResult:
+        return _check(replace(_input(markdown, {1: text}), source=BaselineSource.XLSX_TEXT))
+
+    # One row, mostly empty cells, a dollar sign, a value alone in its column: all normal.
+    assert sheet("| Begin | End |\n|---|---|\n| | |\n", "Begin\tEnd").findings == []
+    sparse = "| Begin | | Step | |\n|---|---|---|---|\n| | Fit | | |\n| | | | Stop |\n"
+    assert sheet(sparse, "Begin\t\tStep\nFit\n\t\t\tStop").findings == []
+    money = "| Item | Price |\n|---|---|\n| Lamp | \\$12.50 |\n| Desk | \\$1 |\n"
+    assert sheet(money, "Item\tPrice\nLamp\t$12.50\nDesk\t$1").findings == []
+    ragged = "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n"
+    assert [f.code for f in sheet(ragged, "a\tb\n1\t2\t3").findings] == ["table_malformed"]
+
+
+def test_sheet_rows_are_compared_without_their_numbers() -> None:
+    table = (
+        "| Region | Revenue |\n|---|---|\n| North | 569108.1000000001 |\n"
+        "| South | 247 |\n| East | 12 |\n"
+    )
+    text = "Region\tRevenue\nNorth\t569,108.10\nSouth\t247.000\nWest\t3\nEast\t12"
+    result = _check(replace(_input(table, {1: text}), source=BaselineSource.XLSX_TEXT))
+    assert result.metrics["tables_compared"] == 1
+    assert [f.code for f in result.findings] == ["table_rows_missing"]
+    assert "West" in result.findings[0].message
 
 
 def test_ragged_rows_and_repeated_separator() -> None:

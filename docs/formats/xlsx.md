@@ -46,7 +46,8 @@ dropped. Comments, charts, pictures, headers and footers are left out, as are de
 data validation lists.
 
 Formulas give their stored value, the one Excel computed when it last saved the file. A formula
-saved without one (a file written by a script, never opened in Excel) leaves its cell empty. It
+saved without one (a file written by a script, never opened in Excel) leaves its cell empty,
+whether the `<v>` element is missing or empty (openpyxl writes `<v></v>`). It
 is counted, and the pipeline adds a `formulas_without_value` warning: those cells can't be
 checked, and saving the workbook in Excel stores the values. Nothing is recalculated.
 
@@ -147,13 +148,21 @@ fallback engine can take over. Details in [marker.md](../engines/marker.md#workb
 
 ## Quality checks
 
-Text coverage and numbers compare the Markdown with the sheet text and work as they are. Two
-checks don't fit spreadsheets yet (to be done with the engine adapters):
+All five checks run against the sheet text, with three adjustments for workbooks:
 
-- **tables:** a row of formatted numbers (`| Tea | 12.50% | $1,234.50 |`) looks to its
-  heuristic like a formula split over cells, so a sheet's table can get a `warn`;
-- **code:** the sheet text records no fonts, so the check is `unverifiable`, while a sheet holds
-  no code listings to find.
+- **numbers:** a number that some engine wrote as the stored value (Docling's `569108.1000000001`,
+  `158.5714285714286`, `247` for `569,108.10`, `158.571`, `247.000`) is found by value and listed
+  in one `numbers_by_value` note. See [numbers](../qa/numbers.md);
+- **tables:** a sheet is a table by nature, so only malformed tables are reported for structure,
+  and rows are compared by their letters alone. See [tables](../qa/tables.md);
+- **code:** cells record no fonts and a workbook holds no code listings, so the check passes
+  without comparing.
+
+On a three-sheet test workbook (prices, percentages, dates, scientific values, a formula without
+a value), and on workbooks with hidden, empty, chart and one-cell sheets, every check passes for
+all three engines. Notes left: Docling's 50 numbers matched by value, and a
+`table_not_in_text_layer` note for the table Docling builds from a chart sheet's data (a chart
+sheet has no cells in the sheet text).
 
 ## Tests
 

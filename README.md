@@ -33,9 +33,11 @@ no API key, no uploads.
 **Conversion**
 - Converts a whole folder tree at once and mirrors its structure: `Math/Calculus.pdf` becomes
   `Math/Calculus.md`.
-- Reads **PDF**, **PowerPoint (`.pptx`)** and **Word (`.docx`)**. Presentations come out slide
-  by slide, with speaker notes and hidden slides included. A Word document is read as a whole,
-  footnotes and endnotes included; tracked changes are read as accepted and flagged.
+- Reads **PDF**, **PowerPoint (`.pptx`)**, **Word (`.docx`)** and **Excel (`.xlsx`, `.xlsm`)**.
+  Presentations come out slide by slide, with speaker notes and hidden slides included. A Word
+  document is read as a whole, footnotes and endnotes included; tracked changes are read as
+  accepted and flagged. A workbook comes out sheet by sheet, cells as Excel shows them; hidden
+  sheets, rows and columns are included and flagged.
 - Three interchangeable engines, installed from inside the app only when you need them. Run the
   same file through two engines and keep both results side by side as `Name.md` and
   `Name (marker).md`.
@@ -188,10 +190,11 @@ packaging/      release build scripts
 
 ## Roadmap
 
-Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`) and Word (`.docx`) have been
-added since. Planned next:
+Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`), Word (`.docx`) and Excel
+(`.xlsx`) have been added since. Planned next:
 
-- More input formats: XLSX, HTML, EPUB
+- Fewer tokens for tables (wide sheets in particular)
+- More input formats: HTML, EPUB
 - Drawing presentations next to their Markdown in Preview
 - Signed installers, Intel macOS and Linux ARM builds
 - More AI-assisted tasks, such as semantic deduplication

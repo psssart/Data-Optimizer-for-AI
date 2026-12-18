@@ -26,6 +26,8 @@ monospace lines repeated on half the pages (3+) apart from digits are running he
   `warn` with any finding; pages without a text layer that have code blocks are `unverifiable`.
   At most 5 findings per page plus `more_code_findings`, 100 per check. Conversions from before
   monospace lines were recorded are `unverifiable`: convert again.
+- Workbooks (`xlsx_text`): cells record no fonts and a workbook holds no listings, so the check
+  passes without comparing; cell text, code included, is text coverage's job.
 - Limits: code set in a proportional font is not seen, and Markdown code blocks with no
   monospace text on their page are not compared; a fence language is not checked; whitespace
   inside a line is not compared.

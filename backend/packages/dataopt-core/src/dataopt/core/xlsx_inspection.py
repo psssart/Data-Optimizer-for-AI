@@ -289,7 +289,8 @@ def _read_cell(cell: ET.Element, workbook: _Workbook, sheet: _Sheet, row: int, c
     if kind == "inlineStr":
         inline = child(cell, "is")
         value: CellValue = _rich_text(inline) if inline is not None else None
-    elif stored is None:
+    elif stored is None or (kind != "str" and not (stored.text or "").strip()):
+        # openpyxl saves a formula it never calculated with an empty <v>.
         value = None
     else:
         value = _value(kind, stored.text or "", workbook)

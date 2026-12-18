@@ -15,6 +15,12 @@ the engine wrote as pictures or as preformatted text. Two kinds of problems are 
   the Markdown when it occurs there at least as often as in the PDF text, so a repeated
   row (``T T T``) that lost one copy is still seen.
 
+A workbook's sheets are tables by nature, and sparse ones are normal (a form, a block of
+notes beside the data), so for a workbook only malformed tables are reported for structure.
+Its rows are compared by their letters alone: some engines write a cell's stored value
+(``569108.1000000001``) where the sheet shows ``569,108.10``, and numbers are the numbers
+check's job. Rows of numbers only are not compared there.
+
 Limits: a table whose text layer runs column by column cannot be located and is not
 compared; changed cell values are left to the text coverage and numbers checks; a line
 next to a table that the engine dropped for another reason (a lost heading) is reported
@@ -27,6 +33,7 @@ import html
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
@@ -128,17 +135,19 @@ class TableCheck:
     title = "Tables"
 
     def run(self, data: QaInput) -> CheckResult:
+        sheets = data.source is BaselineSource.XLSX_TEXT
+        key = letters if sheets else alnum
         to_check = set(data.pages_to_check())
         texts = {
-            n: _page_text(t)
+            n: _page_text(t, key)
             for n, t in data.baseline.items()
             if n in to_check and n not in data.pages_without_text
         }
-        markdown_counts = _Occurrences(alnum(_printed(data.markdown)))
+        markdown_counts = _Occurrences(key(_printed(data.markdown)))
         baseline_lines = Counter(
             line for page in texts.values() for line in page.lines if len(line) >= MIN_ROW_CHARS
         )
-        hidden = {alnum(b.text) for b in data.hidden_blocks}
+        hidden = {key(b.text) for b in data.hidden_blocks}
         running = _running_lines(texts)
 
         pages: dict[int | None, _Page] = {}
@@ -157,14 +166,14 @@ class TableCheck:
             text = texts.get(page.number) if page.number is not None else None
             cursor = 0
             for table in page.tables:
-                _judge_structure(table)
+                _judge_structure(table, sheet=sheets)
                 if (
                     text is not None
                     and table.kind != "picture"
                     and table.problem not in _NOT_TABLES
                 ):
                     cursor = _compare_rows(
-                        table, text, cursor, markdown_counts, baseline_lines, hidden | running
+                        table, text, cursor, markdown_counts, baseline_lines, hidden | running, key
                     )
 
         ordered = sorted(pages.values(), key=lambda p: (p.number is not None, p.number or 0))
@@ -361,7 +370,8 @@ def _filled(cell: str) -> bool:
     return bool(cell) and cell != "-"
 
 
-def _judge_structure(table: _Table) -> None:
+def _judge_structure(table: _Table, *, sheet: bool = False) -> None:
+    """With ``sheet`` (a workbook's sheet, a table by nature): only malformed tables."""
     if table.kind in {"picture", "text"}:
         return
     body = table.body
@@ -371,13 +381,17 @@ def _judge_structure(table: _Table) -> None:
     math = any(_MATH_MARK.search(cell) for row in table.rows for cell in row)
     malformed = table.repeated_separators or table.ragged_rows
     sparse = len(cells) >= SPARSE_MIN_CELLS and empty_share > SPARSE_MIN_EMPTY
+    if sheet:
+        math = sparse = False
+        if not malformed:
+            return
     if math and (empty_share > MATH_MIN_EMPTY or malformed or len(body) <= 3):
         table.problem = "table_from_formula"
         table.problem_message = (
             "A formula seems to have been read as a table: its symbols are split over "
             "cells, so it cannot be read as a formula."
         )
-    elif not cells or empty == len(cells):
+    elif not sheet and (not cells or empty == len(cells)):
         table.problem = "table_empty"
         table.problem_message = (
             "The table has no content below its first row: probably a formula, diagram or "
@@ -434,6 +448,11 @@ def alnum(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
+def letters(text: str) -> str:
+    """Letters of ``text``, NFKC and casefolded: a sheet row without its numbers."""
+    return _no_digits(alnum(text))
+
+
 def _printed(markdown: str) -> str:
     text = _IMAGE.sub(" ", markdown)
     text = _LINK.sub(r"\1", text)
@@ -442,17 +461,17 @@ def _printed(markdown: str) -> str:
     return html.unescape(text)
 
 
-def _page_text(text: str) -> _PageText:
+def _page_text(text: str, key: Callable[[str], str] = alnum) -> _PageText:
     stream: list[str] = []
     spans: list[tuple[int, int]] = []
     lines: list[str] = []
     length = 0
     for line in text.split("\n"):
-        key = alnum(line)
-        stream.append(key)
-        spans.append((length, length + len(key)))
-        lines.append(key)
-        length += len(key)
+        line_key = key(line)
+        stream.append(line_key)
+        spans.append((length, length + len(line_key)))
+        lines.append(line_key)
+        length += len(line_key)
     return _PageText("".join(stream), spans, lines, text.split("\n"))
 
 
@@ -498,8 +517,9 @@ def _compare_rows(
     markdown: _Occurrences,
     baseline_lines: Counter[str],
     skipped: set[str],
+    row_key: Callable[[str], str] = alnum,
 ) -> int:
-    keys = [alnum(_printed(" ".join(c for c in row if c != "\x00"))) for row in table.rows]
+    keys = [row_key(_printed(" ".join(c for c in row if c != "\x00"))) for row in table.rows]
     keys = [k for k in keys if len(k) >= MIN_ROW_CHARS]
     if not keys:
         return cursor

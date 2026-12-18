@@ -29,7 +29,7 @@ from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityRep
 from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 6
+QA_VERSION = 7
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"

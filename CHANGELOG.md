@@ -7,6 +7,19 @@ tagged version as the release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Excel (`.xlsx`, `.xlsm`) input**, read by all three engines. Each sheet becomes a page of the
+  Markdown, its cells as Excel shows them (number formats applied, dates as ISO). Quality checks
+  compare it with the sheet text read from the file; hidden sheets, rows and columns are content
+  and flagged, empty sheets and formulas saved without a value get warnings. Docling and MinerU
+  use their own readers (MinerU's patched to show cells as displayed). Marker draws the sheets
+  into a PDF first and refuses workbooks over 20,000 cells (`max_cells`), so a fallback engine
+  can take over.
+- Quality checks for workbooks: numbers written as the stored value
+  (`569108.1000000001` for `569,108.10`) match by value (`numbers_by_value`), sheets are not
+  flagged as formulas or layouts read as tables, and the code check passes.
+
 ## [0.2.0] - 2026-12-14
 
 Word and PowerPoint input next to PDF, extracted images in the Markdown, and settings per engine.

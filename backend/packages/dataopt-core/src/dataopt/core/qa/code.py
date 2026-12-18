@@ -12,6 +12,9 @@ listing is looked for in the Markdown of its page:
 Whitespace inside a line is not compared, typographic quotes and dashes count as their
 ASCII forms, and Markdown escapes outside code (``\\_``) count as the character.
 
+A workbook's cells record no fonts, so for a workbook the check passes without comparing:
+cell text, code included, is the text coverage check's job.
+
 Code typeset in a proportional font is not seen, and Markdown code blocks with no
 monospace text on their page are not compared.
 """
@@ -516,6 +519,16 @@ class CodeCheck:
     title = "Code"
 
     def run(self, data: QaInput) -> CheckResult:
+        if data.source is BaselineSource.XLSX_TEXT:
+            return CheckResult(
+                id=self.id,
+                title=self.title,
+                status=CheckStatus.PASS,
+                summary=(
+                    "A workbook has no code listings to compare: its cells record no fonts. "
+                    "Their text, code included, is compared by text coverage."
+                ),
+            )
         if data.monospace is None:
             return CheckResult(
                 id=self.id,

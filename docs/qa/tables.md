@@ -21,6 +21,10 @@ visible `table` blocks the engine wrote as pictures or as fenced preformatted te
   `table_lines_missing_before` (a lost header), `table_lines_missing_after` (lost last rows).
   Lines of hidden blocks and running headers/footers (the same line apart from digits on half
   the pages, 3+) are skipped. Tables not found are `table_not_in_text_layer` notes.
+- Workbooks (`xlsx_text`): a sheet is a table by nature, and one-row, sparse or `$`-filled sheets
+  are normal, so only `table_malformed` is reported for structure. Rows are compared by their
+  letters alone (`letters`): Docling writes stored values (`569108.1000000001` for
+  `569,108.10`) and numbers are the numbers check's job. Rows of numbers only are not compared.
 - Per page: `fail` when a table lost 3+ lines that are over a quarter of its rows, `warn` with any
   finding, `unverifiable` when its tables have no text layer. At most 5 findings per page plus
   `more_table_findings`, 100 per check.

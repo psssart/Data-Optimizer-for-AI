@@ -211,6 +211,33 @@ def test_formulas_without_value_are_counted_and_warned(tmp_path: Path) -> None:
     assert formulas_without_value_warning(ok.properties) is None
 
 
+def test_empty_stored_value_is_no_value(tmp_path: Path) -> None:
+    # openpyxl saves a formula it never calculated as <f>...</f><v></v>.
+    book = [
+        Sheet("Plan", rows=[["Sum", Cell(None, formula="SUM(A1:A3)"), Cell(None, formula="A1")]])
+    ]
+    source = io.BytesIO(build_xlsx(book))
+    target = io.BytesIO()
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
+        for item in old.infolist():
+            data = old.read(item)
+            if item.filename.endswith("sheet1.xml"):
+                text = data.decode().replace("</f></c>", "</f><v></v></c>", 1)
+                # A formula whose text result is empty: a value, shown as nothing.
+                data = (
+                    text.replace("<f>A1</f></c>", "<f>A1</f><v></v></c>")
+                    .replace('"C1">', '"C1" t="str">')
+                    .encode()
+                )
+            new.writestr(item, data)
+    result = inspect_xlsx(_write(tmp_path, target.getvalue()))
+    assert result.properties.status is InspectionStatus.OK
+    info = result.properties.pages[0].sheet
+    assert info is not None
+    assert (info.cells, info.formulas_without_value) == (3, 1)
+    assert result.baseline_text is not None and result.baseline_text[0].text == "Sum"
+
+
 def test_merged_cells_count_once(tmp_path: Path) -> None:
     sheet = Sheet("S", rows=[["Title", None, None], [1, 2, 3]], merged=["A1:C1"])
     (text,) = _inspect(tmp_path, [sheet])
