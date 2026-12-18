@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +14,7 @@ from dataopt.engine_sdk.numfmt import (
     CellValue,
     Displayed,
     display,
+    display_cell,
     format_code,
 )
 
@@ -301,3 +303,45 @@ def test_every_builtin_format_renders() -> None:
     for fmt_id, code in BUILTIN_FORMATS.items():
         for value in (0, 1, -1, 1234.5678, 45640.5):
             assert isinstance(display(value, code).text, str), (fmt_id, value)
+
+
+def _cell(
+    value: object, fmt_id: int = 0, number_format: str = "General", kind: str = "n"
+) -> object:
+    """A stand-in for an openpyxl cell: value, data type, style id and format code."""
+    return SimpleNamespace(
+        value=value,
+        data_type=kind,
+        _style=SimpleNamespace(numFmtId=fmt_id),
+        number_format=number_format,
+    )
+
+
+def _cell_text(cell: object, *, date1904: bool = False) -> str | None:
+    shown = display_cell(cell, date1904=date1904)
+    return None if shown is None else shown.text
+
+
+def test_display_cell() -> None:
+    assert _cell_text(_cell(0.125, 10, "0.00%")) == "12.50%"
+    assert _cell_text(_cell(1234.5, 165, '"$"#,##0.00')) == "$1,234.50"
+    # The built-in short date (openpyxl: mm-dd-yy) is written as ISO, as in the baseline.
+    assert _cell_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy")) == "2024-12-14"
+    assert _cell_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy"), date1904=True) == (
+        "2024-12-14"
+    )
+    assert _cell_text(_cell(timedelta(hours=36), 164, "[h]:mm")) == "36:00"
+    assert _cell_text(_cell(True, kind="b")) == "TRUE"
+    assert _cell_text(_cell(1 / 3)) == "0.333333333333333"
+    assert _cell_text(_cell("ok", 164, '"Status: "@')) == "Status: ok"
+    assert _cell_text(_cell("plain")) == "plain"
+    hidden = display_cell(_cell(5, 164, ";;;"))
+    assert hidden is not None and hidden.text == "" and hidden.hidden
+    rounded = display_cell(_cell(1.2345, 2, "0.00"))
+    assert rounded is not None and rounded.text == "1.23" and rounded.rounded
+
+
+def test_display_cell_leaves_other_cells_to_the_caller() -> None:
+    assert display_cell(_cell(None)) is None
+    assert display_cell(_cell("#DIV/0!", 10, "0.00%", kind="e")) is None
+    assert display_cell(_cell(["rich", "text"])) is None

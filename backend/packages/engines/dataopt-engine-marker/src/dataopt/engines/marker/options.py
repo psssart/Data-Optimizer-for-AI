@@ -47,6 +47,8 @@ class MarkerOptions(BaseModel):
     """Path to the ``llama-server`` binary for the VLM modes."""
     pdftext_workers: int | None = Field(default=None, ge=1, le=64)
     """Processes that read the PDF's text layer."""
+    max_cells: int | None = Field(default=None, ge=1)
+    """Most cells with a value a workbook may have; a larger one fails (see ``workbook``)."""
 
 
 class MarkerSettings(BaseModel):
@@ -58,6 +60,7 @@ class MarkerSettings(BaseModel):
     device: Device
     llama_server: str | None
     pdftext_workers: int
+    max_cells: int
 
     @property
     def uses_vlm(self) -> bool:
@@ -73,6 +76,9 @@ _PROFILES: dict[ConversionProfile, Mode] = {
 
 DEFAULT_PDFTEXT_WORKERS = 4
 """Marker's default."""
+
+DEFAULT_MAX_CELLS = 20_000
+"""Cells with a value in a workbook that Marker reads; measured in docs/engines/marker.md."""
 
 GPU_DEVICES = frozenset({"cuda", "mps", "gpu"})
 """Accepted and mapped to ``auto``: llama.cpp picks its own GPU backend."""
@@ -102,4 +108,5 @@ def resolve_settings(options: ConvertOptions) -> MarkerSettings:
         device="cpu" if options.device == "cpu" else "auto",
         llama_server=overrides.llama_server,
         pdftext_workers=overrides.pdftext_workers or DEFAULT_PDFTEXT_WORKERS,
+        max_cells=overrides.max_cells or DEFAULT_MAX_CELLS,
     )

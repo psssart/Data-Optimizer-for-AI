@@ -256,22 +256,9 @@ def _cell(
     )
 
 
-def test_displayed_text_of_cells() -> None:
-    from datetime import datetime, timedelta
-
-    assert _displayed_text(_cell(0.125, 10, "0.00%"), False) == "12.50%"
-    assert _displayed_text(_cell(1234.5, 165, '"$"#,##0.00'), False) == "$1,234.50"
-    # The built-in short date (openpyxl: mm-dd-yy) is written as ISO, as in the baseline.
-    assert _displayed_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy"), False) == "2024-12-14"
-    assert _displayed_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy"), True) == "2024-12-14"
-    assert _displayed_text(_cell(timedelta(hours=36), 164, "[h]:mm"), False) == "36:00"
-    assert _displayed_text(_cell(True, kind="b"), False) == "TRUE"
-    assert _displayed_text(_cell(1 / 3), False) == "0.333333333333333"
-    assert _displayed_text(_cell(5, 164, ";;;"), False) == ""  # hidden by its format
-    assert _displayed_text(_cell("ok", 164, '"Status: "@'), False) == "Status: ok"
-
-
 def test_displayed_text_keeps_minerus_own() -> None:
+    # Formatting itself is tested with numfmt.display_cell in the SDK.
+    assert _displayed_text(_cell(0.125, 10, "0.00%"), False) == "12.50%"
     assert _displayed_text(_cell(None), False) is None
     assert _displayed_text(_cell("#DIV/0!", 10, "0.00%", kind="e"), False) is None
     assert _displayed_text(_cell("plain"), False) is None

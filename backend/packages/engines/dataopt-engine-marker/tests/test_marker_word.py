@@ -121,7 +121,7 @@ def test_pages_of_a_word_document() -> None:
     pages = _Pages(whole_document=True)
     assert pages.unit == "document" and not pages.has_boxes and not pages.is_presentation
     assert [pages.number(page) for page in range(3)] == [1, 1, 1]
-    assert pages.slides() == [] and pages.layer(2) is None
+    assert pages.units() == [] and pages.layer(2) is None
     assert _Pages().has_boxes
     warning = _hidden_warning({1: 2}, unit="document")
     assert warning is not None and warning.message.startswith("2 text block(s) are not in")

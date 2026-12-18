@@ -55,7 +55,7 @@ import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
@@ -90,7 +90,7 @@ from dataopt.engine_sdk import (
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
-from dataopt.engine_sdk.numfmt import display, format_code
+from dataopt.engine_sdk.numfmt import display_cell
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
     Device,
@@ -528,32 +528,16 @@ class _ShownCell:
 
 
 # openpyxl numbers the workbook's own formats from 164 on; below that is a built-in's id.
-_FIRST_CUSTOM_FORMAT = 164
-
-
 def _displayed_text(cell: Any, date1904: bool) -> str | None:
     """The cell's value as Excel shows it, or ``None`` to keep MinerU's own text.
 
-    Kept as MinerU writes them: empty cells, rich text (already text, with its formatting)
-    and error values (shown as is, as in the baseline).
+    Kept as MinerU writes them: empty cells, rich text (already text, with its formatting),
+    error values (shown as is, as in the baseline) and text the format leaves unchanged.
     """
-    value = cell.value
-    if value is None or cell.data_type == "e":
+    shown = display_cell(cell, date1904=date1904)
+    if shown is None or (isinstance(cell.value, str) and shown.text == cell.value):
         return None
-    if isinstance(value, timedelta):  # openpyxl's reading of elapsed-time formats ([h]:mm)
-        value = value.total_seconds() / 86400
-    elif not isinstance(value, (bool, int, float, str, datetime, date, time)):
-        return None  # rich text, or a value openpyxl does not read as a plain type
-    style = getattr(cell, "_style", None)
-    fmt_id = getattr(style, "numFmtId", 0) if style is not None else 0
-    # A built-in id gets the SDK's code (the short date 14 as ISO); openpyxl gives a
-    # workbook format whose code is a built-in's text that built-in's id, so such a format
-    # is shown as the built-in.
-    code = format_code(fmt_id, {}) if fmt_id < _FIRST_CUSTOM_FORMAT else str(cell.number_format)
-    text = display(value, code, date1904=date1904).text
-    if isinstance(value, str) and text == value:
-        return None
-    return text
+    return shown.text
 
 
 def _sheet_pages(middle: MiddleJson, sheets: _Sheets) -> MiddleJson:

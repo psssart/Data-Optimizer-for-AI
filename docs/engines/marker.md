@@ -13,7 +13,7 @@ Runtime (Indra), the Surya OCR 2.5 VLM (GGUF) in a local `llama-server`.
 | mathematics | balanced | same as high_accuracy |
 
 `--option` overrides `mode` (also `vllm`: VLM OCR of every page, ignoring the text layer),
-`llama_server` (binary path) and `pdftext_workers`. `--ocr off` means `no_ocr`, `--ocr force`
+`llama_server` (binary path), `pdftext_workers` and `max_cells` (workbooks, below). `--ocr off` means `no_ocr`, `--ocr force`
 Marker's `force_ocr`. `languages` are ignored and reported. LLM-aided processing (`use_llm`,
 remote APIs) is never enabled. Encrypted PDFs fail with `password_required` before Marker
 runs (Marker takes no password).
@@ -88,3 +88,36 @@ checked on generated test documents (`tests/test_marker_word.py`):
 - **Differences from the baseline:** the cached text of a table of contents is kept; Marker
   sees the drawn page, so a small table can come out as paragraphs, short paragraphs can run
   together, and text in a code style is plain text (the code check warns).
+
+## Workbooks (.xlsx)
+
+Marker's own spreadsheet provider writes formulas instead of their stored values and raw numbers
+instead of what Excel shows, and runs sheets together across pages (see the
+[engine check](../formats/xlsx.md#engine-check-2026-12-18)). The adapter draws the PDF itself
+(`workbook.py`), as for presentations: openpyxl reads the stored values (`data_only`), every
+sheet starts a landscape A4 page with a `## Name` heading and one HTML table, and each page
+carries the sheet's anchor, so blocks get sheet numbers. openpyxl is pinned by the adapter; an
+engine installed before it needs a reinstall (`engine_unavailable` says so). Pango is needed,
+as for presentations. `effective_options.cells_as_displayed` says so.
+
+- **Cells** are written as the baseline has them, through the SDK's `numfmt.display_cell`
+  (shared with MinerU): `12.50%`, `$1,234.50`, ISO dates, `TRUE`; error values as stored; rich
+  text as plain text; line breaks and tabs as spaces. A formula saved without a value is empty.
+- **Layout:** columns run from the sheet's first used column to its last; empty rows are left
+  out; a merged range spans its columns (`colspan`) in its first row. Marker reads the drawn
+  page, so sparse rows can come out as paragraphs instead of a table, and its Markdown escapes
+  `$` as `\$`.
+- **Sheets:** hidden sheets (and hidden rows and columns) are drawn; blocks of a hidden sheet
+  get the invisible content layer, and the Markdown includes them. An empty sheet or a chart
+  sheet still gets its page, so it gives `empty_sheet` and numbering stays by position. Page
+  ranges select sheets. Comments, charts and pictures are not read.
+- **Size cap:** every drawn page goes through the layout and OCR models. On the i7-11700KF
+  (CPU, fast profile) 5,000 cells (63 pages) took 25-28 s, and drawing 80,000 cells alone took
+  89 s for 1,002 pages. A workbook with more than `max_cells` cells with a value (default
+  20,000, about 250 pages) fails with `unsupported_document` before anything is drawn, naming
+  Docling and MinerU; a configured fallback engine then takes over.
+- **Errors:** an encrypted workbook or a legacy `.xls` (OLE files) and a non-ZIP file fail with
+  `unsupported_document`.
+
+Tests: `tests/test_marker_workbook.py` (opening and tables need openpyxl, drawing needs Marker's
+environment, conversion needs models).

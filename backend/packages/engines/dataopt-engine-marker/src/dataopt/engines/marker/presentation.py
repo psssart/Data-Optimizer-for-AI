@@ -32,17 +32,17 @@ td { border: 0.75pt solid #000; padding: 6pt; }
 img { max-width: 100%; height: auto; object-fit: contain; }
 """
 
-_ANCHOR = re.compile(r"^(slide|notes)-(\d+)$")
+_ANCHOR = re.compile(r"^(slide|notes|sheet)-(\d+)$")
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 """Encrypted Office files are OLE compound files, not ZIP packages."""
 
 
 @dataclass(frozen=True)
 class PageOrigin:
-    """Where a page of the drawn PDF comes from."""
+    """Where a page of a drawn PDF comes from: a slide (or its notes) or a sheet."""
 
-    slide: int
-    """1-based slide number in the presentation."""
+    unit: int
+    """1-based slide number in the presentation, or sheet number in the workbook."""
     notes: bool = False
     hidden: bool = False
 
@@ -102,21 +102,24 @@ def draw_slides(source: Path, target: Path, numbers: list[int] | None = None) ->
         stylesheets=stylesheets
     )
     document.write_pdf(target)
-    return Slides(pdf=target, slide_count=len(slides), pages=_origins(document.pages, hidden))
+    return Slides(pdf=target, slide_count=len(slides), pages=page_origins(document.pages, hidden))
 
 
-def _origins(pages: list[Any], hidden: dict[int, bool]) -> list[PageOrigin]:
-    """A page belongs to the first anchor on it; a continued page to the one before it."""
+def page_origins(pages: list[Any], hidden: dict[int, bool]) -> list[PageOrigin]:
+    """A page belongs to the first anchor on it; a continued page to the one before it.
+
+    ``pages``: WeasyPrint's, of sections with ``slide-N``, ``notes-N`` or ``sheet-N`` ids.
+    """
     origins: list[PageOrigin] = []
     for page in pages:
         found = [m for m in (_ANCHOR.match(name) for name in page.anchors) if m]
         if found:
             kind, number = found[0].group(1), int(found[0].group(2))
-            origin = PageOrigin(slide=number, notes=kind == "notes", hidden=hidden[number])
+            origin = PageOrigin(unit=number, notes=kind == "notes", hidden=hidden[number])
         elif origins:
             origin = origins[-1]
         else:
-            raise EngineError(ErrorCode.INTERNAL, "A drawn slide page has no slide anchor.")
+            raise EngineError(ErrorCode.INTERNAL, "A drawn page has no slide or sheet anchor.")
         origins.append(origin)
     return origins
 
@@ -142,8 +145,9 @@ def load_weasyprint() -> Any:
     except OSError as exc:  # its system libraries
         raise EngineError(
             ErrorCode.ENGINE_UNAVAILABLE,
-            "Marker reads presentations and Word documents through WeasyPrint, which needs "
-            "the Pango library (https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
+            "Marker reads presentations, Word documents and workbooks through WeasyPrint, which "
+            "needs the Pango library "
+            "(https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
             f"{exc}",
         ) from exc
     return weasyprint

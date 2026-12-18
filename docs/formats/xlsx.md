@@ -64,6 +64,8 @@ the workbook themselves (MinerU, Marker) write the same text. It is pure Python,
   string: openpyxl names built-in 14 `mm-dd-yy`, which would print a US date instead of ISO.
   Built-in dates and times whose look depends on the locale (14, 22, 27–36, 50–58) map to ISO
   `yyyy-mm-dd` and `yyyy-mm-dd hh:mm`; 5–8 use `$`; an unknown id is General.
+- `display_cell(cell, date1904=)` does both for an openpyxl cell (the adapters' case); it
+  returns `None` for empty cells, error values and rich text, which callers write themselves.
 - `display(value, code, date1904=)` returns `Displayed(text, rounded, hidden)`.
   - Sections `pos;neg;zero;text`, conditions (`[>=100]`), colours and locale tags
     (`[$€-407]` keeps `€`) are honoured. A negative value in its own section is shown without
@@ -112,8 +114,8 @@ CPU only, on a workbook with a 40-column sheet and a 20,000 × 4 sheet (80,000 c
 
 Other facts:
 
-- Marker's environment has no openpyxl: Marker's `full` extra brings it, while our adapter
-  pins only mammoth, python-pptx and WeasyPrint.
+- Marker's environment had no openpyxl: Marker's `full` extra brings it. The adapter now pins
+  it.
 - MinerU also accepts `.xls` and `.ods` (via LibreOffice); Docling has a separate CSV backend.
 - Docling pads table cells to the widest one. That padding is most of its 1.08 M characters, so
   token optimization matters more here than for any other format.
@@ -139,11 +141,9 @@ that it shows each value through `numfmt`, reads hidden sheets as well and numbe
 the sheet's position in the workbook (a chart sheet is an empty page). Details in
 [mineru.md](../engines/mineru.md#workbooks-xlsx).
 
-Planned adapter (decided 2026-12-18, not yet built):
-
-- **Marker:** the adapter uses a subclass of Marker's spreadsheet provider. It reads stored
-  formula values, writes displayed text and adds openpyxl. A workbook over a size limit fails on
-  Marker with a clear message; a configured fallback can take over.
+**Marker** draws the sheets into a PDF itself, a page per sheet, cells as in the baseline, and
+reads it with its models; a workbook over `max_cells` cells (default 20,000) fails so a
+fallback engine can take over. Details in [marker.md](../engines/marker.md#workbooks-xlsx).
 
 ## Quality checks
 

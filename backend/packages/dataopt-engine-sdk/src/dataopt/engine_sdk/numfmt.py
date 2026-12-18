@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
+from typing import Any
 
 CellValue = None | bool | int | float | str | datetime | date | time
 
@@ -143,6 +144,36 @@ def display(value: CellValue, code: str, *, date1904: bool = False) -> Displayed
         return _display_date(serial, section, date1904)
     shown = serial if signed else abs(serial)
     return _display_number(shown, section)
+
+
+FIRST_CUSTOM_FORMAT = 164
+"""Ids below this are built-in formats; a workbook's own formats start here."""
+
+
+def display_cell(cell: Any, *, date1904: bool = False) -> Displayed | None:
+    """An openpyxl cell's plain value as Excel shows it, or ``None`` for other cells.
+
+    Duck-typed (``value``, ``data_type``, ``number_format`` and the style's ``numFmtId``), so the
+    SDK needs no openpyxl. ``None`` for an empty cell, an error value (``data_type`` ``e``, shown
+    as stored) and a value that is not plain, such as rich text: the caller writes those itself.
+    """
+    value = cell.value
+    if value is None or getattr(cell, "data_type", None) == "e":
+        return None
+    if isinstance(value, timedelta):  # openpyxl's reading of elapsed-time formats ([h]:mm)
+        value = value.total_seconds() / _SECONDS_PER_DAY
+    elif not isinstance(value, (bool, int, float, str, datetime, date, time)):
+        return None
+    style = getattr(cell, "_style", None)
+    fmt_id = getattr(style, "numFmtId", 0) if style is not None else 0
+    # A built-in id gets the SDK's code (the short date 14 as ISO; openpyxl names it mm-dd-yy).
+    # openpyxl gives a workbook format whose code is a built-in's text that built-in's id, so
+    # such a format is shown as the built-in.
+    if fmt_id < FIRST_CUSTOM_FORMAT:
+        code = format_code(fmt_id, {})
+    else:
+        code = str(getattr(cell, "number_format", GENERAL) or GENERAL)
+    return display(value, code, date1904=date1904)
 
 
 # --- Lexing ---------------------------------------------------------------------------------
