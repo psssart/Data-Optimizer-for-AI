@@ -38,6 +38,7 @@ function job(id: string, status: JobStatus = "queued"): Job {
       fallbacks: 0,
       pages: 0,
       slides: 0,
+      sheets: 0,
     },
   };
 }

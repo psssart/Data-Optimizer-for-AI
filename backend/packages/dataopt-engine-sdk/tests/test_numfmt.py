@@ -264,6 +264,13 @@ def test_rounded_flag_dates() -> None:
     assert not display(45640.75, "yyyy-mm-dd h:mm").rounded
     # Seconds behind a format without them.
     assert display(45640.75 + 30 / 86400, "yyyy-mm-dd h:mm").rounded
+    assert display(0.5 + 30 / 86400, "[h]:mm").rounded
+    assert not display(0.5 + 30 / 86400, "[h]:mm:ss").rounded
+    assert display(0.5 + 0.25 / 86400, "h:mm:ss").rounded
+    assert not display(0.5 + 0.25 / 86400, "h:mm:ss.00").rounded
+    # Float noise below Excel's millisecond is not a hidden value: 9:30 is not exact in binary.
+    assert not display(45293 + 9.5 / 24, "yyyy-mm-dd h:mm").rounded
+    assert not display(1 / 3, "h:mm").rounded
 
 
 def test_literal_only_sections() -> None:

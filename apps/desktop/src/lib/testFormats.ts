@@ -26,4 +26,12 @@ export const FORMATS: FormatInfo[] = [
     unit: "document",
     previewable: true,
   },
+  {
+    id: "xlsx",
+    name: "Excel",
+    extensions: [".xlsx", ".xlsm"],
+    media_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    unit: "sheet",
+    previewable: false,
+  },
 ];

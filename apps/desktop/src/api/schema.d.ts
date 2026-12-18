@@ -985,7 +985,7 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -1692,6 +1692,11 @@ export interface components {
             /** Qa Version */
             qa_version: number;
             /**
+             * Sheets
+             * @default 0
+             */
+            sheets: number;
+            /**
              * Slides
              * @default 0
              */
@@ -2053,6 +2058,11 @@ export interface components {
              */
             pages_converted: number;
             /**
+             * Sheets Converted
+             * @default 0
+             */
+            sheets_converted: number;
+            /**
              * Skipped
              * @default 0
              */
@@ -2101,6 +2111,11 @@ export interface components {
              * @default 0
              */
             pages: number;
+            /**
+             * Sheets
+             * @default 0
+             */
+            sheets: number;
             /**
              * Skipped
              * @default 0
@@ -2313,6 +2328,7 @@ export interface components {
             hidden: boolean;
             /** Number */
             number: number;
+            sheet?: components["schemas"]["SheetInfo"] | null;
             /** Width Pt */
             width_pt: number;
         };
@@ -2351,7 +2367,7 @@ export interface components {
          * @description What a format's numbered units are called. Blocks' ``page`` counts them.
          * @enum {string}
          */
-        PageUnit: "page" | "slide" | "document";
+        PageUnit: "page" | "slide" | "sheet" | "document";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */
@@ -2712,6 +2728,44 @@ export interface components {
              *     }
              */
             tokens: components["schemas"]["TokenSettings"];
+        };
+        /**
+         * SheetInfo
+         * @description What a worksheet holds beyond its text. Counts are of cells with a value.
+         */
+        SheetInfo: {
+            /**
+             * Cells
+             * @default 0
+             */
+            cells: number;
+            /**
+             * Formulas Without Value
+             * @default 0
+             */
+            formulas_without_value: number;
+            /**
+             * Hidden Columns
+             * @default 0
+             */
+            hidden_columns: number;
+            /**
+             * Hidden Rows
+             * @default 0
+             */
+            hidden_rows: number;
+            /**
+             * Hidden Values
+             * @default 0
+             */
+            hidden_values: number;
+            /** Name */
+            name: string;
+            /**
+             * Rounded Values
+             * @default 0
+             */
+            rounded_values: number;
         };
         /**
          * SkipReason
@@ -5305,6 +5359,7 @@ export interface operations {
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
             };

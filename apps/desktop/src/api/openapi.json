@@ -405,7 +405,8 @@
         "enum": [
           "pdf_text_layer",
           "pptx_text",
-          "docx_text"
+          "docx_text",
+          "xlsx_text"
         ],
         "title": "BaselineSource",
         "type": "string"
@@ -2119,6 +2120,11 @@
             "title": "Qa Version",
             "type": "integer"
           },
+          "sheets": {
+            "default": 0,
+            "title": "Sheets",
+            "type": "integer"
+          },
           "slides": {
             "default": 0,
             "title": "Slides",
@@ -2918,6 +2924,11 @@
             "title": "Pages Converted",
             "type": "integer"
           },
+          "sheets_converted": {
+            "default": 0,
+            "title": "Sheets Converted",
+            "type": "integer"
+          },
           "skipped": {
             "default": 0,
             "title": "Skipped",
@@ -3002,6 +3013,11 @@
           "pages": {
             "default": 0,
             "title": "Pages",
+            "type": "integer"
+          },
+          "sheets": {
+            "default": 0,
+            "title": "Sheets",
             "type": "integer"
           },
           "skipped": {
@@ -3418,6 +3434,16 @@
             "title": "Number",
             "type": "integer"
           },
+          "sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SheetInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "width_pt": {
             "title": "Width Pt",
             "type": "number"
@@ -3525,6 +3551,7 @@
         "enum": [
           "page",
           "slide",
+          "sheet",
           "document"
         ],
         "title": "PageUnit",
@@ -4419,6 +4446,50 @@
           }
         },
         "title": "Settings",
+        "type": "object"
+      },
+      "SheetInfo": {
+        "description": "What a worksheet holds beyond its text. Counts are of cells with a value.",
+        "properties": {
+          "cells": {
+            "default": 0,
+            "title": "Cells",
+            "type": "integer"
+          },
+          "formulas_without_value": {
+            "default": 0,
+            "title": "Formulas Without Value",
+            "type": "integer"
+          },
+          "hidden_columns": {
+            "default": 0,
+            "title": "Hidden Columns",
+            "type": "integer"
+          },
+          "hidden_rows": {
+            "default": 0,
+            "title": "Hidden Rows",
+            "type": "integer"
+          },
+          "hidden_values": {
+            "default": 0,
+            "title": "Hidden Values",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rounded_values": {
+            "default": 0,
+            "title": "Rounded Values",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SheetInfo",
         "type": "object"
       },
       "SkipReason": {
@@ -8307,6 +8378,12 @@
                 }
               },
               "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

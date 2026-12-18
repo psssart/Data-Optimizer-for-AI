@@ -40,7 +40,7 @@ class FileQuality(BaseModel):
     engine_id: str
     page_count: int
     unit: PageUnit = PageUnit.PAGE
-    """What ``page_count`` counts: pages or slides."""
+    """What ``page_count`` counts: pages, slides or sheets."""
     converted_at: datetime
     status: CheckStatus | None
     """``None`` when the file was never checked."""
@@ -79,6 +79,8 @@ class FolderQualityReport(BaseModel):
     """Pages of the converted PDFs."""
     slides: int = 0
     """Slides of the converted presentations. Word documents have no numbered units."""
+    sheets: int = 0
+    """Sheets of the converted workbooks."""
     findings: int
     checks: list[CheckTotals]
     """In the order the checks run."""
@@ -156,6 +158,7 @@ def _build(
         outdated=sum(f.outdated for f in files),
         pages=units.pages,
         slides=units.slides,
+        sheets=units.sheets,
         findings=sum(sum(f.findings.values()) for f in files),
         checks=totals,
         status=worst([r.status for r in reports]) if reports else None,
@@ -256,7 +259,8 @@ def markdown_report(folder: FolderQualityReport, reports: dict[str, QualityRepor
         f"- Generated: {folder.generated_at.strftime('%Y-%m-%d %H:%M UTC')}, "
         f"checks version {folder.qa_version}",
         f"- {len(folder.files)} converted files, "
-        f"{UnitTotals(folder.pages, folder.slides).describe()}, {folder.findings} findings",
+        f"{UnitTotals(folder.pages, folder.slides, folder.sheets).describe()}, "
+        f"{folder.findings} findings",
         "",
         "Each conversion is compared with its file's own text (a PDF's text layer, a "
         "presentation's slide text and notes, a Word document's text and notes). Findings "

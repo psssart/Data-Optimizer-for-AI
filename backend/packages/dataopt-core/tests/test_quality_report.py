@@ -163,6 +163,7 @@ def test_presentations_count_slides(tmp_path: Path) -> None:
     [
         (1, PageUnit.PAGE, "1 page"),
         (3, PageUnit.SLIDE, "3 slides"),
+        (2, PageUnit.SHEET, "2 sheets"),
         (1, PageUnit.DOCUMENT, None),
     ],
 )

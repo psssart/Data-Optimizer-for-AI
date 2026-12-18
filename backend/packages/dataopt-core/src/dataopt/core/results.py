@@ -82,7 +82,7 @@ class ResultSummary(BaseModel):
     """The id of the source's format (``GET /formats``), from its extension; ``None`` when
     no registered format has that extension any more."""
     unit: PageUnit = PageUnit.PAGE
-    """What ``page_count`` and the blocks' ``page`` count: pages or slides."""
+    """What ``page_count`` and the blocks' ``page`` count: pages, slides or sheets."""
     variant: str | None = None
     """The engine id of ``Name (engine).md``, a conversion kept next to another engine's;
     ``None`` for ``Name.md``. A result is named by its source path and variant."""

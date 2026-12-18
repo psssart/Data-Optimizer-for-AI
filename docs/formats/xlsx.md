@@ -1,8 +1,90 @@
-# Excel workbooks (`.xlsx`) — design draft
+# Excel workbooks (`.xlsx`, `.xlsm`)
 
-Status: **planned, not implemented.** This file holds the engine check and the decisions for
-XLSX support. Once the inspector lands, it becomes the format's doc like [docx.md](docx.md) and
-[pptx.md](pptx.md).
+Inspector: `dataopt.core.xlsx_inspection` (standard library only, over
+[`dataopt.core.ooxml`](README.md#office-open-xml)). Registered as `xlsx`, name `Excel`, unit
+`sheet`, not previewable: the Markdown is split by sheet, as a presentation's is by slide.
+`.xlsx` and `.xlsm` are accepted. The macros of an `.xlsm` are never read or run. A legacy
+`.xls`, or one renamed to `.xlsx`, fails inspection with a request to save it again as `.xlsx`;
+an encrypted workbook is `password_protected`.
+
+## Sheets
+
+Each sheet is one unit (see [units](README.md#units)), numbered in the workbook's order as on its
+tabs. Hidden sheets (`hidden` and `veryHidden`) keep their number and are marked `hidden` in
+`PageInfo`, as hidden slides are. A sheet has no page size (`width_pt` and `height_pt` are 0).
+A chart sheet is an empty sheet. Each sheet's `PageInfo.sheet` is a `SheetInfo`:
+
+| Field | Counts |
+|---|---|
+| `name` | the tab's name |
+| `cells` | cells with a value, or a formula |
+| `hidden_rows`, `hidden_columns` | hidden rows and columns that hold a value |
+| `hidden_values` | values the number format shows as nothing (`;;;`) |
+| `rounded_values` | values the number format shows with fewer digits than stored |
+| `formulas_without_value` | formulas saved without a computed value |
+
+`dataopt scan --inspect` lists hidden sheets and formulas without a value per file.
+
+## Baseline (`xlsx_text`)
+
+The baseline is exact (the file's own values). Its only layout is rows and columns. Each sheet
+is its cells as Excel shows them:
+
+- one line per row that has a value, in row order; empty rows are left out;
+- cells separated by tabs, from the sheet's first used column. An empty cell in between stays
+  an empty field, and empty cells at the end of a row are left out;
+- each value has its number format applied (`12.50%`, `$1,234.50`, ISO dates; see
+  [Displayed text](#displayed-text-dataoptengine_sdknumfmt)). Booleans are `TRUE` and `FALSE`,
+  and error values (`#DIV/0!`) are written as stored;
+- rich text gives its plain text. Phonetic readings (`rPh`) are left out, and `_xHHHH_` escapes
+  are decoded;
+- a line break or tab inside a cell becomes a space, so a row stays one line;
+- a merged range holds its value in its first cell only.
+
+Hidden rows, columns and sheets are content: they are in the baseline and flagged, never
+dropped. Comments, charts, pictures, headers and footers are left out, as are defined names and
+data validation lists.
+
+Formulas give their stored value, the one Excel computed when it last saved the file. A formula
+saved without one (a file written by a script, never opened in Excel) leaves its cell empty. It
+is counted, and the pipeline adds a `formulas_without_value` warning: those cells can't be
+checked, and saving the workbook in Excel stores the values. Nothing is recalculated.
+
+Worksheets are parsed as a stream (`ET.iterparse`), one row at a time, so a large sheet is never
+held as one XML tree. No cell cap applies: the 64 MiB limit on one part (`MAX_PART_BYTES`) bounds
+the work.
+
+## Displayed text (`dataopt.engine_sdk.numfmt`)
+
+The SDK formats a cell the way Excel shows it, so the core inspector and the adapters that read
+the workbook themselves (MinerU, Marker) write the same text. It is pure Python, no openpyxl.
+
+- `format_code(numFmtId, custom)` returns the format code: the workbook's custom codes first,
+  then the built-in table. Callers pass the cell's `numFmtId`, not openpyxl's `number_format`
+  string: openpyxl names built-in 14 `mm-dd-yy`, which would print a US date instead of ISO.
+  Built-in dates and times whose look depends on the locale (14, 22, 27–36, 50–58) map to ISO
+  `yyyy-mm-dd` and `yyyy-mm-dd hh:mm`; 5–8 use `$`; an unknown id is General.
+- `display(value, code, date1904=)` returns `Displayed(text, rounded, hidden)`.
+  - Sections `pos;neg;zero;text`, conditions (`[>=100]`), colours and locale tags
+    (`[$€-407]` keeps `€`) are honoured. A negative value in its own section is shown without
+    the minus sign, as Excel does; the section writes `(…)` or `-` itself.
+  - Numbers: `0 # ?`, grouping, scaling commas (`#,##0,"k"`, `0.0,,"M"`), `%`, `E+00`,
+    fractions (`# ?/?`, `# ??/16`). Rounding is half away from zero on the decimal value.
+  - General: up to 15 significant digits; scientific notation outside 1E-9 to 1E15. It is not
+    cut to the column's width, which Excel does on screen.
+  - Dates: the 1900 system with its fake 1900-02-29 (serial 60) and day 0, and the 1904 system.
+    Month and day names are English whatever the locale. A negative or out-of-range serial
+    falls back to General text.
+  - Layout codes: `_x` (padding) prints nothing, `*x` (fill) prints one space.
+  - `rounded` is set when the text shows fewer digits than the value holds (`0.00` on 1.2345,
+    `yyyy-mm-dd` on a time of day, `h:mm` on a time with seconds). Times are compared to the
+    millisecond, as Excel keeps them: 9:30 stored as a day fraction carries binary noise below
+    that and is not rounded. QA can then flag the cell instead of reporting a lost number.
+  - `hidden` is set when the format shows nothing for a value that is there (`;;;`).
+
+Docling applies only currency and percent formats and writes other numbers raw (`0.00` on
+1234.5 gives `1234.5`, the baseline has `1234.50`). The numbers check has to compare these by
+value; that is part of the QA step.
 
 ## Engine check (2026-12-18)
 
@@ -36,67 +118,43 @@ Other facts:
 - Docling pads table cells to the widest one. That padding is most of its 1.08 M characters, so
   token optimization matters more here than for any other format.
 
-## Consequences for the design
+Why the baseline holds displayed text: engines write the same cell differently (`0.125` vs
+`12.50%`, `45640` vs `2024-12-14`), so one form has to be chosen and the adapters brought to it.
+Displayed text uses about as many tokens as the raw value and keeps its meaning (a share, a
+currency, a date).
 
-- **Numbers check.** Engines write the same cell differently (`0.125` vs `12.50%`, `45640` vs
-  `2024-12-14`). A baseline that holds only one form makes the other engines fail the numbers
-  check on correct output.
-- **Sheet numbering.** MinerU's page index skips hidden sheets. Its adapter has to map pages back
-  to sheets by name, or every sheet after a hidden one is misnumbered.
-- **Marker.** As it stands it loses formula values, and it is very slow on large sheets.
+## Engines
 
-## Decisions (2026-12-18)
+The Fake engine (testing only) reads every sheet, hidden ones included, as one page: a
+`## Name` heading and a Markdown table from the first used column to the last, its first row
+the header, values shown through `numfmt` as in the baseline. An empty sheet gives an
+`empty_sheet` warning.
 
-- **Extensions:** `.xlsx` and `.xlsm`. Macros are never run or read. A legacy `.xls` or an
-  encrypted file fails inspection with a clear message, as `.doc` and `.ppt` do.
-- **Unit:** `sheet`, numbered in workbook order, hidden sheets included. Totals count sheets
-  apart from pages and slides.
-- **Baseline holds displayed text:** each cell as Excel shows it, with its number format applied
-  (`12.50%`, `$1,234.50`). Locale-dependent built-in date formats (such as 14) are written as
-  ISO `2024-12-14`, which is what Docling writes. Custom formats are applied as written.
-  Displayed text uses about as many tokens as the raw value and keeps the meaning (a share, a
-  currency, a date). Where a format rounds, the hidden digits are counted and flagged, not
-  dropped silently.
-- **Formulas:** the stored value is used. A formula with no stored value is counted, and the
-  pipeline adds a warning: those cells can't be checked.
-- **Hidden sheets, rows and columns:** they are content, and they are flagged, as hidden slides
-  are.
+Planned adapters (decided 2026-12-18, not yet built):
+
 - **Docling:** its own displayed text; the adapter exports the invisible layer so hidden sheets
   are kept.
-- **MinerU:** the adapter maps pages back to sheets by name and rewrites table cells to
-  displayed text, matched by sheet and cell order. A mismatch is reported, never guessed. Each
-  hidden sheet MinerU drops is a finding.
+- **MinerU:** the adapter maps pages back to sheets by name (MinerU's page index skips hidden
+  sheets) and rewrites table cells to displayed text, matched by sheet and cell order. A
+  mismatch is reported, never guessed. Each hidden sheet MinerU drops is a finding.
 - **Marker:** the adapter uses a subclass of Marker's spreadsheet provider. It reads stored
   formula values, writes displayed text and adds openpyxl. A workbook over a size limit fails on
   Marker with a clear message; a configured fallback can take over.
-- **Preview:** not in this feature. The Markdown is split by sheet, as for PPTX.
 
-## Displayed text (`dataopt.engine_sdk.numfmt`)
+## Quality checks
 
-The SDK formats a cell the way Excel shows it, so the core inspector and the adapters that read
-the workbook themselves (MinerU, Marker) write the same text. It is pure Python, no openpyxl.
+Text coverage and numbers compare the Markdown with the sheet text and work as they are. Two
+checks don't fit spreadsheets yet (to be done with the engine adapters):
 
-- `format_code(numFmtId, custom)` returns the format code: the workbook's custom codes first,
-  then the built-in table. Callers pass the cell's `numFmtId`, not openpyxl's `number_format`
-  string: openpyxl names built-in 14 `mm-dd-yy`, which would print a US date instead of ISO.
-  Built-in dates and times whose look depends on the locale (14, 22, 27–36, 50–58) map to ISO
-  `yyyy-mm-dd` and `yyyy-mm-dd hh:mm`; 5–8 use `$`; an unknown id is General.
-- `display(value, code, date1904=)` returns `Displayed(text, rounded, hidden)`.
-  - Sections `pos;neg;zero;text`, conditions (`[>=100]`), colours and locale tags
-    (`[$€-407]` keeps `€`) are honoured. A negative value in its own section is shown without
-    the minus sign, as Excel does; the section writes `(…)` or `-` itself.
-  - Numbers: `0 # ?`, grouping, scaling commas (`#,##0,"k"`, `0.0,,"M"`), `%`, `E+00`,
-    fractions (`# ?/?`, `# ??/16`). Rounding is half away from zero on the decimal value.
-  - General: up to 15 significant digits; scientific notation outside 1E-9 to 1E15. It is not
-    cut to the column's width, which Excel does on screen.
-  - Dates: the 1900 system with its fake 1900-02-29 (serial 60) and day 0, and the 1904 system.
-    Month and day names are English whatever the locale. A negative or out-of-range serial
-    falls back to General text.
-  - Layout codes: `_x` (padding) prints nothing, `*x` (fill) prints one space.
-  - `rounded` is set when the text shows fewer digits than the value holds (`0.00` on 1.2345,
-    `yyyy-mm-dd` on a time of day). QA can then flag the cell instead of reporting a lost number.
-  - `hidden` is set when the format shows nothing for a value that is there (`;;;`).
+- **tables:** a row of formatted numbers (`| Tea | 12.50% | $1,234.50 |`) looks to its
+  heuristic like a formula split over cells, so a sheet's table can get a `warn`;
+- **code:** the sheet text records no fonts, so the check is `unverifiable`, while a sheet holds
+  no code listings to find.
 
-Docling applies only currency and percent formats and writes other numbers raw (`0.00` on
-1234.5 gives `1234.5`, the baseline has `1234.50`). The numbers check has to compare these by
-value; that is part of the QA step.
+## Tests
+
+`dataopt.core.testing.build_xlsx` writes workbooks from `Sheet` and `Cell` specs: number formats
+(built-in ids or custom codes), formulas with or without a stored value, error values, inline and
+rich strings, hidden sheets, rows and columns, merged ranges, the 1904 date system and `.xlsm`.
+openpyxl reads what it writes. Inspector tests: `tests/test_xlsx_inspection.py`; formatting
+tests: `dataopt-engine-sdk/tests/test_numfmt.py`.

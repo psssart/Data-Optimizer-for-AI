@@ -26,6 +26,7 @@ from dataopt.core.inspection import (
     inspect_pdf,
 )
 from dataopt.core.pptx_inspection import inspect_pptx
+from dataopt.core.xlsx_inspection import inspect_xlsx
 
 
 class PageUnit(StrEnum):
@@ -33,6 +34,8 @@ class PageUnit(StrEnum):
 
     PAGE = "page"
     SLIDE = "slide"
+    SHEET = "sheet"
+    """A worksheet of a spreadsheet workbook."""
     DOCUMENT = "document"
     """The whole file is one unit (page 1): a format without stored pages, such as a
     word-processor document, whose page breaks exist only once an application lays it out."""
@@ -123,7 +126,17 @@ DOCX = SourceFormat(
     inspect=inspect_docx,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX]}
+XLSX = SourceFormat(
+    id="xlsx",
+    name="Excel",
+    extensions=(".xlsx", ".xlsm"),
+    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    unit=PageUnit.SHEET,
+    previewable=False,
+    inspect=inspect_xlsx,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX, XLSX]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:
@@ -154,24 +167,29 @@ class UnitTotals:
 
     pages: int = 0
     slides: int = 0
+    sheets: int = 0
 
     @classmethod
     def of(cls, counts: Iterable[tuple[PageUnit, int | None]]) -> UnitTotals:
-        pages = slides = 0
+        totals = dict.fromkeys(_TOTALED, 0)
         for unit, count in counts:
-            if unit is PageUnit.PAGE:
-                pages += count or 0
-            elif unit is PageUnit.SLIDE:
-                slides += count or 0
-        return cls(pages=pages, slides=slides)
+            if unit in totals:
+                totals[unit] += count or 0
+        return cls(
+            pages=totals[PageUnit.PAGE],
+            slides=totals[PageUnit.SLIDE],
+            sheets=totals[PageUnit.SHEET],
+        )
 
     def describe(self) -> str:
-        """``12 pages, 30 slides``, leaving out a kind there is none of (``0 pages`` when
-        there is none of either)."""
-        parts = [_plural(self.pages, "page")] if self.pages or not self.slides else []
-        if self.slides:
-            parts.append(_plural(self.slides, "slide"))
-        return ", ".join(parts)
+        """``12 pages, 30 slides, 4 sheets``, leaving out a kind there is none of
+        (``0 pages`` when there is none of any)."""
+        counts = ((self.pages, "page"), (self.slides, "slide"), (self.sheets, "sheet"))
+        parts = [_plural(number, noun) for number, noun in counts if number]
+        return ", ".join(parts) or _plural(0, "page")
+
+
+_TOTALED = (PageUnit.PAGE, PageUnit.SLIDE, PageUnit.SHEET)
 
 
 def _plural(number: int, noun: str) -> str:

@@ -89,6 +89,7 @@ _DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 # Excel keeps 15 significant digits; a float's last digits beyond that are not shown anywhere.
 _PRECISION = 15
 _SECONDS_PER_DAY = 86400
+_MS_PER_DAY = _SECONDS_PER_DAY * 1000
 # Excel's last date, 9999-12-31, in the 1900 date system.
 _MAX_SERIAL = 2958466
 
@@ -697,13 +698,30 @@ def _display_date(serial: float, section: _Section, date1904: bool) -> Displayed
         subsecond,
         units,
     )
-    shows_time = any(kind in ("h", "mi", "s", "elapsed", "subsec") for kind, _ in tokens)
-    hidden = exact != units or (not shows_time and units % per_day != 0)
+    # Excel keeps times to the millisecond: finer digits are float noise (9:30 is not
+    # exactly 0.395833... days), not a value the format hides.
+    milliseconds = int((_decimal(serial) * _MS_PER_DAY).to_integral_value(rounding=ROUND_HALF_UP))
+    rounded = milliseconds % _shown_step_ms(tokens, places) != 0
     twelve_hour = any(kind == "ampm" for kind, _ in tokens)
     parts = [
         _render_date_token(kind, text, moment, twelve_hour, 10**places) for kind, text in tokens
     ]
-    return Displayed("".join(parts).strip(), rounded=hidden)
+    return Displayed("".join(parts).strip(), rounded=rounded)
+
+
+def _shown_step_ms(tokens: list[_Token], places: int) -> int:
+    """The smallest time step a date format shows, in milliseconds (a day for a date only)."""
+    steps = [_MS_PER_DAY]
+    for kind, text in tokens:
+        if kind == "subsec":
+            steps.append(max(1, 1000 // 10**places))
+        elif kind == "s" or (kind == "elapsed" and text.startswith("s")):
+            steps.append(1000)
+        elif kind == "mi" or (kind == "elapsed" and text.startswith("m")):
+            steps.append(60_000)
+        elif kind == "h" or (kind == "elapsed" and text.startswith("h")):
+            steps.append(3_600_000)
+    return min(steps)
 
 
 def _date_tokens(raw: tuple[_Token, ...]) -> list[_Token]:
