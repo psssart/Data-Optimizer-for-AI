@@ -22,7 +22,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from dataopt.core.formats import PageUnit, format_of
+from dataopt.core.formats import XLSX, PageUnit, format_of
 from dataopt.core.inspection import file_sha256
 from dataopt.core.optimize import (
     OptimizationRecord,
@@ -41,6 +41,7 @@ from dataopt.core.qa import QaInputError, QualityReport, QualitySummary, check_r
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.segments import MarkdownSegment, PageMapping, segment_markdown
 from dataopt.core.workspace import Workspace, valid_variant, workspace_for
+from dataopt.core.xlsx_inspection import SheetGrid, WorkbookUnreadable, read_sheet_grids
 from dataopt.engine_sdk.models import Block, EngineWarning
 
 _JOB_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
@@ -386,6 +387,21 @@ def source_document(
         raise ResultError("source_missing", f"The source document no longer exists: {source}")
     fmt = format_of(source.name)
     return source, fmt.media_type if fmt else "application/octet-stream"
+
+
+def source_sheets(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> list[SheetGrid]:
+    """The sheets of a converted workbook's source, as grids of displayed cells for the
+    preview (``read_sheet_grids``)."""
+    source, _ = source_document(data_dir, output_root, relative_path, variant)
+    fmt = format_of(source.name)
+    if fmt is None or fmt.id != XLSX.id:
+        raise ResultError("not_a_workbook", f"{source.name} is not an Excel workbook.")
+    try:
+        return read_sheet_grids(source)
+    except WorkbookUnreadable as exc:
+        raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
 
 
 IMAGE_TYPES: dict[str, str] = {

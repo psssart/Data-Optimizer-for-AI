@@ -132,7 +132,7 @@ XLSX = SourceFormat(
     extensions=(".xlsx", ".xlsm"),
     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     unit=PageUnit.SHEET,
-    previewable=False,
+    previewable=True,
     inspect=inspect_xlsx,
 )
 

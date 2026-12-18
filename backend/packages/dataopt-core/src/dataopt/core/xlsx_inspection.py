@@ -23,9 +23,12 @@ import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from pathlib import Path
+
+from pydantic import BaseModel
 
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
@@ -98,9 +101,17 @@ class _Workbook:
     date1904: bool
 
 
-def _inspect_package(
-    package: zipfile.ZipFile, size: int, sha256: str, *, extract_text: bool
-) -> InspectionResult:
+@dataclass(frozen=True)
+class _SheetEntry:
+    number: int
+    hidden: bool
+    worksheet: bool
+    """``False`` for a chart sheet, which has no cells."""
+    sheet: _Sheet
+
+
+def _sheets(package: zipfile.ZipFile) -> Iterator[_SheetEntry]:
+    """Every sheet of the workbook in tab order, its cells read."""
     main = main_part(package, XLSX_KIND)
     workbook_xml = parse(package, main)
     targets = relationships(package, main)
@@ -110,9 +121,6 @@ def _inspect_package(
         cell_formats=_cell_formats(package, main),
         date1904=properties is not None and properties.get("date1904", "") in _TRUE,
     )
-
-    pages: list[PageInfo] = []
-    texts: list[PageText] = []
     for number, entry in enumerate(children(child(workbook_xml, "sheets"), "sheet"), start=1):
         rel_id = namespaced_id(entry)
         target = targets.get(rel_id) if rel_id else None
@@ -120,23 +128,34 @@ def _inspect_package(
             raise DamagedPackage(f"sheet {number} is missing from the package")
         kind, part = target
         sheet = _Sheet(name=entry.get("name", f"Sheet{number}"))
-        if kind.endswith(_REL_WORKSHEET):
+        worksheet = kind.endswith(_REL_WORKSHEET)
+        if worksheet:
             _read_cells(read_part(package, part), workbook, sheet)
-        text = sheet.text()
+        hidden = entry.get("state", "visible") in _HIDDEN_STATES
+        yield _SheetEntry(number=number, hidden=hidden, worksheet=worksheet, sheet=sheet)
+
+
+def _inspect_package(
+    package: zipfile.ZipFile, size: int, sha256: str, *, extract_text: bool
+) -> InspectionResult:
+    pages: list[PageInfo] = []
+    texts: list[PageText] = []
+    for entry in _sheets(package):
+        text = entry.sheet.text()
         char_count = sum(1 for ch in text if not ch.isspace())
         pages.append(
             PageInfo(
-                number=number,
+                number=entry.number,
                 width_pt=0.0,
                 height_pt=0.0,
                 char_count=char_count,
                 has_text=char_count > 0,
-                hidden=entry.get("state", "visible") in _HIDDEN_STATES,
-                sheet=sheet.info(),
+                hidden=entry.hidden,
+                sheet=entry.sheet.info(),
             )
         )
         if extract_text:
-            texts.append(PageText(number=number, text=text))
+            texts.append(PageText(number=entry.number, text=text))
 
     result = DocumentProperties(
         status=InspectionStatus.OK,
@@ -151,6 +170,90 @@ def _inspect_package(
         properties=result,
         baseline_text=texts if extract_text else None,
         baseline_source=BaselineSource.XLSX_TEXT,
+    )
+
+
+# --- preview grid ------------------------------------------------------------------
+
+MAX_PREVIEW_ROWS = 1000
+MAX_PREVIEW_COLUMNS = 100
+
+
+class SheetRow(BaseModel):
+    number: int
+    """The row's number in the sheet (1-based)."""
+    cells: list[str]
+    """Displayed text from the grid's first column; empty cells at the end left out."""
+    hidden: bool
+
+
+class SheetGrid(BaseModel):
+    """A sheet's cells as the preview draws them: the rows with a value, each cell as the
+    baseline shows it."""
+
+    number: int
+    name: str
+    hidden: bool
+    chart: bool
+    """A chart sheet: no cells."""
+    first_column: int
+    """The number of the first used column (1 = A); 1 for a sheet without values."""
+    column_count: int
+    """Columns in the grid, from ``first_column``; at most the column cap."""
+    total_columns: int
+    """Columns from the first used to the last used one."""
+    hidden_columns: list[int]
+    """Hidden columns of the grid that hold a value, by number."""
+    rows: list[SheetRow]
+    """The first rows with a value, at most the row cap."""
+    total_rows: int
+    """Rows with a value in the sheet."""
+
+
+class WorkbookUnreadable(Exception):
+    """The workbook cannot be opened or parsed."""
+
+
+def read_sheet_grids(
+    path: Path, *, max_rows: int = MAX_PREVIEW_ROWS, max_columns: int = MAX_PREVIEW_COLUMNS
+) -> list[SheetGrid]:
+    """Every sheet of a workbook as a grid of displayed cells, capped at ``max_rows`` rows
+    with a value and ``max_columns`` columns; ``total_rows`` and ``total_columns`` say how
+    much there is."""
+    try:
+        with zipfile.ZipFile(path) as package:
+            return [_grid(entry, max_rows, max_columns) for entry in _sheets(package)]
+    except OSError as exc:
+        raise WorkbookUnreadable(str(exc)) from exc
+    except (zipfile.BadZipFile, DamagedPackage, ET.ParseError, ValueError, KeyError) as exc:
+        detail = str(exc)
+        message = f"Not a readable {XLSX_KIND.application} {XLSX_KIND.noun}"
+        raise WorkbookUnreadable(f"{message}: {detail}" if detail else message) from exc
+
+
+def _grid(entry: _SheetEntry, max_rows: int, max_columns: int) -> SheetGrid:
+    sheet = entry.sheet
+    used = [column for row in sheet.rows.values() for column in row]
+    first = min(used, default=1)
+    total_columns = max(used) - first + 1 if used else 0
+    column_count = min(total_columns, max_columns)
+    rows = []
+    for number in sorted(sheet.rows)[:max_rows]:
+        row = sheet.rows[number]
+        shown = [column for column in row if column < first + column_count]
+        cells = [row.get(column, "") for column in range(first, max(shown, default=first - 1) + 1)]
+        rows.append(SheetRow(number=number, cells=cells, hidden=number in sheet.hidden_rows))
+    return SheetGrid(
+        number=entry.number,
+        name=sheet.name,
+        hidden=entry.hidden,
+        chart=not entry.worksheet,
+        first_column=first,
+        column_count=column_count,
+        total_columns=total_columns,
+        hidden_columns=sorted(c for c in sheet.hidden_columns if c < first + column_count),
+        rows=rows,
+        total_rows=len(sheet.rows),
     )
 
 

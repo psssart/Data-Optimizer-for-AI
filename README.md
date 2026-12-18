@@ -54,8 +54,9 @@ no API key, no uploads.
   text and notes, a Word document's text and notes) for text coverage, numbers, formulas, tables and code listings.
 - Each finding links to its source page or slide. Uncertain results are flagged for you to review, never
   silently "fixed".
-- A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page, and a Word
-  document laid out next to its Markdown. Presentations are previewed as Markdown, split by slide.
+- A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page, a workbook's
+  sheets as cell grids in sync by sheet, and a Word document laid out next to its Markdown.
+  Presentations are previewed as Markdown, split by slide.
 - Quality reports for a whole output folder, exportable as Markdown or JSON.
 
 **Optimization**

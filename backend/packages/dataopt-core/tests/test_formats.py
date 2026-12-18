@@ -41,7 +41,7 @@ def test_registry_is_consistent() -> None:
     assert DOCX.unit is PageUnit.DOCUMENT
     assert DOCX.previewable
     assert XLSX.unit is PageUnit.SHEET
-    assert not XLSX.previewable
+    assert XLSX.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:

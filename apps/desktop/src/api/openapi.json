@@ -4449,6 +4449,71 @@
         "title": "Settings",
         "type": "object"
       },
+      "SheetGrid": {
+        "description": "A sheet's cells as the preview draws them: the rows with a value, each cell as the\nbaseline shows it.",
+        "properties": {
+          "chart": {
+            "title": "Chart",
+            "type": "boolean"
+          },
+          "column_count": {
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "first_column": {
+            "title": "First Column",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "hidden_columns": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hidden Columns",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SheetRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_columns": {
+            "title": "Total Columns",
+            "type": "integer"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "hidden",
+          "chart",
+          "first_column",
+          "column_count",
+          "total_columns",
+          "hidden_columns",
+          "rows",
+          "total_rows"
+        ],
+        "title": "SheetGrid",
+        "type": "object"
+      },
       "SheetInfo": {
         "description": "What a worksheet holds beyond its text. Counts are of cells with a value.",
         "properties": {
@@ -4491,6 +4556,32 @@
           "name"
         ],
         "title": "SheetInfo",
+        "type": "object"
+      },
+      "SheetRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "cells",
+          "hidden"
+        ],
+        "title": "SheetRow",
         "type": "object"
       },
       "SkipReason": {
@@ -8456,6 +8547,131 @@
           }
         ],
         "summary": "Result Source",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source/sheets": {
+      "get": {
+        "description": "The sheets of a converted workbook's source as grids of displayed cells, capped\nin rows and columns, for the preview.",
+        "operationId": "result_source_sheets_api_v1_results_source_sheets_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SheetGrid"
+                  },
+                  "title": "Response Result Source Sheets Api V1 Results Source Sheets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source Sheets",
         "tags": [
           "results"
         ]

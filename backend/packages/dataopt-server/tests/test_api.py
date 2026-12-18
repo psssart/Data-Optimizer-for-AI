@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from dataopt.core.ai import CompressTask, ScriptedProvider, run_ai_task
 from dataopt.core.results import result_dir
-from dataopt.core.testing import Slide, build_pdf, build_pptx, openai_stub
+from dataopt.core.testing import Sheet, Slide, build_pdf, build_pptx, build_xlsx, openai_stub
 from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
     API_PREFIX,
@@ -189,7 +189,7 @@ def test_formats(client: TestClient) -> None:
     assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", True)
     assert by_id["xlsx"]["extensions"] == [".xlsx", ".xlsm"]
     assert by_id["xlsx"]["media_type"] == XLSX_TYPE
-    assert (by_id["xlsx"]["unit"], by_id["xlsx"]["previewable"]) == ("sheet", False)
+    assert (by_id["xlsx"]["unit"], by_id["xlsx"]["previewable"]) == ("sheet", True)
 
 
 def test_inspect_a_presentation(client: TestClient, tmp_path: Path) -> None:
@@ -597,6 +597,29 @@ def test_presentation_results(client: TestClient, tmp_path: Path) -> None:
     assert served.status_code == 200
     assert served.headers["content-type"] == PPTX_TYPE
     assert served.content == (source / "Talk.pptx").read_bytes()
+    sheets = client.get(f"{API_PREFIX}/results/source/sheets", params=query)
+    assert sheets.status_code == 422 and sheets.json()["error"]["code"] == "not_a_workbook"
+
+
+def test_workbook_source_sheets(client: TestClient, tmp_path: Path) -> None:
+    source = tmp_path / "books"
+    source.mkdir()
+    sheets = [Sheet("Sales", rows=[["Item", "Price"], ["Tea", 2]]), Sheet("Spare", state="hidden")]
+    (source / "Book.xlsx").write_bytes(build_xlsx(sheets))
+    assert _wait(client, _submit(client, source).json()["id"])["status"] == "completed"
+    query = {"output": str(tmp_path / "out"), "file": "Book.xlsx"}
+    response = client.get(f"{API_PREFIX}/results/source/sheets", params=query)
+    assert response.status_code == 200, response.text
+    grids = response.json()
+    assert [(g["name"], g["hidden"], g["total_rows"]) for g in grids] == [
+        ("Sales", False, 2),
+        ("Spare", True, 0),
+    ]
+    assert [r["cells"] for r in grids[0]["rows"]] == [["Item", "Price"], ["Tea", "2"]]
+
+    (source / "Book.xlsx").write_bytes(b"not a zip")
+    broken = client.get(f"{API_PREFIX}/results/source/sheets", params=query)
+    assert broken.status_code == 422 and broken.json()["error"]["code"] == "source_invalid"
 
 
 def test_results(client: TestClient, pdf_tree: Path) -> None:

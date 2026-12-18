@@ -94,6 +94,7 @@ from dataopt.core.results import (
     result_asset,
     result_dir,
     source_document,
+    source_sheets,
     stored_report,
 )
 from dataopt.core.scanner import ScanConfigError, ScanOptions, scan_directory
@@ -116,6 +117,7 @@ from dataopt.core.tokens import (
     TokenizerManager,
     TokenizerStatus,
 )
+from dataopt.core.xlsx_inspection import SheetGrid
 
 API_VERSION = "v1"
 API_PREFIX = f"/api/{API_VERSION}"
@@ -1156,6 +1158,22 @@ def create_app(config: ServerConfig) -> FastAPI:
         return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
     @private.get(
+        "/results/source/sheets",
+        response_model=list[SheetGrid],
+        tags=["results"],
+        responses=result_errors,
+    )
+    def result_source_sheets(
+        output: OutputParam, file: FileParam, variant: VariantParam = None
+    ) -> list[SheetGrid]:
+        """The sheets of a converted workbook's source as grids of displayed cells, capped
+        in rows and columns, for the preview."""
+        try:
+            return source_sheets(services.data_dir, output, file, variant)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
         "/results/asset",
         tags=["results"],
         response_class=FileResponse,
@@ -1203,6 +1221,8 @@ _RESULT_STATUS = {
     "asset_not_found": 404,
     "source_unknown": 404,
     "source_missing": 404,
+    "not_a_workbook": 422,
+    "source_invalid": 422,
     "result_invalid": 422,
     "not_checked": 404,
     "no_ai_result": 404,

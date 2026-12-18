@@ -53,13 +53,17 @@ export function withoutExtension(path: string): string {
   return path.replace(/\.[^./\\]+$/, "");
 }
 
-/** How the Preview screen draws a source: pdf.js, docx-preview, or not at all. */
-export type SourceViewer = "pdf" | "docx";
+/**
+ * How the Preview screen draws a source: pdf.js, docx-preview, or a grid of the cells the
+ * backend reads from a workbook (`GET /results/source/sheets`).
+ */
+export type SourceViewer = "pdf" | "docx" | "xlsx";
 
 /** Viewers by the media type of the formats they draw. */
 const VIEWERS: Record<string, SourceViewer> = {
   "application/pdf": "pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 };
 
 /**

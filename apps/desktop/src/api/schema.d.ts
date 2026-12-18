@@ -669,6 +669,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/source/sheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Source Sheets
+         * @description The sheets of a converted workbook's source as grids of displayed cells, capped
+         *     in rows and columns, for the preview.
+         */
+        get: operations["result_source_sheets_api_v1_results_source_sheets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/tokens": {
         parameters: {
             query?: never;
@@ -2730,6 +2751,33 @@ export interface components {
             tokens: components["schemas"]["TokenSettings"];
         };
         /**
+         * SheetGrid
+         * @description A sheet's cells as the preview draws them: the rows with a value, each cell as the
+         *     baseline shows it.
+         */
+        SheetGrid: {
+            /** Chart */
+            chart: boolean;
+            /** Column Count */
+            column_count: number;
+            /** First Column */
+            first_column: number;
+            /** Hidden */
+            hidden: boolean;
+            /** Hidden Columns */
+            hidden_columns: number[];
+            /** Name */
+            name: string;
+            /** Number */
+            number: number;
+            /** Rows */
+            rows: components["schemas"]["SheetRow"][];
+            /** Total Columns */
+            total_columns: number;
+            /** Total Rows */
+            total_rows: number;
+        };
+        /**
          * SheetInfo
          * @description What a worksheet holds beyond its text. Counts are of cells with a value.
          */
@@ -2766,6 +2814,15 @@ export interface components {
              * @default 0
              */
             rounded_values: number;
+        };
+        /** SheetRow */
+        SheetRow: {
+            /** Cells */
+            cells: string[];
+            /** Hidden */
+            hidden: boolean;
+            /** Number */
+            number: number;
         };
         /**
          * SkipReason
@@ -5361,6 +5418,78 @@ export interface operations {
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_source_sheets_api_v1_results_source_sheets_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetGrid"][];
                 };
             };
             /** @description Bad Request */

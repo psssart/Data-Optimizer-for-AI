@@ -19,6 +19,9 @@ tagged version as the release notes.
 - Quality checks for workbooks: numbers written as the stored value
   (`569108.1000000001` for `569,108.10`) match by value (`numbers_by_value`), sheets are not
   flagged as formulas or layouts read as tables, and the code check passes.
+- Preview draws workbooks next to their Markdown: each sheet as a grid of the cells as converted,
+  behind tabs that follow the Markdown, with hidden sheets, rows and columns greyed. Large sheets
+  show their first 1,000 rows and 100 columns.
 
 ### Changed
 

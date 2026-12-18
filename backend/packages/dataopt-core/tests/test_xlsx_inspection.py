@@ -12,7 +12,7 @@ from dataopt.core.inspection import BaselineSource, InspectionStatus, SheetInfo,
 from dataopt.core.pipeline.stages import formulas_without_value_warning
 from dataopt.core.testing import Cell, Sheet, build_xlsx
 from dataopt.core.testing_xlsx import Value
-from dataopt.core.xlsx_inspection import inspect_xlsx
+from dataopt.core.xlsx_inspection import WorkbookUnreadable, inspect_xlsx, read_sheet_grids
 
 BOOK = [
     Sheet(
@@ -364,3 +364,40 @@ def test_ole_containers(
 def test_missing_file_is_unreadable(tmp_path: Path) -> None:
     result = inspect_xlsx(tmp_path / "gone.xlsx")
     assert result.properties.status is InspectionStatus.UNREADABLE
+
+
+def test_sheet_grids_show_cells_as_the_baseline(tmp_path: Path) -> None:
+    grids = read_sheet_grids(_write(tmp_path, build_xlsx(BOOK)))
+    assert [(g.number, g.name, g.hidden, g.chart) for g in grids] == [
+        (1, "Sales", False, False),
+        (2, "Notes", True, False),
+        (3, "Empty", False, False),
+    ]
+    sales = grids[0]
+    assert (sales.first_column, sales.column_count, sales.total_rows) == (1, 4, 3)
+    assert sales.rows[1].cells == ["Tea", "12.50%", "$1,234.50", "2024-12-14"]
+    empty = grids[2]
+    assert (empty.rows, empty.column_count, empty.total_columns) == ([], 0, 0)
+
+
+def test_sheet_grids_keep_row_numbers_hidden_marks_and_caps(tmp_path: Path) -> None:
+    sheet = Sheet(
+        "Data",
+        rows=[[None, "a", "b", "c"], [], [None, "x", None, "z"], [None, "last"]],
+        hidden_rows=[3],
+        hidden_columns=[4],
+    )
+    [grid] = read_sheet_grids(_write(tmp_path, build_xlsx([sheet])), max_rows=2, max_columns=2)
+    assert (grid.first_column, grid.column_count, grid.total_columns) == (2, 2, 3)
+    assert [(r.number, r.cells, r.hidden) for r in grid.rows] == [
+        (1, ["a", "b"], False),
+        (3, ["x"], True),
+    ]
+    assert grid.total_rows == 3 and grid.hidden_columns == []
+    [full] = read_sheet_grids(_write(tmp_path, build_xlsx([sheet])))
+    assert full.hidden_columns == [4] and full.rows[1].cells == ["x", "", "z"]
+
+
+def test_sheet_grids_of_a_broken_workbook(tmp_path: Path) -> None:
+    with pytest.raises(WorkbookUnreadable, match="Not a readable Excel workbook"):
+        read_sheet_grids(_write(tmp_path, b"not a zip"))

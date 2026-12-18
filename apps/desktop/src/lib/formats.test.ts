@@ -63,7 +63,8 @@ describe("source formats", () => {
     expect(sourceViewer("docx", [{ ...FORMATS[2]!, previewable: false }])).toBeNull();
     expect(sourceViewer("pptx", [{ ...FORMATS[1]!, previewable: true }])).toBeNull();
     expect(sourceViewer("pptx", null)).toBeNull();
-    expect(sourceViewer("xlsx", [{ ...FORMATS[3]!, previewable: true }])).toBeNull();
+    expect(sourceViewer("xlsx", FORMATS)).toBe("xlsx");
+    expect(sourceViewer("xlsx", [{ ...FORMATS[3]!, previewable: false }])).toBeNull();
     expect(sourceViewer(null, FORMATS)).toBe("pdf");
   });
 });

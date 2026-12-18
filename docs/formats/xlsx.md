@@ -2,7 +2,7 @@
 
 Inspector: `dataopt.core.xlsx_inspection` (standard library only, over
 [`dataopt.core.ooxml`](README.md#office-open-xml)). Registered as `xlsx`, name `Excel`, unit
-`sheet`, not previewable: the Markdown is split by sheet, as a presentation's is by slide.
+`sheet`, previewable (see [Preview](#preview)).
 `.xlsx` and `.xlsm` are accepted. The macros of an `.xlsm` are never read or run. A legacy
 `.xls`, or one renamed to `.xlsx`, fails inspection with a request to save it again as `.xlsx`;
 an encrypted workbook is `password_protected`.
@@ -180,10 +180,29 @@ On the 80,000-cell workbook both engines end with the same Markdown. Formatting 
 0.2 s. Docling's stored values (`569108.1000000001`) are left as they are: rewriting them needs
 the sheet text and is a content change.
 
+## Preview
+
+The Preview screen draws a workbook from its cells, not from its bytes: `read_sheet_grids` reads
+each sheet with the inspector's code, so a cell shows exactly the text the baseline has, and
+`GET /results/source/sheets` serves the grids (see [results-preview.md](../results-preview.md)).
+No spreadsheet library is involved; formatting, merged cells, charts and pictures are not drawn.
+
+- `SheetView` shows one sheet at a time behind tabs in workbook order; a tab is a page of the
+  Markdown, so the tabs and the Markdown follow each other with synced scrolling.
+- Columns are lettered and rows numbered as in Excel. Only rows with a value are listed, from the
+  first used column to the last; a jump in the row numbers is a run of empty rows.
+- Hidden sheets, rows and columns are shown greyed and labelled, since the conversion reads them.
+- A grid holds at most 1,000 rows with a value and 100 columns per sheet (`MAX_PREVIEW_ROWS`,
+  `MAX_PREVIEW_COLUMNS`); a note says how many there are. The Markdown has them all.
+- A source that is no longer a readable workbook gives 422 `source_invalid`.
+
+The 80,000-cell test workbook (a 20,001 × 4 sheet and a 5 × 40 one) is read in 0.95 s into
+96 KB of JSON (i7-11700KF, WSL2).
+
 ## Tests
 
 `dataopt.core.testing.build_xlsx` writes workbooks from `Sheet` and `Cell` specs: number formats
 (built-in ids or custom codes), formulas with or without a stored value, error values, inline and
 rich strings, hidden sheets, rows and columns, merged ranges, the 1904 date system and `.xlsm`.
-openpyxl reads what it writes. Inspector tests: `tests/test_xlsx_inspection.py`; formatting
+openpyxl reads what it writes. Inspector and preview grid tests: `tests/test_xlsx_inspection.py`; formatting
 tests: `dataopt-engine-sdk/tests/test_numfmt.py`.
