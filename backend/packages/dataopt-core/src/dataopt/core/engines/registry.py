@@ -106,10 +106,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/opendatalab/MinerU",
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
-            # Presentations and Word documents go through MinerU's own readers, without
-            # models.
+            # Presentations, Word documents and workbooks go through MinerU's own readers,
+            # without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
             ),
             settings=MINERU_SETTINGS,
         ),

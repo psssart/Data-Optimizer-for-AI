@@ -28,6 +28,7 @@ from dataopt.engines.mineru.engine import (
     _bbox,
     _blocks,
     _device_warnings,
+    _displayed_text,
     _environment,
     _models_problem,
     _note_count,
@@ -46,11 +47,11 @@ def test_info_without_mineru() -> None:
     assert info.problems == ["The mineru package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx", "docx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
-    request = ConvertRequest(input_path=tmp_path / "a.xlsx", workdir=tmp_path, source_format="xlsx")
+    request = ConvertRequest(input_path=tmp_path / "a.html", workdir=tmp_path, source_format="html")
     with pytest.raises(EngineError) as raised:
         MinerUEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert raised.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -241,3 +242,37 @@ def test_note_count(tmp_path: Path) -> None:
     assert _note_count(path) == 0
     path.write_bytes(b"not a zip")
     assert _note_count(path) == 0
+
+
+def _cell(
+    value: object, fmt_id: int = 0, number_format: str = "General", kind: str = "n"
+) -> object:
+    """A stand-in for an openpyxl cell: value, data type, style id and format code."""
+    return SimpleNamespace(
+        value=value,
+        data_type=kind,
+        _style=SimpleNamespace(numFmtId=fmt_id),
+        number_format=number_format,
+    )
+
+
+def test_displayed_text_of_cells() -> None:
+    from datetime import datetime, timedelta
+
+    assert _displayed_text(_cell(0.125, 10, "0.00%"), False) == "12.50%"
+    assert _displayed_text(_cell(1234.5, 165, '"$"#,##0.00'), False) == "$1,234.50"
+    # The built-in short date (openpyxl: mm-dd-yy) is written as ISO, as in the baseline.
+    assert _displayed_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy"), False) == "2024-12-14"
+    assert _displayed_text(_cell(datetime(2024, 12, 14), 14, "mm-dd-yy"), True) == "2024-12-14"
+    assert _displayed_text(_cell(timedelta(hours=36), 164, "[h]:mm"), False) == "36:00"
+    assert _displayed_text(_cell(True, kind="b"), False) == "TRUE"
+    assert _displayed_text(_cell(1 / 3), False) == "0.333333333333333"
+    assert _displayed_text(_cell(5, 164, ";;;"), False) == ""  # hidden by its format
+    assert _displayed_text(_cell("ok", 164, '"Status: "@'), False) == "Status: ok"
+
+
+def test_displayed_text_keeps_minerus_own() -> None:
+    assert _displayed_text(_cell(None), False) is None
+    assert _displayed_text(_cell("#DIV/0!", 10, "0.00%", kind="e"), False) is None
+    assert _displayed_text(_cell("plain"), False) is None
+    assert _displayed_text(_cell(["rich", "text"]), False) is None

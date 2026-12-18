@@ -134,11 +134,13 @@ the header, values shown through `numfmt` as in the baseline. An empty sheet giv
 other numbers), a `## Name` heading the adapter adds per sheet, hidden sheets and cell comments;
 details in [docling.md](../engines/docling.md#workbooks-xlsx).
 
-Planned adapters (decided 2026-12-18, not yet built):
+**MinerU** writes the same cell text as the baseline: the adapter hooks MinerU's reader so
+that it shows each value through `numfmt`, reads hidden sheets as well and numbers its pages by
+the sheet's position in the workbook (a chart sheet is an empty page). Details in
+[mineru.md](../engines/mineru.md#workbooks-xlsx).
 
-- **MinerU:** the adapter maps pages back to sheets by name (MinerU's page index skips hidden
-  sheets) and rewrites table cells to displayed text, matched by sheet and cell order. A
-  mismatch is reported, never guessed. Each hidden sheet MinerU drops is a finding.
+Planned adapter (decided 2026-12-18, not yet built):
+
 - **Marker:** the adapter uses a subclass of Marker's spreadsheet provider. It reads stored
   formula values, writes displayed text and adds openpyxl. A workbook over a size limit fails on
   Marker with a clear message; a configured fallback can take over.

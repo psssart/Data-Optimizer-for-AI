@@ -35,6 +35,14 @@ returns a page per section; the adapter merges them into one page, the document.
 text and text boxes are in the Markdown, headers and footers only in the blocks.
 MinerU does not read footnotes or endnotes: the adapter counts them in the package and
 says how many are missing.
+
+Workbooks: MinerU reads XLSX with its own reader (openpyxl), without models, a page per
+worksheet. It skips hidden sheets, leaves chart sheets out and writes stored values (0.125,
+not 12.50%). The adapter hooks the reader while it runs: hidden sheets are read too (their
+blocks are marked with the ``invisible`` content layer), each cell's value is written as
+Excel shows it (``dataopt.engine_sdk.numfmt``, as the XLSX baseline does), and MinerU's
+pages are numbered by the sheet's position in the workbook, chart sheets counted as empty.
+The hook is required: a MinerU whose reader lacks the hooked methods fails the conversion.
 """
 
 from __future__ import annotations
@@ -47,7 +55,7 @@ import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
@@ -82,6 +90,7 @@ from dataopt.engine_sdk import (
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
+from dataopt.engine_sdk.numfmt import display, format_code
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
     Device,
@@ -100,7 +109,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
 ONNX_MODELS = "MinerU-4_models_onnx"
 TORCH_MODELS = "MinerU-4_models_torch"
-FORMATS = ("pdf", "pptx", "docx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx")
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
@@ -154,6 +163,7 @@ _EMPTY_MESSAGES = {
     "page": "MinerU found no content on this page (blank, or it could not be rendered).",
     "slide": "MinerU found no content on this slide.",
     "document": "MinerU found no content in this document.",
+    "sheet": "Sheet has no values.",
 }
 
 _PAGE_FURNITURE = frozenset({"header", "footer", "page_number"})
@@ -295,6 +305,8 @@ class MinerUEngine(ConversionEngine):
             return _convert_presentation(request, settings, warnings, context)
         if source_format == "docx":
             return _convert_word(request, settings, warnings, context)
+        if source_format == "xlsx":
+            return _convert_workbook(request, settings, warnings, context)
         problem = _backend_models_problem()
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
@@ -409,6 +421,167 @@ def _convert_word(
     )
 
 
+def _convert_workbook(
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    """An XLSX through MinerU's own reader, hooked: hidden sheets, displayed text, sheet pages."""
+    from mineru.parser import MinerUParser
+
+    context.raise_if_cancelled()
+    context.report_progress(0, None, "reading sheets")
+    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
+    with _log_to(context), _workbook_hook() as sheets:
+        middle = _parse(parser, request, "")
+    context.raise_if_cancelled()
+    middle = _slide_range(_sheet_pages(middle, sheets), request, len(sheets.names), "sheet")
+    effective = {
+        "profile": settings.profile.value,
+        "backend": "MinerU Excel reader (no models, no OCR)",
+        "markdown_includes_hidden_sheets": True,
+        "cells_as_displayed": True,
+    }
+    document = _to_document(middle, request, warnings, context, effective, {}, frozenset(), "sheet")
+    hidden = {sheets.names.index(name) + 1 for name in sheets.hidden}
+    blocks = [
+        block.model_copy(update={"metadata": {**block.metadata, "content_layer": "invisible"}})
+        if block.page in hidden
+        else block
+        for block in document.blocks
+    ]
+    return document.model_copy(update={"page_count": len(sheets.names), "blocks": blocks})
+
+
+class _Sheets:
+    """What the hooked workbook reader saw."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+        """Every sheet in workbook order, chart sheets included."""
+        self.read: list[str] = []
+        """The worksheets read, in the order of MinerU's pages."""
+        self.hidden: list[str] = []
+
+
+@contextmanager
+def _workbook_hook() -> Iterator[_Sheets]:
+    """Make MinerU's XLSX reader read every worksheet and write cells as Excel shows them.
+
+    Patches two methods of DocVortex's ``XlsxConverter`` for the duration of one parse.
+    """
+    from docvortex.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
+
+    names = ("_iter_sheets_to_convert", "_cell_value_to_html")
+    originals = {name: getattr(XlsxConverter, name, None) for name in names}
+    if None in originals.values():
+        raise EngineError(
+            ErrorCode.ENGINE_UNAVAILABLE,
+            f"This MinerU version ({_mineru_version()}) has a workbook reader the adapter "
+            "does not support.",
+        )
+    original_cell = originals["_cell_value_to_html"]
+    assert original_cell is not None
+    cell_value_to_html: Callable[[Any, Any], tuple[str, bool]] = original_cell
+    sheets = _Sheets()
+
+    def every_sheet(converter: Any) -> Iterator[Any]:
+        workbook = converter.workbook
+        if workbook is None:
+            return
+        sheets.names = list(workbook.sheetnames)
+        sheets.read = []
+        sheets.hidden = []
+        for sheet in workbook.worksheets:
+            sheets.read.append(sheet.title)
+            if sheet.sheet_state != "visible":
+                sheets.hidden.append(sheet.title)
+            yield sheet
+
+    def displayed(converter: Any, cell: Any) -> tuple[str, bool]:
+        workbook = converter.workbook
+        date1904 = workbook is not None and workbook.epoch.year == 1904
+        text = _displayed_text(cell, date1904)
+        if text is None:
+            return cell_value_to_html(converter, cell)
+        return cell_value_to_html(converter, _ShownCell(cell, text))
+
+    XlsxConverter._iter_sheets_to_convert = every_sheet
+    XlsxConverter._cell_value_to_html = displayed
+    try:
+        yield sheets
+    finally:
+        for name, original in originals.items():
+            setattr(XlsxConverter, name, original)
+
+
+class _ShownCell:
+    """An openpyxl cell with its value replaced by the displayed text."""
+
+    def __init__(self, cell: Any, text: str) -> None:
+        self._cell = cell
+        self.value = text
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._cell, name)
+
+
+# openpyxl numbers the workbook's own formats from 164 on; below that is a built-in's id.
+_FIRST_CUSTOM_FORMAT = 164
+
+
+def _displayed_text(cell: Any, date1904: bool) -> str | None:
+    """The cell's value as Excel shows it, or ``None`` to keep MinerU's own text.
+
+    Kept as MinerU writes them: empty cells, rich text (already text, with its formatting)
+    and error values (shown as is, as in the baseline).
+    """
+    value = cell.value
+    if value is None or cell.data_type == "e":
+        return None
+    if isinstance(value, timedelta):  # openpyxl's reading of elapsed-time formats ([h]:mm)
+        value = value.total_seconds() / 86400
+    elif not isinstance(value, (bool, int, float, str, datetime, date, time)):
+        return None  # rich text, or a value openpyxl does not read as a plain type
+    style = getattr(cell, "_style", None)
+    fmt_id = getattr(style, "numFmtId", 0) if style is not None else 0
+    # A built-in id gets the SDK's code (the short date 14 as ISO); openpyxl gives a
+    # workbook format whose code is a built-in's text that built-in's id, so such a format
+    # is shown as the built-in.
+    code = format_code(fmt_id, {}) if fmt_id < _FIRST_CUSTOM_FORMAT else str(cell.number_format)
+    text = display(value, code, date1904=date1904).text
+    if isinstance(value, str) and text == value:
+        return None
+    return text
+
+
+def _sheet_pages(middle: MiddleJson, sheets: _Sheets) -> MiddleJson:
+    """MinerU's pages numbered by the sheet's position in the workbook, one for each sheet.
+
+    MinerU numbers the worksheets it read; chart sheets have no page. A page that cannot be
+    matched to a sheet is an error, not a guess.
+    """
+    from docvortex.schema import PageInfo
+
+    if len(middle.pages) != len(sheets.read):
+        raise EngineError(
+            ErrorCode.CONVERSION_FAILED,
+            f"MinerU returned {len(middle.pages)} page(s) for {len(sheets.read)} worksheet(s); "
+            "the pages cannot be matched to the sheets.",
+        )
+    by_position = {
+        sheets.names.index(name): page for name, page in zip(sheets.read, middle.pages, strict=True)
+    }
+    pages = [
+        by_position[position].model_copy(update={"page_idx": position})
+        if position in by_position
+        else PageInfo(page_idx=position, blocks=[])
+        for position in range(len(sheets.names))
+    ]
+    return middle.model_copy(update={"pages": pages})
+
+
 def _one_page(middle: MiddleJson) -> MiddleJson:
     """MinerU's pages of a Word document (one per section) merged into the first."""
     if len(middle.pages) < 2:
@@ -448,17 +621,20 @@ def _note_count(path: Path) -> int:
     return count
 
 
-def _slide_range(middle: MiddleJson, request: ConvertRequest) -> MiddleJson:
-    """Keep the slides of the requested range; MinerU parses a presentation whole."""
+def _slide_range(
+    middle: MiddleJson, request: ConvertRequest, count: int | None = None, unit: str = "slide"
+) -> MiddleJson:
+    """Keep the slides (or sheets) of the requested range; MinerU parses these files whole."""
     pages = request.options.pages
     if pages is None:
         return middle
-    count = len(middle.pages)
+    count = len(middle.pages) if count is None else count
     if pages.first > count:
+        whole = "presentation" if unit == "slide" else "workbook"
         raise EngineError(
             ErrorCode.INVALID_OPTIONS,
-            f"The slide range starts at slide {pages.first}, but the presentation has "
-            f"{count} slide(s).",
+            f"The {unit} range starts at {unit} {pages.first}, but the {whole} has "
+            f"{count} {unit}(s).",
         )
     last = count if pages.last is None else min(pages.last, count)
     kept = [page for page in middle.pages if pages.first <= page.page_idx + 1 <= last]
