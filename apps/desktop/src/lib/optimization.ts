@@ -8,6 +8,8 @@ export const RULE_TITLES: Record<string, string> = {
   line_endings: "Line endings converted to LF",
   heading_spacing: "One space after heading markers",
   trailing_whitespace: "Trailing whitespace removed",
+  table_padding: "Padding removed from table cells",
+  table_delimiter: "Table delimiter rows shortened",
   blank_lines: "Repeated blank lines reduced to one",
   block_spacing: "Blank line around headings and code blocks",
   edge_blank_lines: "Blank lines at the start or end removed",

@@ -20,6 +20,13 @@ tagged version as the release notes.
   (`569108.1000000001` for `569,108.10`) match by value (`numbers_by_value`), sheets are not
   flagged as formulas or layouts read as tables, and the code check passes.
 
+### Changed
+
+- Lossless formatting (and so the rule-based mode) now compacts tables: padding around cells is
+  removed and delimiter rows become `|---|` with their alignment kept, a verified change. On
+  spreadsheets this saves 5–20 % of the estimated tokens. Inline code and math spans in tables
+  are now found cell by cell.
+
 ## [0.2.0] - 2026-12-14
 
 Word and PowerPoint input next to PDF, extracted images in the Markdown, and settings per engine.

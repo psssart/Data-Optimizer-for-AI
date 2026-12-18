@@ -1066,7 +1066,7 @@ export interface components {
          * @description What a change does to the content; verification accepts nothing else.
          * @enum {string}
          */
-        ChangeEffect: "format" | "remove_line" | "heading_level";
+        ChangeEffect: "format" | "remove_line" | "heading_level" | "table_delimiter";
         /** CheckResult */
         CheckResult: {
             /**

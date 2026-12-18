@@ -13,6 +13,7 @@ from dataopt.core.optimize import (
     OPTIMIZATION_JSON,
     OPTIMIZED_MARKDOWN,
     Change,
+    ChangeEffect,
     LosslessFormatter,
     OptimizationMode,
     OptimizeInput,
@@ -26,7 +27,14 @@ from dataopt.core.optimize import (
     read_optimized,
     verify,
 )
-from dataopt.core.optimize.structure import LineKind, analyse, find_inline_spans
+from dataopt.core.optimize.structure import (
+    LineKind,
+    Table,
+    analyse,
+    delimiter_alignment,
+    find_inline_spans,
+    split_cells,
+)
 from dataopt.core.pipeline import ExistingOutput, FileStatus, JobOptions, run_job
 from dataopt.core.results import ExportState, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
@@ -38,7 +46,7 @@ from dataopt.engine_sdk.models import Block, BlockType
 def _format(markdown: str) -> tuple[str, list[Change]]:
     text, changes = LosslessFormatter().format(markdown)
     # Every result keeps the content, and formatting it again changes nothing.
-    assert verify(markdown, text).status is VerificationStatus.VERIFIED, text
+    assert verify(markdown, text, changes).status is VerificationStatus.VERIFIED, text
     assert LosslessFormatter().format(text) == (text, []), text
     return text, changes
 
@@ -51,7 +59,7 @@ def _rules(changes: list[Change]) -> list[tuple[str, int]]:
 
 
 def test_clean_markdown_is_unchanged() -> None:
-    markdown = "# Title\n\nText with  two spaces inside.\n\n- a\n- b\n\n| a | b |\n|---|---|\n"
+    markdown = "# Title\n\nText with  two spaces inside.\n\n- a\n- b\n\n|a|b|\n|---|---|\n"
     assert _format(markdown) == (markdown, [])
     assert _format("") == ("", [])
 
@@ -120,6 +128,72 @@ def test_final_newline() -> None:
     text, changes = _format("a\n\nb")
     assert text == "a\n\nb\n"
     assert _rules(changes) == [("final_newline", 3)]
+
+
+def test_table_padding_and_delimiter() -> None:
+    markdown = (
+        "| Item   |   Price | Note |\n"
+        "|:-------|--------:|:----:|\n"
+        "| Tea    |       3 |      |\n"
+        "| Milk   |       2 | x  y |  \n"
+        "\n"
+        "|a|b|\n"
+        "|-|-|\n"
+        "|c|d|\n"
+    )
+    text, changes = _format(markdown)
+    assert text == (
+        "|Item|Price|Note|\n|:---|---:|:---:|\n|Tea|3||\n|Milk|2|x  y|\n\n|a|b|\n|---|---|\n|c|d|\n"
+    )
+    assert _rules(changes) == [("table_padding", 1), ("table_delimiter", 2), ("table_delimiter", 7)]
+    padding, delimiter = changes[0], changes[1]
+    assert padding.count == 3 and padding.effect is ChangeEffect.FORMAT
+    assert delimiter.effect is ChangeEffect.TABLE_DELIMITER
+    assert delimiter.before == "|:-------|--------:|:----:|"
+    assert delimiter.after == "|:---|---:|:---:|"
+
+
+def test_table_cells_keep_escapes_and_inline_spans() -> None:
+    # An escaped pipe is text; a cell ending in a backslash keeps a space before the pipe,
+    # an escaped backslash does not need it; spans are looked for cell by cell (GFM).
+    markdown = "| a \\| b | c \\ | d \\\\ |\n|---|---|---|\n| `x  y` | $5 | $6 |\n"
+    text, _ = _format(markdown)
+    assert text == "|a \\| b|c \\ |d \\\\|\n|---|---|---|\n|`x  y`|$5|$6|\n"
+    assert analyse(markdown).protected == ["`x  y`"]
+
+
+def test_lines_that_are_not_tables_are_untouched() -> None:
+    for markdown in (
+        "| a | b |\n|---|\n| c | d |\n",  # header and delimiter differ in cells
+        "| a | b |\n| c | d |\n",  # no delimiter row
+        "> | a | b |\n> |---|---|\n",  # in a quote
+        "  | a | b |\n  |---|---|\n",  # indented
+        "```\n| a | b |\n|---|---|\n```\n",  # code
+    ):
+        assert _format(markdown) == (markdown, []), markdown
+
+
+def test_table_rows_end_at_the_first_line_without_pipes() -> None:
+    structure = analyse("text\n| a |\n|---|\n| b |\nmore\n| c |\n\n| d |\n")
+    assert structure.tables == [Table(1, 3)]
+    text, _ = _format("| a |\n|---|\n| b |\nmore\n| c |\n")
+    assert text == "|a|\n|---|\n|b|\nmore\n| c |\n"
+
+
+def test_split_cells_and_delimiter_alignment() -> None:
+    assert split_cells("| a | b\\|c |") == [" a ", " b\\|c "]
+    assert split_cells("|a|b|  ") == ["a", "b"]
+    assert split_cells("| a | b") is None
+    assert split_cells("a | b |") is None
+    assert split_cells("| a \\|") is None
+    assert delimiter_alignment("|:--| -- |--:|:-:|") == [
+        (True, False),
+        (False, False),
+        (False, True),
+        (True, True),
+    ]
+    assert delimiter_alignment("| a |") is None
+    assert delimiter_alignment("|:|") is None
 
 
 def test_changes_are_ordered_by_line_and_rule() -> None:
@@ -220,6 +294,36 @@ def test_verify() -> None:
     assert moved.status is VerificationStatus.FAILED
     inline = verify("x `a  b` y\n", "x `a b` y\n")
     assert not inline.protected_preserved
+
+
+def test_verify_table_delimiters() -> None:
+    def delimiter(line: int, before: str, after: str) -> Change:
+        return Change(
+            rule="table_delimiter",
+            line=line,
+            page=None,
+            message="",
+            before=before,
+            after=after,
+            effect=ChangeEffect.TABLE_DELIMITER,
+        )
+
+    source = "| a | b |\n|:-----|-----|\n"
+    unrecorded = verify(source, "|a|b|\n|:---|---|\n")
+    assert unrecorded.status is VerificationStatus.FAILED
+    good = delimiter(2, "|:-----|-----|", "|:---|---|")
+    result = verify(source, "|a|b|\n|:---|---|\n", [good])
+    assert result.status is VerificationStatus.VERIFIED and result.content_changes == 1
+    # Alignment and cells must stay; only a table's delimiter row may change.
+    for change, after in (
+        (delimiter(2, "|:-----|-----|", "|---|---|"), "|a|b|\n|---|---|\n"),
+        (delimiter(2, "|:-----|-----|", "|:---|"), "|a|b|\n|:---|\n"),
+        (delimiter(2, "|:-----|-----|", "|:---|x|"), "|a|b|\n|:---|x|\n"),
+    ):
+        assert verify(source, after, [change]).status is VerificationStatus.FAILED
+    lone = "text\n|-----|\n"
+    change = delimiter(2, "|-----|", "|---|")
+    assert verify(lone, "text\n|---|\n", [change]).status is VerificationStatus.FAILED
 
 
 class _Breaking:

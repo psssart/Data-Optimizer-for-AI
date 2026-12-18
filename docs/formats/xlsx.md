@@ -119,7 +119,8 @@ Other facts:
   it.
 - MinerU also accepts `.xls` and `.ods` (via LibreOffice); Docling has a separate CSV backend.
 - Docling pads table cells to the widest one. That padding is most of its 1.08 M characters, so
-  token optimization matters more here than for any other format.
+  token optimization matters more here than for any other format (see
+  [Optimization](#optimization)).
 
 Why the baseline holds displayed text: engines write the same cell differently (`0.125` vs
 `12.50%`, `45640` vs `2024-12-14`), so one form has to be chosen and the adapters brought to it.
@@ -163,6 +164,21 @@ a value), and on workbooks with hidden, empty, chart and one-cell sheets, every 
 all three engines. Notes left: Docling's 50 numbers matched by value, and a
 `table_not_in_text_layer` note for the table Docling builds from a chart sheet's data (a chart
 sheet has no cells in the sheet text).
+
+## Optimization
+
+Sheet tables are where lossless formatting saves the most: it removes cell padding and shortens
+delimiter rows ([optimization](../optimization.md)), and every result passes verification.
+Estimated `o200k_base` tokens, raw → lossless (i7-11700KF, WSL2, CPU only; 2026-12-18):
+
+| Workbook | Docling | MinerU | Marker |
+|---|---|---|---|
+| Three-sheet test workbook (sales) | 2,126 → 1,698 (−20 %) | 1,927 → 1,707 (−11 %) | 2,028 → 1,731 (−15 %) |
+| 80,000 cells, two sheets | 418,568 → 358,523 (−14 %); 1.08 → 0.85 MB | 378,523 → 358,523 (−5 %); 1.01 → 0.85 MB | not converted (over `max_cells`) |
+
+On the 80,000-cell workbook both engines end with the same Markdown. Formatting it takes
+0.2 s. Docling's stored values (`569108.1000000001`) are left as they are: rewriting them needs
+the sheet text and is a content change.
 
 ## Tests
 

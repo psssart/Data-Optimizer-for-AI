@@ -539,7 +539,8 @@
         "enum": [
           "format",
           "remove_line",
-          "heading_level"
+          "heading_level",
+          "table_delimiter"
         ],
         "title": "ChangeEffect",
         "type": "string"
