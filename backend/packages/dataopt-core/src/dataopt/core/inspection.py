@@ -85,6 +85,10 @@ class BaselineSource(StrEnum):
     """The text of a word-processor document read from its XML, as one unit (the file has
     no stored pages): the body in reading order, with its footnotes, endnotes and text
     boxes. It is exact, but has no layout."""
+    XLSX_TEXT = "xlsx_text"
+    """The cells of a workbook's sheets as Excel shows them (number formats applied), read
+    from its XML: one line per row, cells separated by tabs. It is exact, but has no layout
+    beyond rows and columns."""
 
     @property
     def exact(self) -> bool:
@@ -103,6 +107,7 @@ class BaselineSource(StrEnum):
             BaselineSource.PDF_TEXT_LAYER: "PDF text",
             BaselineSource.PPTX_TEXT: "slide text",
             BaselineSource.DOCX_TEXT: "document text",
+            BaselineSource.XLSX_TEXT: "sheet text",
         }[self]
 
     @property
@@ -112,6 +117,7 @@ class BaselineSource(StrEnum):
             BaselineSource.PDF_TEXT_LAYER: "PDF",
             BaselineSource.PPTX_TEXT: "slides",
             BaselineSource.DOCX_TEXT: "document",
+            BaselineSource.XLSX_TEXT: "workbook",
         }[self]
 
     @property
@@ -121,7 +127,30 @@ class BaselineSource(StrEnum):
             BaselineSource.PDF_TEXT_LAYER: "page",
             BaselineSource.PPTX_TEXT: "slide",
             BaselineSource.DOCX_TEXT: "document",
+            BaselineSource.XLSX_TEXT: "sheet",
         }[self]
+
+
+class SheetInfo(BaseModel):
+    """What a worksheet holds beyond its text. Counts are of cells with a value."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    """The sheet's name, as on its tab."""
+    cells: int = 0
+    """Cells with a value (or a formula)."""
+    hidden_rows: int = 0
+    """Hidden rows that hold a value: content, in the baseline, but not on screen."""
+    hidden_columns: int = 0
+    """Hidden columns that hold a value."""
+    hidden_values: int = 0
+    """Cells whose number format shows nothing (``;;;``): the value is not in the baseline."""
+    rounded_values: int = 0
+    """Cells whose displayed text shows less than the stored value (``0.00`` on 1.2345)."""
+    formulas_without_value: int = 0
+    """Formulas saved without a computed value (by a program that does not calculate): the
+    cell is empty in the baseline, and engines can't read a value either."""
 
 
 class PageInfo(BaseModel):
@@ -135,7 +164,9 @@ class PageInfo(BaseModel):
     """Non-whitespace characters in the text layer."""
     has_text: bool
     hidden: bool = False
-    """A slide marked "Hide Slide": in the file, but skipped in a slide show."""
+    """A slide marked "Hide Slide" or a hidden sheet: in the file, but not shown."""
+    sheet: SheetInfo | None = None
+    """Details of a spreadsheet's sheet; ``None`` for other formats."""
 
 
 class MonospaceLine(BaseModel):

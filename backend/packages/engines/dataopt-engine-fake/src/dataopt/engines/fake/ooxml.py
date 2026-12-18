@@ -1,4 +1,4 @@
-"""Office Open XML package reading for the fake engine's .pptx and .docx readers.
+"""Office Open XML package reading for the fake engine's .pptx, .docx and .xlsx readers.
 
 Engines can't import the core, so this is a small copy of what they need: follow
 relationships and parse parts, refusing oversized parts and DTDs.
@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 MAX_PART_BYTES = 64 * 1024 * 1024
-READ_ERRORS = (zipfile.BadZipFile, KeyError, ET.ParseError, ValueError, OSError)
+READ_ERRORS = (zipfile.BadZipFile, KeyError, IndexError, ET.ParseError, ValueError, OSError)
 """What reading a damaged package raises; readers turn these into ``PackageError``."""
 
 

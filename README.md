@@ -33,9 +33,11 @@ no API key, no uploads.
 **Conversion**
 - Converts a whole folder tree at once and mirrors its structure: `Math/Calculus.pdf` becomes
   `Math/Calculus.md`.
-- Reads **PDF**, **PowerPoint (`.pptx`)** and **Word (`.docx`)**. Presentations come out slide
-  by slide, with speaker notes and hidden slides included. A Word document is read as a whole,
-  footnotes and endnotes included; tracked changes are read as accepted and flagged.
+- Reads **PDF**, **PowerPoint (`.pptx`)**, **Word (`.docx`)** and **Excel (`.xlsx`, `.xlsm`)**.
+  Presentations come out slide by slide, with speaker notes and hidden slides included. A Word
+  document is read as a whole, footnotes and endnotes included; tracked changes are read as
+  accepted and flagged. A workbook comes out sheet by sheet, cells as Excel shows them; hidden
+  sheets, rows and columns are included and flagged.
 - Three interchangeable engines, installed from inside the app only when you need them. Run the
   same file through two engines and keep both results side by side as `Name.md` and
   `Name (marker).md`.
@@ -52,13 +54,15 @@ no API key, no uploads.
   text and notes, a Word document's text and notes) for text coverage, numbers, formulas, tables and code listings.
 - Each finding links to its source page or slide. Uncertain results are flagged for you to review, never
   silently "fixed".
-- A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page, and a Word
-  document laid out next to its Markdown. Presentations are previewed as Markdown, split by slide.
+- A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page, a workbook's
+  sheets as cell grids in sync by sheet, and a Word document laid out next to its Markdown.
+  Presentations are previewed as Markdown, split by slide.
 - Quality reports for a whole output folder, exportable as Markdown or JSON.
 
 **Optimization**
-- **Lossless formatting:** tidies whitespace, line endings and headings only, and verifies that
-  nothing else changed.
+- **Lossless formatting:** tidies whitespace, line endings and headings, removes the padding in
+  table cells and shortens table delimiter rows (up to a fifth fewer tokens on spreadsheets), and
+  verifies that nothing else changed.
 - **Rule-based:** removes page headers, footers and page numbers, but only where the PDF confirms
   them (on slides, repeated lines are flagged, never removed). Possible duplicates are flagged rather than deleted.
 - **AI-assisted (optional):** compresses prose through any OpenAI-compatible provider, local by
@@ -188,10 +192,10 @@ packaging/      release build scripts
 
 ## Roadmap
 
-Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`) and Word (`.docx`) have been
-added since. Planned next:
+Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`), Word (`.docx`) and Excel
+(`.xlsx`) have been added since. Planned next:
 
-- More input formats: XLSX, HTML, EPUB
+- More input formats: HTML, EPUB
 - Drawing presentations next to their Markdown in Preview
 - Signed installers, Intel macOS and Linux ARM builds
 - More AI-assisted tasks, such as semantic deduplication

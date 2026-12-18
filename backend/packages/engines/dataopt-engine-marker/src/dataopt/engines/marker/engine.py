@@ -27,6 +27,10 @@ with speaker notes and hidden slides, and maps Marker's pages back to slides.
 Word documents: Marker's own route (mammoth, then WeasyPrint, then its PDF pipeline; see
 ``word``). Every block belongs to the document's one unit, without a box.
 
+Workbooks: the adapter draws the sheets into a PDF itself (see ``workbook``), a page per
+sheet with cells as Excel shows them, hidden sheets included, and maps pages back to sheets.
+A workbook with more cells than ``max_cells`` fails before any model runs.
+
 Progress and cancellation: the adapter runs Marker's build steps itself, reports
 each as a stage and checks for cancellation between them. Inside a step the
 application kills the worker (and the server with it) after its grace period.
@@ -77,7 +81,7 @@ from dataopt.engine_sdk import (
     source_format_of,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
-from dataopt.engines.marker import presentation, word
+from dataopt.engines.marker import presentation, word, workbook
 from dataopt.engines.marker.options import (
     GPU_DEVICES,
     Device,
@@ -95,7 +99,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 HF_DIR = "hf"
 CACHE_DIR = "cache"
 SURYA_SERVER_DIR = "surya-server"
-FORMATS = ("pdf", "pptx", "docx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx")
 
 ENGINE_LICENSE = "Apache-2.0 (Marker, Surya and Indra code)"
 # From the model cards and the MODEL_LICENSE files of the downloaded repositories.
@@ -311,6 +315,7 @@ class MarkerEngine(ConversionEngine):
 
         slides: list[int] | None = None
         page_range: list[int] | None = None
+        book: Any = None
         if source_format == "pptx":
             page_count = presentation.slide_count(request.input_path)
             selected = _page_range(request, page_count, unit="slide")
@@ -319,6 +324,12 @@ class MarkerEngine(ConversionEngine):
         elif source_format == "docx":
             word.check(request.input_path)
             page_count = 1  # the drawn PDF's pages are not the document's
+        elif source_format == "xlsx":
+            book = workbook.open_workbook(request.input_path)
+            page_count = len(book.sheetnames)
+            selected = _page_range(request, page_count, unit="sheet")
+            slides = None if selected is None else [index + 1 for index in selected]
+            # only the selected sheets are drawn
         else:
             page_count = _check_pdf(request)
             page_range = _page_range(request, page_count)
@@ -337,6 +348,12 @@ class MarkerEngine(ConversionEngine):
                     context.report_progress(0, None, "drawing slides")
                     drawn = presentation.draw_slides(path, Path(scratch) / "slides.pdf", slides)
                     path, origins = drawn.pdf, drawn.pages
+                elif source_format == "xlsx":
+                    context.report_progress(0, None, "drawing sheets")
+                    path, origins = _draw_sheets(
+                        book, Path(scratch) / "sheets.pdf", slides, settings
+                    )
+                    context.raise_if_cancelled()
                 models = self._load_models()
                 if server is not None:
                     _start_server(models, server, context)
@@ -345,7 +362,11 @@ class MarkerEngine(ConversionEngine):
                 )
                 context.raise_if_cancelled()
                 context.report_progress(0, None, "rendering Markdown")
-                pages = _Pages(origins, whole_document=source_format == "docx")
+                pages = _Pages(
+                    origins,
+                    whole_document=source_format == "docx",
+                    unit="sheet" if source_format == "xlsx" else "slide",
+                )
                 return _to_document(
                     document, converter, request, settings, page_count, warnings, pages
                 )
@@ -617,6 +638,23 @@ def _check_pdf(request: ConvertRequest) -> int:
         document.close()
 
 
+def _draw_sheets(
+    book: Any, target: Path, sheets: list[int] | None, settings: MarkerSettings
+) -> tuple[Path, list[presentation.PageOrigin]]:
+    """The workbook's sheets as a PDF, or an error when it has too many cells for Marker."""
+    try:
+        drawn = workbook.draw_sheets(book, target, sheets, max_cells=settings.max_cells)
+    except workbook.TooManyCells as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT,
+            f"The workbook has {exc.cells:,} cells with a value (Marker's limit is "
+            f"{exc.limit:,}). Marker draws a workbook into a PDF and reads every page with its "
+            "models, which takes very long for large sheets. Convert it with Docling or MinerU, "
+            "which read workbooks directly, or raise the max_cells engine option.",
+        ) from exc
+    return drawn.pdf, drawn.pages
+
+
 def _page_range(request: ConvertRequest, page_count: int, unit: str = "page") -> list[int] | None:
     """Marker's ``page_range``: 0-based page (or slide) indexes."""
     pages = request.options.pages
@@ -736,13 +774,13 @@ def _to_document(
         assets = []
     blocks = _blocks(document, converter, hidden, pages)
     found = {block.page for block in blocks}
-    for slide in pages.slides():
-        if slide not in found:
+    for unit in pages.units():
+        if unit not in found:
             warnings.append(
                 EngineWarning(
-                    code="empty_slide",
-                    message="Marker found no content on this slide.",
-                    page=slide,
+                    code=f"empty_{pages.unit}",
+                    message=f"Marker found no content on this {pages.unit}.",
+                    page=unit,
                 )
             )
     if pages.whole_document and not blocks:
@@ -788,6 +826,12 @@ def _source_options(pages: _Pages) -> dict[str, Any]:
             "markdown_includes_notes": True,
             "markdown_includes_hidden_text": True,
         }
+    if pages.unit == "sheet":
+        return {
+            "workbook_pdf": "openpyxl + WeasyPrint, a page per sheet",
+            "cells_as_displayed": True,
+            "markdown_includes_hidden_sheets": True,
+        }
     if pages.is_presentation:
         return {
             "presentation_pdf": "python-pptx + WeasyPrint, a page per slide",
@@ -799,20 +843,23 @@ def _source_options(pages: _Pages) -> dict[str, Any]:
 
 class _Pages:
     """Numbers and content layers of Marker's pages: PDF pages, slides of a presentation,
-    or the one unit of a Word document."""
+    sheets of a workbook, or the one unit of a Word document."""
 
     def __init__(
         self,
         origins: list[presentation.PageOrigin] | None = None,
         *,
         whole_document: bool = False,
+        unit: str = "slide",
     ) -> None:
+        """``unit``: what ``origins`` number, ``slide`` or ``sheet``."""
         self._origins = origins
         self.whole_document = whole_document
-        self.unit = "document" if whole_document else "page" if origins is None else "slide"
+        self.unit = "document" if whole_document else "page" if origins is None else unit
 
     @property
     def is_presentation(self) -> bool:
+        """Drawn by the adapter: a presentation or a workbook."""
         return self._origins is not None
 
     @property
@@ -821,19 +868,19 @@ class _Pages:
         return not (self.is_presentation or self.whole_document)
 
     def number(self, page_id: int) -> int:
-        """The 1-based page (or slide) number of Marker's 0-based page; 1 for a document."""
+        """The 1-based page (slide, sheet) number of Marker's 0-based page; 1 for a document."""
         if self.whole_document:
             return 1
         if self._origins is None:
             return page_id + 1
-        return self._origins[page_id].slide
+        return self._origins[page_id].unit
 
-    def slides(self) -> list[int]:
-        """The slides drawn, in order; none for a PDF."""
-        return sorted({origin.slide for origin in self._origins or []})
+    def units(self) -> list[int]:
+        """The slides or sheets drawn, in order; none for a PDF or a Word document."""
+        return sorted({origin.unit for origin in self._origins or []})
 
     def layer(self, page_id: int) -> str | None:
-        """``notes`` for speaker notes, ``invisible`` for a hidden slide, else ``None``."""
+        """``notes`` for speaker notes, ``invisible`` for a hidden slide or sheet, else ``None``."""
         if self._origins is None:
             return None
         origin = self._origins[page_id]

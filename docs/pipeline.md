@@ -6,7 +6,7 @@
 |---|---|---|
 | 1–2 | scan, manifest | `dataopt.core.scanner` |
 | – | prepare | case-collision → failed; existing output → another engine's copy or skipped, see [output-layout.md](output-layout.md#existing-output) |
-| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted documents fail here; a document with tracked changes gets a `tracked_changes` warning ([docx.md](formats/docx.md)) |
+| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted documents fail here; a document with tracked changes gets a `tracked_changes` warning ([docx.md](formats/docx.md)), a workbook with formulas saved without a value a `formulas_without_value` warning ([xlsx.md](formats/xlsx.md)) |
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
 | 5 | convert | requested engine, then fallbacks in order (only with `--fallback`); a format with one unnumbered unit (a Word document) is converted whole, its page range dropped with a `pages_ignored` warning |
 | 6 | save raw | written to staging, then renamed into place |

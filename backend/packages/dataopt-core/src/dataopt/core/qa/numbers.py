@@ -30,6 +30,13 @@ keep the chart as a picture. Missing numbers in an evenly spaced run (``-30 -20 
 ``numbers_in_charts`` and listed in one note, not as missing. Where the engine kept no
 picture, they stay missing but are reported as one ``chart_labels_missing`` finding.
 
+A workbook's sheet text shows cells as Excel displays them (``569,108.10``), while some
+engines write the stored value (``569108.1000000001``). For a workbook, a number still
+missing is found by value when a Markdown number nobody else matched rounds to it at its
+own decimal places (``247`` is ``247.000``, ``158.5714285714286`` is ``158.571``); these
+are counted as ``numbers_by_value`` and listed in one note. A Markdown number with fewer
+decimals than the sheet shows (``158.57``) does not match: digits were lost.
+
 Limits: only numbers in the text layer are seen (not in scans or pictures); a changed
 copy of a number that also occurs elsewhere on the page may go unnoticed; a lost sign,
 or a decimal comma that became a dot, is not detected.
@@ -41,7 +48,8 @@ import html
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from dataopt.core.formats import PageUnit
 from dataopt.core.inspection import BaselineSource
@@ -76,6 +84,7 @@ _SCRIPT = re.compile(r"(?<=\d)\s*[\^_]\s*\{?\s*(?=\d)")
 """``10^{5}`` → ``105``: how a text layer shows a superscript next to its base."""
 _HTML_SCRIPT = re.compile(r"(?<=\d)\s*<su[pb]>\s*(?=\d)", re.IGNORECASE)
 _SIGNED = re.compile(r"[-\u2212]?\d+(?:\.\d+)?")
+_DECIMAL = re.compile(r"\d+(?:\.\d+)?")
 
 
 @dataclass(frozen=True)
@@ -183,6 +192,8 @@ class _Page:
     in_charts: Counter[str]
     has_picture: bool
     status: CheckStatus = CheckStatus.PASS
+    by_value: list[tuple[str, str]] = field(default_factory=list)
+    """Missing numbers found by value: (sheet text key, Markdown key)."""
 
     @property
     def total(self) -> int:
@@ -246,6 +257,8 @@ class NumericCheck:
 
         _exclude_hidden(pages, hidden_by_page)
         _assign_missing(pages, markdown, joined, segment_counts)
+        if data.source is BaselineSource.XLSX_TEXT:
+            _match_by_value(pages, markdown)
         _move_chart_labels(pages)
 
         findings: list[Finding] = []
@@ -260,6 +273,9 @@ class NumericCheck:
         charts = [p for p in pages if p.in_charts_total]
         if charts:
             findings.append(_chart_note(charts, data.source.unit))
+        by_value = [p for p in pages if p.by_value]
+        if by_value:
+            findings.append(_by_value_note(by_value, data.source))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -276,6 +292,7 @@ class NumericCheck:
                     "numbers_excluded": p.excluded_total,
                     "numbers_missing": p.missing_total,
                     "numbers_in_charts": p.in_charts_total,
+                    "numbers_by_value": len(p.by_value),
                 },
             )
             for p in pages
@@ -292,6 +309,7 @@ class NumericCheck:
                 "numbers_excluded": excluded,
                 "numbers_missing": missing,
                 "numbers_in_charts": in_charts,
+                "numbers_by_value": sum(len(p.by_value) for p in pages),
                 "pages_checked": len(pages),
                 "pages_unverifiable": len(unverifiable),
             },
@@ -348,6 +366,52 @@ def _assign_missing(
             short -= take
             if short == 0:
                 break
+
+
+def _match_by_value(pages: list[_Page], markdown: Counter[str]) -> None:
+    """Missing numbers that a Markdown number no other occurrence matched rounds to, at
+    the missing number's decimal places: a stored value written in place of the
+    displayed one. Each Markdown number matches once, pages in order."""
+    expected: Counter[str] = Counter()
+    for page in pages:
+        expected.update(page.counts - page.excluded)
+    spare = markdown - expected
+    places = {_places(key) for page in pages for key in page.missing if _value(key) is not None}
+    # Rounded value at each needed number of places -> spare Markdown keys with it.
+    rounded: dict[tuple[int, Decimal], list[str]] = {}
+    for key in sorted(spare):
+        value = _value(key)
+        if value is not None:
+            for p in places:
+                rounded.setdefault((p, _round(value, p)), []).append(key)
+    for page in pages:
+        for key in list(page.missing.elements()):
+            value = _value(key)
+            candidates = rounded.get((_places(key), value)) if value is not None else None
+            other = next((c for c in candidates or [] if spare[c] > 0), None)
+            if other is None:
+                continue
+            spare[other] -= 1
+            page.missing[key] -= 1
+            page.by_value.append((key, other))
+        page.missing += Counter()
+
+
+def _value(key: str) -> Decimal | None:
+    if not _DECIMAL.fullmatch(key):
+        return None
+    try:
+        return Decimal(key)
+    except InvalidOperation:
+        return None
+
+
+def _places(key: str) -> int:
+    return len(key.partition(".")[2])
+
+
+def _round(value: Decimal, places: int) -> Decimal:
+    return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
 def _move_chart_labels(pages: list[_Page]) -> None:
@@ -471,6 +535,21 @@ def _chart_note(pages: list[_Page], unit: str) -> Finding:
         message=f"{count} numbers on {where[0].lower()}{where[1:]} are not in the Markdown "
         f"but read like chart axis labels (evenly spaced values) {where_kept} the engine "
         "kept a picture. Check the picture if the values matter.",
+    )
+
+
+def _by_value_note(pages: list[_Page], source: BaselineSource) -> Finding:
+    count = sum(len(p.by_value) for p in pages)
+    where = page_list_text([p.number for p in pages], source.unit)
+    examples = [pair for p in pages for pair in p.by_value if pair[0] != pair[1]][:3]
+    shown = ", ".join(f"{markdown} for {sheet}" for sheet, markdown in examples)
+    return Finding(
+        code="numbers_by_value",
+        status=CheckStatus.PASS,
+        message=f"{count} numbers on {where[0].lower()}{where[1:]} are in the Markdown with "
+        f"more digits than the {source.document} shows (the stored value"
+        + (f", e.g. {shown}" if shown else "")
+        + "): they match by value and are counted as found.",
     )
 
 

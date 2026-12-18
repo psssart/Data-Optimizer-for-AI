@@ -9,6 +9,7 @@ from dataopt.core.formats import (
     FORMATS,
     PDF,
     PPTX,
+    XLSX,
     PageUnit,
     UnitTotals,
     format_of,
@@ -18,13 +19,14 @@ from dataopt.core.formats import (
 )
 from dataopt.core.inspection import InspectionStatus
 from dataopt.core.scanner import ScanOptions, scan_directory
-from dataopt.core.testing import Slide, build_docx, build_pdf, build_pptx
+from dataopt.core.testing import Cell, Sheet, Slide, build_docx, build_pdf, build_pptx, build_xlsx
 
 
 def test_registry_is_consistent() -> None:
     assert FORMATS["pdf"] is PDF
     assert FORMATS["pptx"] is PPTX
     assert FORMATS["docx"] is DOCX
+    assert FORMATS["xlsx"] is XLSX
     seen: set[str] = set()
     for fmt in FORMATS.values():
         assert fmt.extensions, fmt.id
@@ -38,6 +40,8 @@ def test_registry_is_consistent() -> None:
     assert not PPTX.previewable
     assert DOCX.unit is PageUnit.DOCUMENT
     assert DOCX.previewable
+    assert XLSX.unit is PageUnit.SHEET
+    assert XLSX.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:
@@ -58,6 +62,9 @@ def test_only_a_whole_document_unit_is_not_numbered() -> None:
         ("a.pptx.bak", None),
         ("Thesis.DOCX", "docx"),
         ("old.doc", None),
+        ("Budget.XLSX", "xlsx"),
+        ("macros.xlsm", "xlsx"),
+        ("old.xls", None),
     ],
 )
 def test_format_of(name: str, expected: str | None) -> None:
@@ -92,6 +99,15 @@ def test_inspect_document_reads_word_documents(tmp_path: Path) -> None:
     assert result.properties.page_count == 1
 
 
+def test_inspect_document_reads_workbooks(tmp_path: Path) -> None:
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(build_xlsx([Sheet("A", [[Cell("x")]]), Sheet("B", [[1, 2]])]))
+    result = inspect_document(path)
+    assert result.properties.status is InspectionStatus.OK
+    assert result.properties.format == "xlsx"
+    assert result.properties.page_count == 2
+
+
 def test_inspect_document_reports_unknown_format(tmp_path: Path) -> None:
     path = tmp_path / "notes.txt"
     path.write_text("hello", encoding="utf-8")
@@ -123,10 +139,11 @@ def test_scan_can_be_narrowed(tmp_path: Path) -> None:
 
 
 def test_unit_totals_count_pages_and_slides_but_not_documents() -> None:
-    assert [unit_of(n) for n in ("a.PDF", "b.pptx", "c.docx", "d.txt")] == [
+    assert [unit_of(n) for n in ("a.PDF", "b.pptx", "c.docx", "e.xlsm", "d.txt")] == [
         PageUnit.PAGE,
         PageUnit.SLIDE,
         PageUnit.DOCUMENT,
+        PageUnit.SHEET,
         PageUnit.PAGE,
     ]
     totals = UnitTotals.of(
@@ -137,3 +154,10 @@ def test_unit_totals_count_pages_and_slides_but_not_documents() -> None:
     assert UnitTotals(pages=1).describe() == "1 page"
     assert UnitTotals(slides=1).describe() == "1 slide"
     assert UnitTotals().describe() == "0 pages"
+
+
+def test_unit_totals_count_sheets_apart() -> None:
+    totals = UnitTotals.of([(PageUnit.SHEET, 4), (PageUnit.PAGE, 2), (PageUnit.SHEET, 1)])
+    assert totals == UnitTotals(pages=2, sheets=5)
+    assert totals.describe() == "2 pages, 5 sheets"
+    assert UnitTotals(slides=3, sheets=1).describe() == "3 slides, 1 sheet"

@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from dataopt.core.testing import Para, Raw, Slide, Table, TextBox, build_docx, build_pdf, build_pptx
+from dataopt.core.testing import (
+    Cell,
+    Para,
+    Raw,
+    Sheet,
+    Slide,
+    Table,
+    TextBox,
+    build_docx,
+    build_pdf,
+    build_pptx,
+    build_xlsx,
+)
 from dataopt.engine_sdk import (
     BlockType,
     ConversionCancelled,
@@ -152,7 +165,7 @@ def test_format_it_cannot_read(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as failed:
         AltFakeEngine().convert(request, context)
     assert failed.value.code == ErrorCode.UNSUPPORTED_FORMAT
-    other = request.model_copy(update={"source_format": "xlsx"})
+    other = request.model_copy(update={"source_format": "html"})
     with pytest.raises(EngineError) as unknown:
         FakeEngine().convert(other, context)
     assert unknown.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -248,10 +261,73 @@ def test_not_a_word_document(tmp_path: Path, data: bytes) -> None:
     assert "Not a readable Word document" in failed.value.message
 
 
+def _xlsx_request(tmp_path: Path, data: bytes, **options: object) -> ConvertRequest:
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(data)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return ConvertRequest(
+        input_path=path,
+        workdir=workdir,
+        options=ConvertOptions.model_validate(options),
+        source_format="xlsx",
+    )
+
+
+def test_converts_a_workbook_sheet_by_sheet(tmp_path: Path) -> None:
+    plan = Sheet(
+        "Plan",
+        [
+            [None, "Item", "Share", "Price"],
+            [None, Cell(runs=["T", "ea"]), Cell(0.125, format="0.00%"), Cell(1234.5, format=7)],
+            [],
+            [None, "Total\nall", None, Cell(1234.5, formula="SUM(D2)", format="0.0")],
+            [None, Cell("#DIV/0!", error=True), "a|b", Cell(formula="D4*2")],
+        ],
+    )
+    sheets = [
+        plan,
+        Sheet("Old", [[date(2024, 12, 14), True]], state="hidden"),
+        Sheet("Empty", []),
+    ]
+    request = _xlsx_request(tmp_path, build_xlsx(sheets))
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+
+    assert document.page_count == 3
+    assert [(b.type, b.page, b.text) for b in document.blocks] == [
+        (BlockType.HEADING, 1, "## Plan"),
+        (
+            BlockType.TABLE,
+            1,
+            "| Item | Share | Price |\n| --- | --- | --- |\n| Tea | 12.50% | $1,234.50 |\n"
+            "| Total all |  | 1234.5 |\n| #DIV/0! | a\\|b |  |",
+        ),
+        (BlockType.HEADING, 2, "## Old"),
+        (BlockType.TABLE, 2, "| 2024-12-14 | TRUE |\n| --- | --- |"),
+    ]
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_sheet", 3)]
+
+
+def test_sheet_range(tmp_path: Path) -> None:
+    data = build_xlsx([Sheet("A", [["a"]]), Sheet("B", [["b"]])])
+    request = _xlsx_request(tmp_path, data, pages=PageRange(first=2, last=2))
+    document = FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert {b.page for b in document.blocks} == {2}
+
+
+@pytest.mark.parametrize("data", [b"PK not really", build_docx([Para("x")])])
+def test_not_a_workbook(tmp_path: Path, data: bytes) -> None:
+    request = _xlsx_request(tmp_path, data)
+    with pytest.raises(EngineError) as failed:
+        FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
+    assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+    assert "Not a readable Excel workbook" in failed.value.message
+
+
 def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
-    assert info.capabilities.formats == ("pdf", "pptx", "docx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
     alt = AltFakeEngine().get_info()
     assert alt.id == "fake-alt" and alt.capabilities.formats == ("pdf",)
 

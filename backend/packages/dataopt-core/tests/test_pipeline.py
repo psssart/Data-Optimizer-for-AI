@@ -29,14 +29,17 @@ from dataopt.core.pipeline import (
 from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import (
+    Cell,
     PageSpec,
     Para,
     Raw,
+    Sheet,
     Slide,
     Table,
     build_docx,
     build_pdf,
     build_pptx,
+    build_xlsx,
 )
 from dataopt.core.workspace import output_key, workspace_for
 from dataopt.engine_sdk import ConvertOptions, ImageMode, PageRange
@@ -508,6 +511,43 @@ def test_word_document_is_one_unit_checked_against_its_text(
         c["id"]: c for c in json.loads((raw / "quality.json").read_text(encoding="utf-8"))["checks"]
     }
     assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [(1, "pass")]
+
+
+def test_workbook_is_converted_sheet_by_sheet(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Budgets"
+    root.mkdir()
+    sheets = [
+        Sheet(
+            "Plan",
+            [
+                ["Item", "Share", "Price"],
+                ["Tea", Cell(0.125, format="0.00%"), Cell(1234.5, format=7)],
+                ["Total", None, Cell(formula="SUM(C2)")],
+            ],
+        ),
+        Sheet("Archive", [["Year", "Revenue"], [2023, 980]], state="hidden"),
+    ]
+    (root / "Budget.xlsx").write_bytes(build_xlsx(sheets))
+    report = run_job(
+        scan_directory(root, tmp_path / "Budgets_MD", ScanOptions()), _options(), manager
+    )
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    assert result.page_count == 2
+    assert (report.summary.pages, report.summary.slides, report.summary.sheets) == (0, 0, 2)
+    raw = Path(result.raw_dir)
+    assert json.loads((raw / "baseline.json").read_text(encoding="utf-8"))["source"] == "xlsx_text"
+    assert (tmp_path / "Budgets_MD" / "Budget.md").read_text(encoding="utf-8") == (
+        "## Plan\n\n| Item | Share | Price |\n| --- | --- | --- |\n"
+        "| Tea | 12.50% | $1,234.50 |\n| Total |  |  |\n\n"
+        "## Archive\n\n| Year | Revenue |\n| --- | --- |\n| 2023 | 980 |\n"
+    )
+    # The formula with no stored value can't be checked, and the reader is told.
+    assert [w.code for w in result.warnings] == ["formulas_without_value"]
+    assert "(sheet Plan)" in result.warnings[0].message
+    assert result.quality is not None
+    checks = result.quality.checks
+    assert (checks["text_coverage"], checks["numbers"]) == ("pass", "pass"), checks
 
 
 def test_page_range_is_dropped_for_a_word_document(tmp_path: Path, manager: EngineManager) -> None:

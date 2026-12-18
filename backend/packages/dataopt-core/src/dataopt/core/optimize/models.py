@@ -18,7 +18,8 @@ class OptimizationMode(StrEnum):
     NONE = "none"
     """Export the engine's Markdown as converted."""
     LOSSLESS = "lossless"
-    """Formatting only: whitespace, line endings and heading markers. No word changes."""
+    """Formatting only: whitespace, line endings, heading markers and the dashes of table
+    delimiter rows. No word changes."""
     RULES = "rules"
     """Lossless formatting, verified removal of repeated page headers and footers, and
     heading levels without gaps. Duplicate paragraphs are flagged, never removed."""
@@ -33,6 +34,9 @@ class ChangeEffect(StrEnum):
     """The whole line (``before``) is removed."""
     HEADING_LEVEL = "heading_level"
     """Only the number of ``#`` markers of a heading changes (``before`` → ``after``)."""
+    TABLE_DELIMITER = "table_delimiter"
+    """A table's delimiter row is rewritten with the same cells and alignment
+    (``|:----|`` → ``|:---|``)."""
 
 
 class Change(BaseModel):
@@ -66,7 +70,8 @@ class Flag(BaseModel):
 class VerificationStatus(StrEnum):
     VERIFIED = "verified"
     """Every non-whitespace character and every protected part is unchanged, apart from
-    the recorded line removals and heading levels (:class:`ChangeEffect`)."""
+    the recorded line removals, heading levels and table delimiter rows
+    (:class:`ChangeEffect`)."""
     FAILED = "failed"
     """The result was discarded: the raw Markdown is exported instead."""
 

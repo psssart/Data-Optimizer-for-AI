@@ -102,11 +102,11 @@ def test_a_page_per_slide_and_notes_page(tmp_path: Path) -> None:
     slides = draw_slides(_deck(tmp_path / "deck.pptx"), tmp_path / "slides.pdf")
     assert slides.slide_count == 3
     assert slides.pages == [
-        PageOrigin(slide=1),
-        PageOrigin(slide=1, notes=True),
-        PageOrigin(slide=2),
-        PageOrigin(slide=3, hidden=True),
-        PageOrigin(slide=3, notes=True, hidden=True),
+        PageOrigin(unit=1),
+        PageOrigin(unit=1, notes=True),
+        PageOrigin(unit=2),
+        PageOrigin(unit=3, hidden=True),
+        PageOrigin(unit=3, notes=True, hidden=True),
     ]
     texts = _page_texts(slides.pdf)
     assert "Quarterly review" in texts[0] and "Costs were flat" in texts[0]
@@ -117,7 +117,7 @@ def test_a_page_per_slide_and_notes_page(tmp_path: Path) -> None:
 def test_selected_slides(tmp_path: Path) -> None:
     _drawable()
     slides = draw_slides(_deck(tmp_path / "deck.pptx"), tmp_path / "slides.pdf", [2])
-    assert slides.slide_count == 3 and slides.pages == [PageOrigin(slide=2)]
+    assert slides.slide_count == 3 and slides.pages == [PageOrigin(unit=2)]
 
 
 def test_long_slide_continues_on_pages_of_the_same_slide(tmp_path: Path) -> None:
@@ -132,8 +132,8 @@ def test_long_slide_continues_on_pages_of_the_same_slide(tmp_path: Path) -> None
     prs.save(tmp_path / "long.pptx")
     slides = draw_slides(tmp_path / "long.pptx", tmp_path / "slides.pdf")
     assert len(slides.pages) > 2
-    assert {origin.slide for origin in slides.pages[:-1]} == {1}
-    assert slides.pages[-1] == PageOrigin(slide=2)
+    assert {origin.unit for origin in slides.pages[:-1]} == {1}
+    assert slides.pages[-1] == PageOrigin(unit=2)
 
 
 def test_line_breaks_and_lists_keep_words_apart(tmp_path: Path) -> None:

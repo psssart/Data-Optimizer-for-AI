@@ -302,3 +302,94 @@ def test_presentation_cancel(engine: MinerUEngine, tmp_path: Path) -> None:
         engine.convert(
             _deck_request(tmp_path), ConversionContext(workdir=tmp_path, is_cancelled=lambda: True)
         )
+
+
+def _workbook(path: Path) -> Path:
+    """Five sheets: formatted values, an empty sheet, a hidden sheet, a chart sheet and a lone
+    cell. (The Docling adapter's test workbook plus a chart sheet.)"""
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+
+    book = Workbook()
+    plan = book.active
+    plan.title = "Plan"
+    plan.append(["Item", "Share", "Price"])
+    plan.append(["Tea", 0.125, 1234.5])
+    plan["B2"].number_format = "0.00%"
+    plan["C2"].number_format = '"$"#,##0.00'
+    book.create_sheet("Empty")
+    archive = book.create_sheet("Archive")
+    archive.append(["Year", "Revenue"])
+    archive.append([2023, 980])
+    archive.sheet_state = "hidden"
+    chart = BarChart()
+    chart.add_data(Reference(plan, min_col=3, min_row=1, max_row=2), titles_from_data=True)
+    book.create_chartsheet("Chart").add_chart(chart)
+    book.create_sheet("Single")["C3"] = "Lonely"
+    book.save(path)
+    return path
+
+
+def _workbook_request(tmp_path: Path, **options: object) -> ConvertRequest:
+    return ConvertRequest(
+        input_path=_workbook(tmp_path / "book.xlsx"),
+        workdir=tmp_path,
+        options=ConvertOptions.model_validate({"device": "cpu", **options}),
+        source_format="xlsx",
+    )
+
+
+def test_workbook_pages_are_sheets_with_displayed_text(
+    engine: MinerUEngine, tmp_path: Path
+) -> None:
+    document = engine.convert(_workbook_request(tmp_path), ConversionContext(workdir=tmp_path))
+    assert document.page_count == 5
+    markdown = document.markdown
+    order = ["## Plan", "12.50%", "$1,234.50", "## Archive", "980", "## Single", "Lonely"]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+    assert "0.125" not in markdown and "1234.5 " not in markdown
+
+    def block(text: str) -> Block:
+        return next(b for b in document.blocks if text in b.text)
+
+    assert block("12.50%").type is BlockType.TABLE and block("12.50%").page == 1
+    assert block("980").page == 3 and block("980").metadata["content_layer"] == "invisible"
+    assert "content_layer" not in block("12.50%").metadata
+    assert block("Lonely").page == 5
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_sheet", 2), ("empty_sheet", 4)]
+    assert document.effective_options["markdown_includes_hidden_sheets"] is True
+    assert document.effective_options["cells_as_displayed"] is True
+
+
+def test_workbook_hook_is_removed(engine: MinerUEngine, tmp_path: Path) -> None:
+    from docvortex.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
+
+    before = XlsxConverter._cell_value_to_html
+    engine.convert(_workbook_request(tmp_path), ConversionContext(workdir=tmp_path))
+    assert XlsxConverter._cell_value_to_html is before
+
+
+def test_workbook_sheet_range(engine: MinerUEngine, tmp_path: Path) -> None:
+    document = engine.convert(
+        _workbook_request(tmp_path, pages=PageRange(first=3, last=4)),
+        ConversionContext(workdir=tmp_path),
+    )
+    assert "Plan" not in document.markdown and "980" in document.markdown
+    assert {block.page for block in document.blocks} == {3}
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_sheet", 4)]
+    with pytest.raises(EngineError) as raised:
+        engine.convert(
+            _workbook_request(tmp_path, pages=PageRange(first=6)),
+            ConversionContext(workdir=tmp_path),
+        )
+    assert raised.value.code == ErrorCode.INVALID_OPTIONS
+    assert "workbook has 5 sheet(s)" in raised.value.message
+
+
+def test_workbook_cancel(engine: MinerUEngine, tmp_path: Path) -> None:
+    with pytest.raises(ConversionCancelled):
+        engine.convert(
+            _workbook_request(tmp_path),
+            ConversionContext(workdir=tmp_path, is_cancelled=lambda: True),
+        )

@@ -405,7 +405,8 @@
         "enum": [
           "pdf_text_layer",
           "pptx_text",
-          "docx_text"
+          "docx_text",
+          "xlsx_text"
         ],
         "title": "BaselineSource",
         "type": "string"
@@ -538,7 +539,8 @@
         "enum": [
           "format",
           "remove_line",
-          "heading_level"
+          "heading_level",
+          "table_delimiter"
         ],
         "title": "ChangeEffect",
         "type": "string"
@@ -2119,6 +2121,11 @@
             "title": "Qa Version",
             "type": "integer"
           },
+          "sheets": {
+            "default": 0,
+            "title": "Sheets",
+            "type": "integer"
+          },
           "slides": {
             "default": 0,
             "title": "Slides",
@@ -2918,6 +2925,11 @@
             "title": "Pages Converted",
             "type": "integer"
           },
+          "sheets_converted": {
+            "default": 0,
+            "title": "Sheets Converted",
+            "type": "integer"
+          },
           "skipped": {
             "default": 0,
             "title": "Skipped",
@@ -3002,6 +3014,11 @@
           "pages": {
             "default": 0,
             "title": "Pages",
+            "type": "integer"
+          },
+          "sheets": {
+            "default": 0,
+            "title": "Sheets",
             "type": "integer"
           },
           "skipped": {
@@ -3418,6 +3435,16 @@
             "title": "Number",
             "type": "integer"
           },
+          "sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SheetInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "width_pt": {
             "title": "Width Pt",
             "type": "number"
@@ -3525,6 +3552,7 @@
         "enum": [
           "page",
           "slide",
+          "sheet",
           "document"
         ],
         "title": "PageUnit",
@@ -4419,6 +4447,141 @@
           }
         },
         "title": "Settings",
+        "type": "object"
+      },
+      "SheetGrid": {
+        "description": "A sheet's cells as the preview draws them: the rows with a value, each cell as the\nbaseline shows it.",
+        "properties": {
+          "chart": {
+            "title": "Chart",
+            "type": "boolean"
+          },
+          "column_count": {
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "first_column": {
+            "title": "First Column",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "hidden_columns": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hidden Columns",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SheetRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_columns": {
+            "title": "Total Columns",
+            "type": "integer"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "hidden",
+          "chart",
+          "first_column",
+          "column_count",
+          "total_columns",
+          "hidden_columns",
+          "rows",
+          "total_rows"
+        ],
+        "title": "SheetGrid",
+        "type": "object"
+      },
+      "SheetInfo": {
+        "description": "What a worksheet holds beyond its text. Counts are of cells with a value.",
+        "properties": {
+          "cells": {
+            "default": 0,
+            "title": "Cells",
+            "type": "integer"
+          },
+          "formulas_without_value": {
+            "default": 0,
+            "title": "Formulas Without Value",
+            "type": "integer"
+          },
+          "hidden_columns": {
+            "default": 0,
+            "title": "Hidden Columns",
+            "type": "integer"
+          },
+          "hidden_rows": {
+            "default": 0,
+            "title": "Hidden Rows",
+            "type": "integer"
+          },
+          "hidden_values": {
+            "default": 0,
+            "title": "Hidden Values",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rounded_values": {
+            "default": 0,
+            "title": "Rounded Values",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SheetInfo",
+        "type": "object"
+      },
+      "SheetRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "cells",
+          "hidden"
+        ],
+        "title": "SheetRow",
         "type": "object"
       },
       "SkipReason": {
@@ -8312,6 +8475,12 @@
                   "type": "string"
                 }
               },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
                 "schema": {
                   "format": "binary",
@@ -8378,6 +8547,131 @@
           }
         ],
         "summary": "Result Source",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source/sheets": {
+      "get": {
+        "description": "The sheets of a converted workbook's source as grids of displayed cells, capped\nin rows and columns, for the preview.",
+        "operationId": "result_source_sheets_api_v1_results_source_sheets_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SheetGrid"
+                  },
+                  "title": "Response Result Source Sheets Api V1 Results Source Sheets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source Sheets",
         "tags": [
           "results"
         ]

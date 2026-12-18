@@ -628,6 +628,9 @@ def _describe_properties(props: DocumentProperties) -> str:
     hidden = [p.number for p in props.pages if p.hidden]
     if hidden:
         layer += f", hidden {unit}s {_page_ranges(hidden)}"
+    formulas = sum(p.sheet.formulas_without_value for p in props.pages if p.sheet)
+    if formulas:
+        layer += f", {formulas} formula{'s' if formulas != 1 else ''} without a value"
     return f"{pages}, {layer}"
 
 
@@ -1091,7 +1094,8 @@ class _ProgressPrinter:
             print(
                 f"\nDone{' (cancelled)' if event.cancelled else ''}: {s.converted} converted, "
                 f"{s.skipped} skipped, {s.failed} failed, {s.cancelled} cancelled; "
-                f"{UnitTotals(s.pages, s.slides).describe()}; {s.fallbacks} with fallback engine",
+                f"{UnitTotals(s.pages, s.slides, s.sheets).describe()}; "
+                f"{s.fallbacks} with fallback engine",
                 file=self.out,
             )
             if event.report_path:

@@ -77,3 +77,30 @@ documents:
   words as well. Use Docling when the notes matter.
 - **Differences from the baseline:** the cached text of a table of contents is kept (extra
   text); text in a code style is plain paragraphs, not a code block, so the code check warns.
+
+## Workbooks (.xlsx)
+
+MinerU reads XLSX with its own reader (DocVortex, on openpyxl): no models, no OCR, the profile
+changes nothing, and the whole workbook is read (the adapter keeps the requested sheets
+afterwards). Left alone, it reads only visible worksheets, numbers its pages by them and writes
+stored values (`0.125`, `2024-12-14 00:00:00`; see [xlsx.md](../formats/xlsx.md)). While a
+workbook is read, the adapter patches two methods of DocVortex's `XlsxConverter` and restores
+them afterwards:
+
+- **Every worksheet is read**, hidden ones too; their blocks carry the `invisible` content
+  layer, as in the Docling adapter. MinerU's pages are matched to the sheets it read, in order,
+  and numbered by the sheet's position in the workbook. A chart sheet, which MinerU skips, is an
+  empty page; a page count that does not match the sheets read fails the conversion rather than
+  guessing.
+- **Cells are written as Excel shows them**, through `dataopt.engine_sdk.numfmt`, so the text is
+  the baseline's (`12.50%`, `$1,234.50`, `2024-12-14`, `TRUE`). Error values and rich text stay
+  as MinerU writes them. openpyxl gives a workbook's own format the id of a built-in whose code
+  it repeats, so such a format is shown as that built-in (it matters only for the short date,
+  14, which the baseline writes as ISO).
+- A MinerU whose reader lacks either method fails with `engine_unavailable`; MinerU is pinned,
+  so this shows only after an upgrade.
+
+The rest is MinerU's: a `## Sheet` heading per sheet, but only when more than one sheet has
+values; empty rows split a sheet into tables, and a one-cell table becomes a paragraph; merged
+cells become an HTML table with `colspan`; line breaks and bold are kept. Cell comments are not
+read. An empty sheet (or a chart sheet) gives an `empty_sheet` warning.

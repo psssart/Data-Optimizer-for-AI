@@ -3,10 +3,10 @@
 The raw Markdown (``raw.md``) is never changed. A mode writes ``optimized.md`` and
 ``optimization.json`` (every change, with line and source page) into the same raw
 directory. Each result is verified independently of the rules that made it: the
-recorded content changes (line removals, heading levels) are checked against the raw
-Markdown and applied to it, and when the non-whitespace characters or a protected part
-(code, mathematics, HTML, inline spans) then differ from the result, the result is
-discarded, the failure recorded, and the raw Markdown exported.
+recorded content changes (line removals, heading levels, table delimiter rows) are
+checked against the raw Markdown and applied to it, and when the non-whitespace
+characters or a protected part (code, mathematics, HTML, inline spans) then differ from
+the result, the result is discarded, the failure recorded, and the raw Markdown exported.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from dataopt.core.optimize.models import (
     normalize_line_endings,
 )
 from dataopt.core.optimize.rules import RuleBasedOptimizer
-from dataopt.core.optimize.structure import analyse, is_heading
+from dataopt.core.optimize.structure import analyse, delimiter_alignment, is_heading
 from dataopt.engine_sdk.models import Block
 
 OPTIMIZED_MARKDOWN = "optimized.md"
@@ -73,16 +73,18 @@ def _sha256(text: str) -> str:
 
 
 def _apply_content_changes(source: str, changes: Sequence[Change]) -> str | None:
-    """``source`` with the recorded line removals and heading levels applied.
+    """``source`` with the recorded line removals, heading levels and delimiter rows applied.
 
     ``None`` when a change does not match the line it names, touches a protected line,
-    or changes more than a heading's ``#`` markers.
+    changes more than a heading's ``#`` markers, or rewrites a line that is not a
+    table's delimiter row into anything but a delimiter row with the same alignment.
     """
     edits = [c for c in changes if c.effect is not ChangeEffect.FORMAT]
     if not edits:
         return source
     structure = analyse(source)
     lines: list[str | None] = list(structure.lines)
+    delimiters = {table.delimiter for table in structure.tables}
     for change in edits:
         index = change.line - 1
         if not 0 <= index < len(lines) or lines[index] != change.before:
@@ -91,6 +93,12 @@ def _apply_content_changes(source: str, changes: Sequence[Change]) -> str | None
             return None
         if change.effect is ChangeEffect.REMOVE_LINE:
             lines[index] = None
+            continue
+        if change.effect is ChangeEffect.TABLE_DELIMITER:
+            alignment = delimiter_alignment(change.after or "")
+            if index not in delimiters or alignment != delimiter_alignment(change.before or ""):
+                return None
+            lines[index] = change.after
             continue
         old, new = is_heading(change.before or ""), is_heading(change.after or "")
         if old is None or new is None or (old[1], old[3], old[4]) != (new[1], new[3], new[4]):
@@ -124,7 +132,7 @@ def verify(before: str, after: str, changes: Sequence[Change] = ()) -> Verificat
         if edits:
             message += (
                 f", apart from {edits} recorded content change{'s' if edits != 1 else ''} "
-                "(removed lines, heading levels)."
+                "(removed lines, heading levels, table delimiter rows)."
             )
         else:
             message += "."
