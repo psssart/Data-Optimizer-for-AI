@@ -22,6 +22,13 @@ way. The whole document is one page. Docling puts hidden text in its ``invisible
 and footnotes, endnotes, page headers and footers in ``furniture``; the Markdown has the
 body, the hidden text and, at its end, the footnotes and endnotes, as the core's baseline
 does. Headers and footers are blocks only.
+
+Workbooks (.xlsx, .xlsm) go through Docling's Excel backend, which reads cell values with
+openpyxl. A sheet's position in the workbook is the page, chart sheets included. Docling
+writes no sheet names, so the adapter puts a ``## Name`` heading before each sheet's
+content. Hidden sheets (Docling's ``invisible`` layer) and cell comments (its ``notes``
+layer, placed after their sheet) are content. An empty sheet gives an ``empty_sheet``
+warning. Cancellation is checked before and after reading.
 """
 
 from __future__ import annotations
@@ -83,7 +90,7 @@ IMAGE_PLACEHOLDER = "<!-- image -->"
 PICTURE_SCALE = 2.0
 """Pictures are rendered at 144 dpi (72 dpi times this)."""
 PICTURE_DIR = "images"
-FORMATS = ("pdf", "pptx", "docx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx")
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -238,6 +245,8 @@ class DoclingEngine(ConversionEngine):
             return self._convert_pptx(request, settings, context)
         if source_format == "docx":
             return self._convert_docx(request, settings, context)
+        if source_format == "xlsx":
+            return self._convert_xlsx(request, settings, context)
         if source_format != "pdf":
             raise EngineError(
                 ErrorCode.UNSUPPORTED_FORMAT, f"Docling cannot read {source_format} files here."
@@ -365,6 +374,57 @@ class DoclingEngine(ConversionEngine):
             markdown_layers=frozenset({ContentLayer.BODY, ContentLayer.INVISIBLE}),
             whole_document=True,
         )
+
+    def _convert_xlsx(
+        self, request: ConvertRequest, settings: DoclingSettings, context: ConversionContext
+    ) -> ConvertedDocument:
+        from docling_core.types.doc import ContentLayer
+
+        context.raise_if_cancelled()
+        pages = request.options.pages
+        page_range = (pages.first, pages.last or sys.maxsize) if pages else (1, sys.maxsize)
+        context.report_progress(0, None, "reading sheets")
+        try:
+            result = self._office_converter("xlsx").convert(
+                request.input_path, raises_on_error=False, page_range=page_range
+            )
+        except Exception as exc:
+            raise _engine_error(exc, has_password=False, kind="workbook") from exc
+        context.raise_if_cancelled()
+        warnings: list[EngineWarning] = []
+        pages_of: dict[str, int] = {}
+        if result.document is not None:
+            pages_of, empty = _name_sheets(result.document)
+            warnings += [
+                EngineWarning(code="empty_sheet", message="Sheet has no values.", page=page)
+                for page in empty
+            ]
+        effective = {
+            "profile": settings.profile,
+            "backend": "docling Excel backend (no models, no OCR)",
+            "markdown_includes_hidden_sheets": True,
+            "markdown_includes_comments": True,
+            "sheet_names_added": True,
+        }
+        document = _to_document(
+            result,
+            request.options.images,
+            request.workdir,
+            warnings,
+            context,
+            effective,
+            "",
+            markdown_layers=frozenset(
+                {ContentLayer.BODY, ContentLayer.NOTES, ContentLayer.INVISIBLE}
+            ),
+        )
+        blocks = [
+            b.model_copy(update={"page": pages_of.get(b.metadata.get("ref", ""))})
+            if b.page is None
+            else b
+            for b in document.blocks
+        ]
+        return document.model_copy(update={"blocks": blocks})
 
     def _office_converter(self, source_format: str) -> DocumentConverter:
         """The converter of an Office format; it loads no models, so one is kept each."""
@@ -507,15 +567,55 @@ def _build_office_converter(source_format: str) -> DocumentConverter:
     from docling.datamodel.base_models import InputFormat
     from docling.document_converter import (
         DocumentConverter,
+        ExcelFormatOption,
+        FormatOption,
         PowerpointFormatOption,
         WordFormatOption,
     )
 
+    option: FormatOption
     if source_format == "pptx":
         input_format, option = InputFormat.PPTX, PowerpointFormatOption()
+    elif source_format == "xlsx":
+        input_format, option = InputFormat.XLSX, ExcelFormatOption()
     else:
         input_format, option = InputFormat.DOCX, WordFormatOption()
     return DocumentConverter(allowed_formats=[input_format], format_options={input_format: option})
+
+
+def _name_sheets(document: DoclingDocument) -> tuple[dict[str, int], list[int]]:
+    """Put a heading with its name first in each sheet that has content.
+
+    Docling adds one page and one sheet group per sheet, in workbook order, so the
+    groups in the body and the pages correspond in order. Returns the page of each item
+    Docling left without one (the headings, cell comments: these follow their sheet in
+    the body) and the pages of the empty sheets.
+    """
+    from docling_core.types.doc import ContentLayer, GroupItem, GroupLabel
+
+    sheet_pages = iter(sorted(document.pages))
+    pages_of: dict[str, int] = {}
+    empty: list[int] = []
+    page: int | None = None
+    for ref in list(document.body.children):
+        node = ref.resolve(document)
+        if isinstance(node, GroupItem) and node.label is GroupLabel.SHEET:
+            page = next(sheet_pages)
+            if not node.children:
+                empty.append(page)
+                continue
+            heading = document.add_heading(
+                node.name, level=1, parent=node, content_layer=node.content_layer
+            )
+            node.children.insert(0, node.children.pop())
+            pages_of[heading.self_ref] = page
+        elif page is not None:
+            for item, _depth in document.iterate_items(
+                root=node, with_groups=True, included_content_layers=set(ContentLayer)
+            ):
+                if not getattr(item, "prov", None):
+                    pages_of[item.self_ref] = page
+    return pages_of, empty
 
 
 def _progress_reporter(context: ConversionContext) -> Any:

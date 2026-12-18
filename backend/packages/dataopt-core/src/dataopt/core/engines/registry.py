@@ -75,7 +75,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.fake",
             distribution="dataopt-engine-fake",
             testing=True,
-            capabilities=Capabilities(page_refs=True, formats=("pdf", "pptx", "docx")),
+            capabilities=Capabilities(page_refs=True, formats=("pdf", "pptx", "docx", "xlsx")),
         ),
         EngineSpec(
             id="docling",
@@ -86,10 +86,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            # Presentations and Word documents go through Docling's own backends, without
-            # models.
+            # Presentations, Word documents and workbooks go through Docling's own
+            # backends, without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
             ),
             settings=DOCLING_SETTINGS,
         ),

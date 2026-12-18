@@ -227,6 +227,78 @@ def test_presentation_cancel(engine: DoclingEngine, tmp_path: Path) -> None:
         )
 
 
+def _workbook(path: Path) -> Path:
+    """Four sheets: values with a comment, an empty sheet, a hidden sheet, a lone cell."""
+    from openpyxl import Workbook
+    from openpyxl.comments import Comment
+
+    book = Workbook()
+    plan = book.active
+    plan.title = "Plan"
+    plan.append(["Item", "Share", "Price"])
+    plan.append(["Tea", 0.125, 1234.5])
+    plan["B2"].number_format = "0.00%"
+    plan["C2"].number_format = '"$"#,##0.00'
+    plan["A2"].comment = Comment("Checked by Ann", "Ann")
+    book.create_sheet("Empty")
+    archive = book.create_sheet("Archive")
+    archive.append(["Year", "Revenue"])
+    archive.append([2023, 980])
+    archive.sheet_state = "hidden"
+    book.create_sheet("Single")["C3"] = "Lonely"
+    book.save(path)
+    return path
+
+
+def _workbook_request(tmp_path: Path, **options: object) -> ConvertRequest:
+    return ConvertRequest(
+        input_path=_workbook(tmp_path / "book.xlsx"),
+        workdir=tmp_path,
+        options=ConvertOptions.model_validate(options),
+        source_format="xlsx",
+    )
+
+
+def test_workbook_sheets_are_named_pages(engine: DoclingEngine, tmp_path: Path) -> None:
+    document = engine.convert(_workbook_request(tmp_path), ConversionContext(workdir=tmp_path))
+    assert document.page_count == 4
+    markdown = document.markdown
+    order = ["## Plan", "12.50%", "$1,234.50", "Checked by Ann", "## Archive", "980", "## Single"]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+    assert "Empty" not in markdown
+
+    def block(text: str) -> Block:
+        return next(b for b in document.blocks if text in b.text)
+
+    assert block("## Plan").type is BlockType.HEADING and block("## Plan").level == 2
+    assert block("Checked by Ann").page == 1
+    assert block("Checked by Ann").metadata["content_layer"] == "notes"
+    assert block("## Archive").page == 3 and block("980").page == 3
+    assert block("980").metadata["content_layer"] == "invisible"
+    assert block("Lonely").page == 4
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_sheet", 2)]
+    assert document.effective_options["markdown_includes_hidden_sheets"] is True
+    assert "device_used" not in document.effective_options
+
+
+def test_workbook_sheet_range(engine: DoclingEngine, tmp_path: Path) -> None:
+    document = engine.convert(
+        _workbook_request(tmp_path, pages=PageRange(first=3, last=4)),
+        ConversionContext(workdir=tmp_path),
+    )
+    assert "## Plan" not in document.markdown and "## Archive" in document.markdown
+    assert {block.page for block in document.blocks} == {3, 4}
+
+
+def test_workbook_cancel(engine: DoclingEngine, tmp_path: Path) -> None:
+    with pytest.raises(ConversionCancelled):
+        engine.convert(
+            _workbook_request(tmp_path),
+            ConversionContext(workdir=tmp_path, is_cancelled=lambda: True),
+        )
+
+
 def test_info_with_models(engine: DoclingEngine) -> None:
     info = engine.get_info()
     assert info.available, info.problems

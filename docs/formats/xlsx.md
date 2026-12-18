@@ -102,7 +102,7 @@ CPU only, on a workbook with a 40-column sheet and a 20,000 × 4 sheet (80,000 c
 | Sheet names | Not written | `## Sheet` headings | `# Sheet` headings |
 | Hidden sheet | Kept, in the `invisible` content layer (dropped by the default export, as for PPTX) | **Dropped**: page numbers then shift | Kept |
 | Hidden rows and columns | Kept | Kept | Kept |
-| Values | **Displayed** text: `12.50%`, `$1,234.50`, dates as ISO `2024-12-14` | Raw values: `0.125`, `1234.5`, `2024-12-14 00:00:00` | Raw values, like MinerU |
+| Values | **Displayed** text for currency, percent and dates (`12.50%`, `$1,234.50`, `2024-12-14`); other numbers raw (see [docling.md](../engines/docling.md#workbooks-xlsx)) | Raw values: `0.125`, `1234.5`, `2024-12-14 00:00:00` | Raw values, like MinerU |
 | Formulas | Stored value (`2003`); none stored → empty | Stored value; none stored → empty | **Formula text** (`=SUM(B2:B4)`): the value is lost |
 | Merged cells | Value repeated in every cell | HTML table with `colspan` | One cell (layout, then OCR) |
 | Empty rows | Split the sheet into separate tables | Split it into separate tables; one-cell tables become paragraphs | One table per sheet |
@@ -130,10 +130,12 @@ The Fake engine (testing only) reads every sheet, hidden ones included, as one p
 the header, values shown through `numfmt` as in the baseline. An empty sheet gives an
 `empty_sheet` warning.
 
+**Docling** writes Docling's own cell text (displayed for currency, percent and dates, raw for
+other numbers), a `## Name` heading the adapter adds per sheet, hidden sheets and cell comments;
+details in [docling.md](../engines/docling.md#workbooks-xlsx).
+
 Planned adapters (decided 2026-12-18, not yet built):
 
-- **Docling:** its own displayed text; the adapter exports the invisible layer so hidden sheets
-  are kept.
 - **MinerU:** the adapter maps pages back to sheets by name (MinerU's page index skips hidden
   sheets) and rewrites table cells to displayed text, matched by sheet and cell order. A
   mismatch is reported, never guessed. Each hidden sheet MinerU drops is a finding.
