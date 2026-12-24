@@ -29,6 +29,10 @@ tagged version as the release notes.
   removed and delimiter rows become `|---|` with their alignment kept, a verified change. On
   spreadsheets this saves 5–20 % of the estimated tokens. Inline code and math spans in tables
   are now found cell by cell.
+- A calmer Convert screen: supported formats are listed behind an info button next to the title,
+  file sizes are gone, and a queued job shows its engine and profile, with the date and the other
+  conversion settings behind an info button.
+- The Dashboard is hidden from the sidebar for now.
 
 ### Fixed
 

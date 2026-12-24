@@ -2,7 +2,6 @@ import {
   ClipboardCheck,
   Columns2,
   FileInput,
-  LayoutDashboard,
   Settings,
   SlidersHorizontal,
   type LucideIcon,
@@ -16,9 +15,8 @@ export interface ScreenInfo {
   icon: LucideIcon;
 }
 
-/** The main screens, top of the sidebar. */
+/** The main screens, top of the sidebar. The Dashboard is hidden for now: `App` still renders it. */
 export const SCREENS: ScreenInfo[] = [
-  { id: "dashboard", title: "Dashboard", icon: LayoutDashboard },
   { id: "explorer", title: "Convert", icon: FileInput },
   { id: "conversion", title: "Conversion Settings", icon: SlidersHorizontal },
   { id: "preview", title: "Preview & Validate", icon: Columns2 },

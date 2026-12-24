@@ -31,6 +31,11 @@ export function formatNames(formats: readonly FormatInfo[] | null, conjunction =
   return names.length ? `${names.join(", ")} ${conjunction} ${last}` : last;
 }
 
+/** Every extension the formats have, for a list: `.pdf, .docx, .xlsx, .xlsm`. */
+export function extensionList(formats: readonly FormatInfo[]): string {
+  return formats.flatMap((f) => f.extensions).join(", ");
+}
+
 /**
  * A file dialog filter for every listed format, or `undefined` (no filter) while the list
  * is not loaded. Extensions are given in both cases: some dialogs match them exactly.

@@ -29,7 +29,7 @@ is not measured anywhere yet.
 - The default tokenizer is a setting (`tokens.tokenizer`) and a job option
   (`JobOptions.tokenizer`, `convert --tokenizer`).
 - **UI**: Settings lists the tokenizers (state, license, source) with Download/Remove and
-  picks the default (only downloaded ones). The Dashboard's "Estimated tokens saved" card shows
+  picks the default (only downloaded ones). The Dashboard (hidden from the sidebar for now) has an "Estimated tokens saved" card:
   the history totals of the default tokenizer, else of the one that counted the most files.
   The Preview shows a file's converted → exported tokens, saved, and the PDF text layer; when the
   default tokenizer cannot count it uses `approx` and says so. The Quality Report has a token

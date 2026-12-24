@@ -18,15 +18,18 @@ import {
   call,
   describeError,
   type ApiClient,
+  type ImageMode,
   type Job,
   type JobFile,
   type JobFileStatus,
   type JobStatus,
+  type OcrMode,
   type PageUnit,
 } from "@/api/client";
 import { useFormats } from "@/api/useFormats";
 import { resultLabel } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
+import { InfoPopover } from "@/components/InfoPopover";
 import { QualityBadge } from "@/components/QualityBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -39,7 +42,7 @@ import { baseName, formatDuration, plural, unitCount, unitTotals } from "@/lib/f
 import { formatOfPath } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 
-import { PROFILE_LABELS } from "./ConversionScreen";
+import { OPTIMIZATION_MODES, PROFILE_LABELS } from "./ConversionScreen";
 
 const JOB_STATUS: Record<JobStatus, { label: string; className: string }> = {
   queued: { label: "queued", className: "bg-secondary text-secondary-foreground" },
@@ -172,15 +175,14 @@ function JobCard({
             </Button>
           )}
         </div>
-        <span className="truncate text-xs text-muted-foreground">
-          {options.engine}
-          {options.fallback_engines.length > 0 &&
-            ` (fallback: ${options.fallback_engines.join(", ")})`}
-          {" · "}
-          {PROFILE_LABELS[options.convert.profile]}
-          {" · "}
-          {formatTime(job.created_at)}
-        </span>
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {options.engine}
+            {" · "}
+            {PROFILE_LABELS[options.convert.profile]}
+          </span>
+          <JobInfo job={job} />
+        </div>
       </CardHeader>
       <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 px-3 text-sm">
         <div className="flex items-center gap-3">
@@ -248,7 +250,7 @@ function JobCard({
           size="xs"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
-          className="-ml-1.5 w-fit text-muted-foreground"
+          className="-mx-1.5 justify-start text-muted-foreground"
         >
           <Chevron className="size-3.5" />
           Files
@@ -262,6 +264,39 @@ function JobCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+const OCR_LABELS: Record<OcrMode, string> = { auto: "Automatic", force: "Always", off: "Never" };
+
+const IMAGE_LABELS: Record<ImageMode, string> = {
+  files: "Image files",
+  placeholder: "Placeholders",
+  off: "Leave out",
+};
+
+/** When the job was created and the settings it converts with. */
+function JobInfo({ job }: { job: Job }) {
+  const { convert, fallback_engines: fallbacks, optimization } = job.options;
+  const rows: [string, string][] = [
+    ["Optimization", OPTIMIZATION_MODES[optimization].label],
+    ["OCR", OCR_LABELS[convert.ocr]],
+    ["Images", IMAGE_LABELS[convert.images]],
+    ["Device", convert.device === "auto" ? "Automatic" : convert.device.toUpperCase()],
+  ];
+  if (fallbacks.length > 0) rows.push(["Fallback", fallbacks.join(", ")]);
+  return (
+    <InfoPopover label="Job details" className="w-64 p-3 text-xs">
+      <p className="text-sm font-medium">{formatTime(job.created_at)}</p>
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+        {rows.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="text-right">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </InfoPopover>
   );
 }
 
@@ -429,9 +464,5 @@ function FileRow({
 }
 
 function formatTime(iso: string): string {
-  const date = new Date(iso);
-  const sameDay = date.toDateString() === new Date().toDateString();
-  return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

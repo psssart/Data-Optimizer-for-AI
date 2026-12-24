@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   Download,
-  Info,
   Loader2,
   Pencil,
   Plus,
@@ -24,6 +23,7 @@ import { useTokenizers } from "@/api/useTokenizers";
 import { useSettingsAutosave } from "@/api/useSettingsAutosave";
 import { useBackend } from "@/backend/BackendContext";
 import { Disclosure } from "@/components/Disclosure";
+import { InfoPopover } from "@/components/InfoPopover";
 import { SaveStatus } from "@/components/SaveStatus";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,7 +40,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import {
   configOf,
@@ -292,31 +291,24 @@ function TokenizerRow({
 /** Tips for writing a prompt and what the default one does. */
 function PromptTips() {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-6" aria-label="Prompt tips">
-          <Info className="size-4 text-muted-foreground" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-96 text-sm">
-        <p className="font-medium">The default prompt</p>
-        <p className="mt-1 text-muted-foreground">
-          Shortens each paragraph by cutting filler and redundancy while keeping facts, numbers,
-          terms and qualifiers like “most” or “may” exactly. Markers like ⟦0⟧ stand for code,
-          formulas and links and must come back unchanged.
-        </p>
-        <p className="mt-3 font-medium">Writing your own</p>
-        <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
-          <li>Start from the default and change one thing at a time.</li>
-          <li>Keep the rule about ⟦0⟧ markers, or rewrites will be rejected.</li>
-          <li>Say what must not change, not only what to cut.</li>
-          <li>
-            Short concrete examples work better than long rule lists, especially for small models.
-          </li>
-          <li>Run a test file after editing and compare with the previous result.</li>
-        </ul>
-      </PopoverContent>
-    </Popover>
+    <InfoPopover label="Prompt tips" className="w-96 text-sm">
+      <p className="font-medium">The default prompt</p>
+      <p className="mt-1 text-muted-foreground">
+        Shortens each paragraph by cutting filler and redundancy while keeping facts, numbers, terms
+        and qualifiers like “most” or “may” exactly. Markers like ⟦0⟧ stand for code, formulas and
+        links and must come back unchanged.
+      </p>
+      <p className="mt-3 font-medium">Writing your own</p>
+      <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+        <li>Start from the default and change one thing at a time.</li>
+        <li>Keep the rule about ⟦0⟧ markers, or rewrites will be rejected.</li>
+        <li>Say what must not change, not only what to cut.</li>
+        <li>
+          Short concrete examples work better than long rule lists, especially for small models.
+        </li>
+        <li>Run a test file after editing and compare with the previous result.</li>
+      </ul>
+    </InfoPopover>
   );
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  extensionList,
   fileCountText,
   formatNames,
   formatOfPath,
@@ -28,6 +29,11 @@ describe("source formats", () => {
     expect(formatNames(FORMATS.slice(0, 1))).toBe("PDF");
     expect(formatNames(FORMATS.slice(0, 2), "and")).toBe("PDF and PowerPoint");
     expect(formatNames(null)).toBe("document");
+  });
+
+  it("lists every extension", () => {
+    expect(extensionList(FORMATS)).toBe(FORMATS.flatMap((f) => f.extensions).join(", "));
+    expect(extensionList(FORMATS.slice(0, 2))).toBe(".pdf, .pptx");
   });
 
   it("builds a file dialog filter from the list", () => {

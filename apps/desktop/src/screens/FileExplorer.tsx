@@ -35,6 +35,7 @@ import { useEngines } from "@/api/useEngines";
 import { useFormats } from "@/api/useFormats";
 import { useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
+import { InfoPopover } from "@/components/InfoPopover";
 import { QualityBadge } from "@/components/QualityBadge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -52,8 +53,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { engineSettingsFor } from "@/lib/engineSettings";
-import { baseName, humanSize, plural, suggestOutputDir } from "@/lib/format";
-import { fileCountText, formatNames, pickerFilters } from "@/lib/formats";
+import { baseName, plural, suggestOutputDir } from "@/lib/format";
+import { extensionList, fileCountText, pickerFilters } from "@/lib/formats";
 import { freshness } from "@/lib/preview";
 import { buildTree, countDirs, filePaths, type TreeDir, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
@@ -140,7 +141,6 @@ export function FileExplorer({
   // Installed or not is enough for the picker: no engine process is started here.
   const engines = useEngines(client, { probe: false });
   const formats = useFormats(client);
-  const kinds = formatNames(formats);
   const converter = useConverter(client, manifest, state.scanInput, engines.engines);
   const canConvert =
     !!converter.engine &&
@@ -185,7 +185,7 @@ export function FileExplorer({
         which === "folder"
           ? "Select a folder with documents"
           : which === "file"
-            ? `Select a ${kinds} file`
+            ? "Select a file"
             : "Select the output folder",
       filters: which === "file" ? pickerFilters(formats) : undefined,
     });
@@ -198,7 +198,17 @@ export function FileExplorer({
 
   return (
     <div className="flex flex-col gap-4">
-      <ScreenHeader title="Convert" />
+      <ScreenHeader
+        title="Convert"
+        info={
+          formats && (
+            <InfoPopover label="Supported formats" className="w-auto max-w-72 text-sm">
+              <p className="font-medium">Supported formats</p>
+              <p className="mt-1 text-muted-foreground">{extensionList(formats)}</p>
+            </InfoPopover>
+          )
+        }
+      />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <Card
@@ -214,7 +224,7 @@ export function FileExplorer({
                   <Input
                     id="input-path"
                     value={input}
-                    placeholder={`A folder or a ${kinds} file, or drop one here`}
+                    placeholder="A folder or file"
                     spellCheck={false}
                     onChange={(e) => setInput(e.target.value)}
                     className="font-mono text-sm"
@@ -223,11 +233,7 @@ export function FileExplorer({
                     <FolderOpen />
                     Folder
                   </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => pick("file")}
-                    title={`Choose a ${kinds} file`}
-                  >
+                  <Button variant="outline" onClick={() => pick("file")} title="Choose a file">
                     <FileText />
                     File
                   </Button>
@@ -266,7 +272,7 @@ export function FileExplorer({
             {dragging && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/90 text-sm font-medium text-primary">
                 <Upload className="mr-2 size-4" />
-                Drop a {kinds} file or a folder to scan it
+                Drop a folder or file
               </div>
             )}
           </Card>
@@ -292,7 +298,7 @@ export function FileExplorer({
               <span className="flex size-10 items-center justify-center rounded-full bg-background shadow-sm">
                 <Upload className="size-5" />
               </span>
-              <span className="font-medium">Drop a {kinds} file or a folder here</span>
+              <span className="font-medium">Drop a folder or file</span>
               <span className="text-xs text-muted-foreground">or click to choose a folder</span>
             </button>
           )}
@@ -498,7 +504,6 @@ function ScanResult({
     [manifest.links],
   );
   const tree = useMemo(() => buildTree(entries, (e) => e.relative_path), [entries]);
-  const totalSize = entries.reduce((sum, e) => sum + e.size_bytes, 0);
   const collisions = entries.filter((e) => (e.issues ?? []).includes("output_collision")).length;
 
   return (
@@ -511,7 +516,6 @@ function ScanResult({
           )}
         </Badge>
         <Badge variant="secondary">{plural(countDirs(tree), "folder")}</Badge>
-        <Badge variant="secondary">{humanSize(totalSize)}</Badge>
         {collisions > 0 && (
           <Badge variant="destructive">{plural(collisions, "output collision")}</Badge>
         )}
@@ -554,7 +558,7 @@ function ScanResult({
         </CardHeader>
         <CardContent>
           {entries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No {formatNames(formats)} files found.</p>
+            <p className="text-sm text-muted-foreground">No supported files found.</p>
           ) : (
             <ul role="tree" className="text-sm">
               {tree.children.map((node) => (
@@ -812,14 +816,11 @@ function FileRow({
           Preview
         </Button>
       )}
-      <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-        {humanSize(entry.size_bytes)}
-      </span>
       {outputs.onConvert && (
         <Button
           variant="ghost"
           size="icon"
-          className="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          className="ml-auto size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
           title={`Convert ${name}`}
           aria-label={`Convert ${name}`}
           onClick={() => outputs.onConvert?.(entry.relative_path)}
