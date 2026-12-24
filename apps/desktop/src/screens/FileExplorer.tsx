@@ -332,7 +332,7 @@ export function FileExplorer({
             />
           )}
         </div>
-        <aside className="lg:sticky lg:top-0 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
+        <aside className="min-w-0 lg:sticky lg:top-0 lg:max-h-[calc(100vh-4rem)] lg:overflow-x-hidden lg:overflow-y-auto">
           <QueuePanel onPreview={onPreview} />
         </aside>
       </div>

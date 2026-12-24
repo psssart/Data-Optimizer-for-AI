@@ -64,7 +64,8 @@ export function QueuePanel({
   const active = jobs.filter((j) => isActive(j.status)).length;
 
   return (
-    <section className="flex min-w-0 flex-col gap-3">
+    // Paths in messages have no spaces (nor, on Windows, any place to break): they wrap anywhere.
+    <section className="flex min-w-0 flex-col gap-3 wrap-anywhere">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">Queue</h2>
         {client && connection !== "open" && (
@@ -136,7 +137,7 @@ function JobCard({
 
   return (
     <Card className="min-w-0 gap-2 py-3">
-      <CardHeader className="grid gap-1 px-3">
+      <CardHeader className="grid grid-cols-[minmax(0,1fr)] gap-1 px-3">
         <div className="flex items-center gap-2">
           <Badge className={status.className}>
             {job.cancel_requested && active ? "cancelling…" : status.label}
@@ -196,7 +197,10 @@ function JobCard({
             {job.current.engine_id && job.current.engine_id !== options.engine && (
               <Badge variant="outline">{job.current.engine_id}</Badge>
             )}
-            <span className="ml-auto shrink-0 tabular-nums">
+            <span
+              className="ml-auto max-w-3/5 shrink-0 truncate tabular-nums"
+              title={job.current.total ? undefined : (job.current.message ?? undefined)}
+            >
               {job.current.total
                 ? `page ${job.current.current} / ${job.current.total}`
                 : (job.current.message ?? "")}
@@ -351,7 +355,7 @@ function FileRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="grid min-w-0 gap-0.5 rounded px-1 py-0.5 hover:bg-muted">
+    <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 rounded px-1 py-0.5 hover:bg-muted">
       <div className="flex min-w-0 items-center gap-2">
         {FILE_ICONS[file.status]}
         <span
@@ -390,12 +394,10 @@ function FileRow({
         </div>
       )}
       {result?.skip_reason && (
-        <p className="pl-6 break-words text-muted-foreground">
-          Skipped: {skipText(result.skip_reason)}
-        </p>
+        <p className="pl-6 text-muted-foreground">Skipped: {skipText(result.skip_reason)}</p>
       )}
       {result?.error && (
-        <details className="pl-6 break-words text-destructive">
+        <details className="pl-6 text-destructive">
           <summary className="cursor-pointer">
             {result.error.stage}: {result.error.message}
           </summary>
@@ -407,7 +409,7 @@ function FileRow({
         </details>
       )}
       {warnings > 0 && (
-        <details className="pl-6 break-words text-amber-700 dark:text-amber-400">
+        <details className="pl-6 text-amber-700 dark:text-amber-400">
           <summary className="cursor-pointer">Warnings</summary>
           <ul className="mt-1 list-disc pl-4">
             {result?.warnings.map((w, i) => (

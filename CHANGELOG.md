@@ -30,6 +30,11 @@ tagged version as the release notes.
   spreadsheets this saves 5–20 % of the estimated tokens. Inline code and math spans in tables
   are now found cell by cell.
 
+### Fixed
+
+- The queue on the Convert screen no longer scrolls sideways: long folder names and progress
+  messages are cut short, and paths in errors and warnings wrap.
+
 ## [0.2.0] - 2026-12-14
 
 Word and PowerPoint input next to PDF, extracted images in the Markdown, and settings per engine.
