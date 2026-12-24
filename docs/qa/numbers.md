@@ -19,6 +19,13 @@ digit leaves every word in place, so text coverage cannot see it.
   as axis labels. On a page where the engine kept a picture, missing ones count as
   `numbers_in_charts` (a `pass` note, not missing); where it kept none, they stay missing and are
   reported as one `chart_labels_missing` finding (the chart may be lost).
+- Workbooks (`xlsx_text`): the sheet text shows cells as Excel displays them, while some engines
+  write the stored value. A number still missing is found by value when a Markdown number left
+  over from the counting rounds to it at its own decimal places (half up): `569108.1000000001`
+  is `569108.10`, `247` is `247.000`, `-42.5` is `(42.50)`, the mantissa `1.234567890123457` is
+  `1.23456789012346`. Fewer decimals than the sheet shows (`158.57` for `158.571`) do not match.
+  They count as found and as `numbers_by_value`, listed in one `pass` note with up to three
+  examples.
 - Per page: `fail` with 5+ missing numbers that are over 20% of the page's numbers, `warn` with
   any. Findings: `missing_number` with an excerpt (`[140]` marks it), `number_changed` when the
   page's Markdown has an unexpected number one digit, swap or insertion away (a likely misread),

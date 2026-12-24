@@ -4,7 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from dataopt.engine_sdk import ConversionProfile, ConvertOptions, OcrMode
-from dataopt.engines.marker.options import DEFAULT_PDFTEXT_WORKERS, InvalidOptions, resolve_settings
+from dataopt.engines.marker.options import (
+    DEFAULT_MAX_CELLS,
+    DEFAULT_PDFTEXT_WORKERS,
+    InvalidOptions,
+    resolve_settings,
+)
 
 
 @pytest.mark.parametrize(
@@ -21,7 +26,7 @@ def test_profiles(profile: ConversionProfile, mode: str) -> None:
     assert settings.mode == mode and not settings.force_ocr
     assert settings.uses_vlm == (mode == "balanced")
     assert settings.pdftext_workers == DEFAULT_PDFTEXT_WORKERS and settings.device == "auto"
-    assert settings.llama_server is None
+    assert settings.llama_server is None and settings.max_cells == DEFAULT_MAX_CELLS == 20_000
 
 
 def test_ocr_modes() -> None:
@@ -38,12 +43,14 @@ def test_overrides() -> None:
                 "mode": "vllm",
                 "llama_server": "/opt/llama-server",
                 "pdftext_workers": 1,
+                "max_cells": 500,
             },
         )
     )
     assert settings.mode == "vllm" and settings.force_ocr and settings.uses_vlm
     assert settings.llama_server == "/opt/llama-server"
     assert settings.pdftext_workers == 1 and settings.device == "cpu"
+    assert settings.max_cells == 500
 
 
 @pytest.mark.parametrize("device", ["cuda", "mps", "gpu"])
@@ -59,6 +66,7 @@ def test_invalid_options() -> None:
     for bad in (
         {"mode": "no_ocr"},
         {"pdftext_workers": 0},
+        {"max_cells": 0},
         {"llama_server": ""},
         {"use_llm": True},
     ):

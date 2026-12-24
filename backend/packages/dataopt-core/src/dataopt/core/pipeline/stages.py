@@ -21,7 +21,12 @@ from dataopt.core.engines.manager import UnknownEngineError
 from dataopt.core.engines.registry import ENGINE_SPECS
 from dataopt.core.formats import SourceFormat, inspect_document
 from dataopt.core.fsutil import atomic_write_bytes, atomic_write_text
-from dataopt.core.inspection import BaselineSource, InspectionResult, InspectionStatus
+from dataopt.core.inspection import (
+    BaselineSource,
+    DocumentProperties,
+    InspectionResult,
+    InspectionStatus,
+)
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry
 from dataopt.core.optimize import (
     OptimizationMode,
@@ -383,6 +388,27 @@ TRACKED_CHANGES_WARNING = PipelineWarning(
     "were accepted (insertions kept, deletions left out); the engine may have read them "
     "differently. Accept or reject them in Word to be sure.",
 )
+
+
+def formulas_without_value_warning(props: DocumentProperties) -> PipelineWarning | None:
+    """A warning for a workbook with formulas saved without a computed value, or ``None``.
+
+    A program that writes workbooks without calculating them (a script, a converter)
+    leaves only the formula: neither the baseline nor the engines have a value to read.
+    """
+    sheets = [p.sheet for p in props.pages if p.sheet and p.sheet.formulas_without_value]
+    if not sheets:
+        return None
+    count = sum(sheet.formulas_without_value for sheet in sheets)
+    names = ", ".join(sheet.name for sheet in sheets)
+    return PipelineWarning(
+        code="formulas_without_value",
+        message=f"{count} formula{'s' if count != 1 else ''} in the workbook "
+        f"({'sheet' if len(sheets) == 1 else 'sheets'} {names}) "
+        f"{'were' if count != 1 else 'was'} saved without a computed value, so "
+        f"{'those cells are' if count != 1 else 'that cell is'} empty in the output and "
+        "can't be checked. Open the workbook in Excel and save it to store the values.",
+    )
 
 
 def whole_file_options(

@@ -28,6 +28,7 @@ from dataopt.engines.marker.engine import (
     MarkerEngine,
     _bbox,
     _check_pdf,
+    _draw_sheets,
     _environment,
     _hidden_warning,
     _llama_server,
@@ -60,11 +61,11 @@ def test_info_without_marker() -> None:
     assert info.problems == ["The marker-pdf package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx", "docx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
-    request = ConvertRequest(input_path=tmp_path / "a.xlsx", workdir=tmp_path, source_format="xlsx")
+    request = ConvertRequest(input_path=tmp_path / "a.html", workdir=tmp_path, source_format="html")
     with pytest.raises(EngineError) as caught:
         MarkerEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert caught.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -190,19 +191,19 @@ def test_page_range(tmp_path: Path) -> None:
 def test_pages_of_a_presentation() -> None:
     pdf = _Pages()
     assert pdf.unit == "page" and not pdf.is_presentation and pdf.has_boxes
-    assert pdf.number(4) == 5 and pdf.layer(4) is None and pdf.slides() == []
+    assert pdf.number(4) == 5 and pdf.layer(4) is None and pdf.units() == []
     slides = _Pages(
         [
-            PageOrigin(slide=2),
-            PageOrigin(slide=2),  # the slide went on over a second page
-            PageOrigin(slide=2, notes=True),
-            PageOrigin(slide=5, hidden=True),
-            PageOrigin(slide=5, notes=True, hidden=True),
+            PageOrigin(unit=2),
+            PageOrigin(unit=2),  # the slide went on over a second page
+            PageOrigin(unit=2, notes=True),
+            PageOrigin(unit=5, hidden=True),
+            PageOrigin(unit=5, notes=True, hidden=True),
         ]
     )
     assert slides.unit == "slide" and slides.is_presentation and not slides.has_boxes
     assert [slides.number(page) for page in range(5)] == [2, 2, 2, 5, 5]
-    assert slides.slides() == [2, 5]
+    assert slides.units() == [2, 5]
     assert [slides.layer(page) for page in range(5)] == [
         None,
         None,
@@ -210,6 +211,37 @@ def test_pages_of_a_presentation() -> None:
         "invisible",
         "notes",
     ]
+
+
+def test_pages_of_a_workbook() -> None:
+    sheets = _Pages(
+        [
+            PageOrigin(unit=1),
+            PageOrigin(unit=1),  # the sheet went on over a second page
+            PageOrigin(unit=2, hidden=True),
+            PageOrigin(unit=4),  # an empty or chart sheet still has its page
+        ],
+        unit="sheet",
+    )
+    assert sheets.unit == "sheet" and sheets.is_presentation and not sheets.has_boxes
+    assert [sheets.number(page) for page in range(4)] == [1, 1, 2, 4]
+    assert sheets.units() == [1, 2, 4]
+    assert [sheets.layer(page) for page in range(4)] == [None, None, "invisible", None]
+
+
+def test_too_many_cells_for_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataopt.engines.marker import workbook
+
+    def too_many(*args: object, **kwargs: object) -> None:
+        raise workbook.TooManyCells(25_000, 20_000)
+
+    monkeypatch.setattr(workbook, "draw_sheets", too_many)
+    with pytest.raises(EngineError) as caught:
+        _draw_sheets(object(), tmp_path / "s.pdf", None, resolve_settings(ConvertOptions()))
+    # Unsupported, so the pipeline's fallback engine takes the workbook.
+    assert caught.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+    assert "25,000 cells" in caught.value.message and "20,000" in caught.value.message
+    assert "max_cells" in caught.value.message
 
 
 def test_processor_label() -> None:
@@ -238,7 +270,7 @@ def test_write_assets(tmp_path: Path) -> None:
         ("_page_2_Picture_1.jpeg", 7),
     ]
     assert (tmp_path / "_page_2_Picture_1.jpeg").is_file()
-    slides = _Pages([PageOrigin(slide=4)])
+    slides = _Pages([PageOrigin(unit=4)])
     [asset] = _write_assets({"_page_0_Picture_0.jpeg": image}, {}, tmp_path, slides)
     assert asset.page == 4
     for unsafe in ("../x.jpeg", "/abs.jpeg"):

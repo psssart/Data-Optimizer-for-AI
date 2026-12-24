@@ -4,7 +4,9 @@ Each non-empty text line becomes a block (``# `` lines become headings), so test
 real page references from real PDFs. Presentations (.pptx) work the same way: each
 paragraph of a slide becomes a block (slide titles become headings), notes included, and
 the slide number is the page. A Word document (.docx) is one page: its paragraphs,
-headings, tables (as Markdown tables), text boxes and notes, see ``docx``. ``fake-alt``
+headings, tables (as Markdown tables), text boxes and notes, see ``docx``. A workbook
+(.xlsx, .xlsm) gives a page per sheet: its name as a heading and its cells as a Markdown
+table, shown as Excel shows them, see ``xlsx``. ``fake-alt``
 reads PDF only, so tests can exercise engines that cannot read a file's format.
 ``engine_options`` switch on failure modes the application must handle: slow pages,
 errors, crashes, stray stdout output, ignored cancellation.
@@ -49,6 +51,7 @@ from dataopt.engine_sdk import (
 from dataopt.engines.fake.docx import TextBlock, read_document
 from dataopt.engines.fake.ooxml import PackageError
 from dataopt.engines.fake.pptx import SlideText, read_slides
+from dataopt.engines.fake.xlsx import SheetText, read_sheets
 
 ENGINE_ID = "fake"
 ALT_ENGINE_ID = "fake-alt"
@@ -86,7 +89,7 @@ def _version() -> str:
 class FakeEngine(ConversionEngine):
     id = ENGINE_ID
     name = "Fake (testing only)"
-    formats: tuple[str, ...] = ("pdf", "pptx", "docx")
+    formats: tuple[str, ...] = ("pdf", "pptx", "docx", "xlsx")
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(
@@ -239,10 +242,25 @@ def _open_docx(request: ConvertRequest) -> PageReader:
     return 1, lambda number, start: _document_blocks(blocks, number, start), _noop
 
 
+def _open_xlsx(request: ConvertRequest) -> PageReader:
+    try:
+        sheets = read_sheets(request.input_path)
+    except PackageError as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable Excel workbook: {exc}"
+        ) from exc
+    return (
+        len(sheets),
+        lambda number, start: _sheet_blocks(sheets[number - 1], number, start),
+        _noop,
+    )
+
+
 _OPENERS: dict[str, Callable[[ConvertRequest], PageReader]] = {
     "pdf": _open_pdf,
     "pptx": _open_pptx,
     "docx": _open_docx,
+    "xlsx": _open_xlsx,
 }
 _EMPTY_PAGE = {
     "pdf": EngineWarning(
@@ -250,6 +268,7 @@ _EMPTY_PAGE = {
     ),
     "pptx": EngineWarning(code="empty_slide", message="Slide has no text."),
     "docx": EngineWarning(code="empty_document", message="Document has no text."),
+    "xlsx": EngineWarning(code="empty_sheet", message="Sheet has no values."),
 }
 
 
@@ -266,6 +285,19 @@ def _slide_blocks(slide: SlideText, page: int, start: int) -> list[Block]:
         block_id = f"b{start + len(blocks)}"
         blocks.append(Block(id=block_id, type=BlockType.PARAGRAPH, page=page, text=line))
     return blocks
+
+
+def _sheet_blocks(sheet: SheetText, page: int, start: int) -> list[Block]:
+    """The sheet's name as a heading, then its rows as a table (none when it is empty)."""
+    if not sheet.rows:
+        return []
+    rows = [[cell.replace("|", "\\|") for cell in row] for row in sheet.rows]
+    lines = ["| " + " | ".join(row) + " |" for row in rows]
+    lines.insert(1, "|" + " --- |" * len(rows[0]))
+    return [
+        Block(id=f"b{start}", type=BlockType.HEADING, page=page, text=f"## {sheet.name}", level=2),
+        Block(id=f"b{start + 1}", type=BlockType.TABLE, page=page, text="\n".join(lines)),
+    ]
 
 
 def _document_blocks(blocks: list[TextBlock], page: int, start: int) -> list[Block]:

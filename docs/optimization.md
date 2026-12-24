@@ -10,10 +10,22 @@ Markdown, the engine's own output.
 - **Lossless formatting** (`lossless.py`), rules in the order they are applied:
   `byte_order_mark`, `line_endings` (CRLF/CR → LF), `heading_spacing` (one space after `#`),
   `trailing_whitespace` (except hard line breaks, indented code and inline spans that continue
-  on the next line), `blank_lines` (runs → one), `block_spacing` (a blank line around headings
-  and column-0 code fences, which end a paragraph anyway), `edge_blank_lines`,
-  `final_newline`. Never touched: code, mathematics, HTML blocks, inline code and math spans
-  (`structure.py`), list markers, tables, any non-whitespace character.
+  on the next line), `table_padding`, `table_delimiter`, `blank_lines` (runs → one),
+  `block_spacing` (a blank line around headings and column-0 code fences, which end a
+  paragraph anyway), `edge_blank_lines`, `final_newline`. Never touched: code, mathematics,
+  HTML blocks, inline code and math spans (`structure.py`), list markers, the text of table
+  cells, any other non-whitespace character.
+- **Tables** (pipe tables as GFM reads them: a header row, a delimiter row with as many cells,
+  then rows; every row must start and end with `|`, so tables in quotes, indented or without
+  outer pipes are left alone). `table_padding` removes the spaces and tabs around each cell
+  (`|  Tea | 3 |` → `|Tea|3|`; a cell ending in an unescaped backslash keeps one space so it
+  does not escape the pipe), one change per table counting its rows. `table_delimiter` writes
+  the delimiter row as three dashes per cell with its colons (`|:------|-----:|` →
+  `|:---|---:|`); one dash would be a little shorter, but some Markdown readers need three.
+  Inline code and math spans in a table are looked for cell by cell, as GFM splits the row
+  first, so a `$` in one cell no longer protects the cells after it. Measured with
+  `o200k_base` (i7-11700KF, WSL2): cells without spaces cost about 11 % fewer tokens than
+  `| a | b |` on sheet tables. Savings are in [formats/xlsx.md](formats/xlsx.md#optimization).
 - **Rule-based** (`rules.py`): `heading_levels` (a heading more than one level below its parent
   is raised to close the gap; top-level headings keep their level; only the `#` count changes),
   `repeated_header_footer`, then every lossless rule. Header/footer candidates are the first and
@@ -30,9 +42,10 @@ Markdown, the engine's own output.
   Change line numbers always refer to `raw.md`.
 - **Verification** (`verify`), independent of the rules: the non-whitespace characters and the
   text of every protected part (`analyse().protected`) must be equal before and after. Content
-  changes carry an `effect` (`remove_line`, `heading_level`; formatting is `format`): each is
-  checked against `raw.md` (its `before` must be that line, the line must not be protected, a
-  heading change may only change the `#` count), applied to `raw.md`, and the comparison is made
+  changes carry an `effect` (`remove_line`, `heading_level`, `table_delimiter`; formatting is
+  `format`): each is checked against `raw.md` (its `before` must be that line, the line must
+  not be protected, a heading change may only change the `#` count, a delimiter change must
+  be on a table's delimiter row and keep its cells and alignment), applied to `raw.md`, and the comparison is made
   against that. A result that fails is discarded (no `optimized.md`), recorded as `failed` and
   the raw Markdown exported.
 - **Record** (`OptimizationRecord`): mode, optimizer version, time, SHA-256 of `raw.md` and of

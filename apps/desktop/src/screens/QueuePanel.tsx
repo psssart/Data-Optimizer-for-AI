@@ -218,8 +218,8 @@ function JobCard({
             label="used a fallback engine"
             className="text-amber-600 dark:text-amber-400"
           />
-          {(s.pages > 0 || s.slides > 0) && (
-            <span className="text-muted-foreground">{unitTotals(s.pages, s.slides)}</span>
+          {(s.pages > 0 || s.slides > 0 || s.sheets > 0) && (
+            <span className="text-muted-foreground">{unitTotals(s.pages, s.slides, s.sheets)}</span>
           )}
           {job.finished_at && job.started_at && (
             <span className="text-muted-foreground">

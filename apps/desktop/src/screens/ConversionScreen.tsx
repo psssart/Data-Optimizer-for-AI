@@ -80,7 +80,8 @@ export const OPTIMIZATION_MODES: Record<OptimizationMode, { label: string; hint:
   lossless: {
     label: "Lossless formatting",
     hint:
-      "Whitespace, line endings and heading markers only; code and mathematics untouched. " +
+      "Whitespace, line endings, heading markers and table padding only; code and " +
+      "mathematics untouched. " +
       "Every result is verified and every change recorded; the raw output is always kept.",
   },
   rules: {

@@ -247,6 +247,7 @@ class JobStore:
             cancelled=counts.get(FileStatus.CANCELLED.value, 0),
             pages_converted=units.pages,
             slides_converted=units.slides,
+            sheets_converted=units.sheets,
             tokens=[
                 TokenTotals(
                     tokenizer=tokenizer,

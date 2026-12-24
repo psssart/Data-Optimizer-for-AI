@@ -2,14 +2,15 @@
 
 The formats the app converts are registered in `dataopt.core.formats`, and nowhere else in the
 core or the desktop app names one. One format's own rules (what its baseline holds, how it is
-inspected) are in its own file here: [pptx.md](pptx.md), [docx.md](docx.md).
+inspected) are in its own file here: [pptx.md](pptx.md), [docx.md](docx.md),
+[xlsx.md](xlsx.md).
 
 ## The registry
 
 A `SourceFormat` has:
 
 - `id`: stable, e.g. `pdf`. Engines list the ids they read in `Capabilities.formats`.
-- `name`, shown to people (`PDF`, `PowerPoint`, `Word`).
+- `name`, shown to people (`PDF`, `PowerPoint`, `Word`, `Excel`).
 - `extensions`: lower case with the dot; matched in any letter case.
 - `media_type`.
 - `unit`: what its numbered units are called (see below).
@@ -25,20 +26,21 @@ Adding a format means registering it with an inspector and teaching engines to d
 
 ## Office Open XML
 
-Office formats (`.pptx`, `.docx`) are zip packages of XML parts. Their inspectors share
+Office formats (`.pptx`, `.docx`, `.xlsx`) are zip packages of XML parts. Their inspectors share
 `dataopt.core.ooxml`, which reads them with the standard library only:
 
 - `inspect_package` opens the file and turns every failure into a failed inspection, worded
   from the format's `PackageKind` ("Not a valid Word document: ..."). An OLE compound file is
   reported as password protected when it holds `EncryptionInfo`, otherwise as a legacy binary
-  file (`.ppt`, `.doc`) to save again in the new format.
-- `parse` refuses a part over 64 MiB (`MAX_PART_BYTES`) and any DTD or entity declaration,
-  which Office never writes, so a crafted file can't expand entities.
+  file (`.ppt`, `.doc`, `.xls`) to save again in the new format.
+- `read_part` refuses a part over 64 MiB (`MAX_PART_BYTES`) and any DTD or entity declaration,
+  which Office never writes, so a crafted file can't expand entities. `parse` reads a part with
+  it into one tree; a large part (a worksheet) is parsed as a stream from its bytes instead.
 - `main_part`, `related_part` and `relationships` follow the package's relationships; external
   targets are ignored.
 - `metadata` reads the core properties (title, author, dates) under the keys PDFs use.
 
-Engines can't import the core, so the Fake engine keeps its own small reader of both formats
+Engines can't import the core, so the Fake engine keeps its own small reader of these formats
 (`dataopt.engines.fake.ooxml`).
 
 ## Units
@@ -50,6 +52,7 @@ counts:
 |---|---|
 | `page` | A page of a laid-out document (PDF). |
 | `slide` | A slide of a presentation. |
+| `sheet` | A worksheet of a spreadsheet workbook, hidden ones included. |
 | `document` | The whole file is one unit (`page` 1): a format with no stored pages, such as a word-processor document, whose page breaks only exist once an application lays it out. |
 
 A `document` unit is not numbered (`PageUnit.numbered`). Findings name it as "the document"
@@ -57,6 +60,6 @@ instead of "Page 1". The quality report and the desktop app leave out its count,
 and page links.
 
 Totals over many files (a job's summary, the folder quality report, the history stats behind the
-Dashboard) count pages and slides apart (`pages` and `slides`, `UnitTotals` in
-`dataopt.core.formats`), so they read "12 pages, 30 slides". A `document` unit adds to neither:
-the file is already counted as a file.
+Dashboard) count pages, slides and sheets apart (`pages`, `slides` and `sheets`, `UnitTotals` in
+`dataopt.core.formats`), so they read "12 pages, 30 slides, 4 sheets". A `document` unit adds to
+none of them: the file is already counted as a file.

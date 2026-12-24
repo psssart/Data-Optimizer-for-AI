@@ -199,6 +199,35 @@ def test_numbers_in_a_list_are_not_axis_labels() -> None:
     assert result.metrics["numbers_missing"] == 4
 
 
+def test_stored_values_of_a_workbook_match_by_value() -> None:
+    sheet = (
+        "Region\tRevenue\tShare\tMean\tCount\n"
+        "North\t569,108.10\t(42.50)\t158.571\t247.000\n"
+        "Big\t1.23456789012346E+16\t0.10\t158.571\t33"
+    )
+    markdown = (
+        "| Region | Revenue | Share | Mean | Count |\n|---|---|---|---|---|\n"
+        "| North | 569108.1000000001 | -42.5 | 158.5714285714286 | 247 |\n"
+        "| Big | 1.234567890123457e+16 | 0.1 | 158.57 | 34 |\n"
+    )
+    data = replace(_input(markdown, {1: sheet}), source=BaselineSource.XLSX_TEXT)
+    result = _check(data)
+    # 158.57 lost a digit and 34 is another number: both missing, the rest by value.
+    assert result.metrics["numbers_by_value"] == 6
+    assert result.metrics["numbers_missing"] == 2
+    assert [f.code for f in result.findings] == [
+        "missing_number",
+        "missing_number",
+        "numbers_by_value",
+    ]
+    note = result.findings[-1]
+    assert note.status is CheckStatus.PASS
+    assert note.message.startswith("6 numbers on sheet 1 are in the Markdown with more digits")
+    assert "569108.1000000001 for 569108.10" in note.message
+    # Other sources compare digits as they are.
+    assert _check(_input(markdown, {1: sheet})).metrics["numbers_missing"] == 8
+
+
 def test_pages_without_text_layer_are_unverifiable() -> None:
     data = _input(PRICES, {1: PRICES, 2: ""}, without_text={2})
     result = _check(data)

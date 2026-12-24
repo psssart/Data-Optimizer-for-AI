@@ -32,13 +32,18 @@ export function unitCount(count: number, unit: PageUnit): string | null {
 }
 
 /**
- * Pages and slides of many files: `12 pages, 30 slides`, leaving out a kind there is none
- * of (`0 pages` when there is none of either). Word documents have no numbered units.
+ * Pages, slides and sheets of many files: `12 pages, 30 slides, 4 sheets`, leaving out a
+ * kind there is none of (`0 pages` when there is none of any). Word documents have no
+ * numbered units.
  */
-export function unitTotals(pages: number, slides: number): string {
-  const parts = pages > 0 || slides === 0 ? [plural(pages, "page")] : [];
-  if (slides > 0) parts.push(plural(slides, "slide"));
-  return parts.join(", ");
+export function unitTotals(pages: number, slides: number, sheets = 0): string {
+  const counts: [number, string][] = [
+    [pages, "page"],
+    [slides, "slide"],
+    [sheets, "sheet"],
+  ];
+  const parts = counts.filter(([count]) => count > 0).map(([count, noun]) => plural(count, noun));
+  return parts.length > 0 ? parts.join(", ") : plural(0, "page");
 }
 
 /** Last path component, for both POSIX and Windows paths. */

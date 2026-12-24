@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ManifestEntry, MarkdownSegment, ResultSummary } from "@/api/client";
 
-import { assetPath, freshness, segmentForPage } from "./preview";
+import { assetPath, columnLetters, freshness, segmentForPage } from "./preview";
 
 describe("assetPath", () => {
   it("keeps relative paths inside the result", () => {
@@ -58,5 +58,20 @@ describe("segmentForPage", () => {
   it("falls back to the first segment", () => {
     expect(segmentForPage([{ page: null, markdown: "x" }], 2)).toBe(0);
     expect(segmentForPage([], 2)).toBeNull();
+  });
+});
+
+describe("columnLetters", () => {
+  it("names columns as spreadsheets do", () => {
+    expect([1, 26, 27, 52, 53, 702, 703, 16384].map(columnLetters)).toEqual([
+      "A",
+      "Z",
+      "AA",
+      "AZ",
+      "BA",
+      "ZZ",
+      "AAA",
+      "XFD",
+    ]);
   });
 });

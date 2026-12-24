@@ -1,4 +1,4 @@
-"""Reading Office Open XML packages (.pptx, .docx) with the standard library only.
+"""Reading Office Open XML packages (.pptx, .docx, .xlsx) with the standard library only.
 
 An Office file is a zip of XML parts linked by relationship parts (``_rels/*.rels``).
 This module opens the package safely and gives the inspectors of each format what they
@@ -188,6 +188,12 @@ def _normalize_part(name: str) -> str:
 
 def parse(package: zipfile.ZipFile, name: str) -> ET.Element:
     """Parse one XML part, within the size limit and without a DTD."""
+    return ET.fromstring(read_part(package, name))
+
+
+def read_part(package: zipfile.ZipFile, name: str) -> bytes:
+    """The bytes of one XML part, within the size limit and without a DTD. For a part too
+    large to hold as a tree (a worksheet), parse them with ``ET.iterparse``."""
     info = package.getinfo(name)
     if info.file_size > MAX_PART_BYTES:
         raise DamagedPackage(f"{name} is too large ({info.file_size} bytes)")
@@ -197,7 +203,7 @@ def parse(package: zipfile.ZipFile, name: str) -> ET.Element:
         raise DamagedPackage(f"{name} is too large")
     if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
         raise DamagedPackage(f"{name} declares a DTD, which Office files never do")
-    return ET.fromstring(data)
+    return data
 
 
 def local(tag: str) -> str:

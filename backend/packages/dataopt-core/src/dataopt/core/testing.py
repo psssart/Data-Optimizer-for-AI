@@ -1,8 +1,8 @@
 """Test helpers shared by all dataopt packages.
 
 ``build_pdf`` writes small but valid PDFs from plain Python data, so tests can define
-their documents in code instead of shipping binary fixtures (``build_pptx`` and
-``build_docx`` do the same for Office files). ``openai_stub`` serves an
+their documents in code instead of shipping binary fixtures (``build_pptx``,
+``build_docx`` and ``build_xlsx`` do the same for Office files). ``openai_stub`` serves an
 OpenAI-compatible chat-completions API on loopback for AI-assisted optimization tests.
 """
 
@@ -121,17 +121,21 @@ def openai_stub(answer: Callable[[str], str]) -> Iterator[str]:
 
 from dataopt.core.testing_docx import Para, Raw, Table, TextBox, build_docx  # noqa: E402
 from dataopt.core.testing_pptx import Slide, build_pptx  # noqa: E402
+from dataopt.core.testing_xlsx import Cell, Sheet, build_xlsx  # noqa: E402
 
 __all__ = [
+    "Cell",
     "Code",
     "PageSpec",
     "Para",
     "Raw",
+    "Sheet",
     "Slide",
     "Table",
     "TextBox",
     "build_docx",
     "build_pdf",
     "build_pptx",
+    "build_xlsx",
     "openai_stub",
 ]

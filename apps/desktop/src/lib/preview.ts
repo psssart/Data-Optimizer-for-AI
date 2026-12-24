@@ -46,3 +46,12 @@ export function segmentForPage(segments: MarkdownSegment[], page: number): numbe
   }
   return found ?? (segments.length > 0 ? 0 : null);
 }
+
+/** A spreadsheet column's letters by its 1-based number: 1 → `A`, 27 → `AA`. */
+export function columnLetters(column: number): string {
+  let letters = "";
+  for (let n = column; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  }
+  return letters;
+}

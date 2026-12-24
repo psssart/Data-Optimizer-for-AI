@@ -24,7 +24,7 @@ describe("source formats", () => {
   });
 
   it("names the formats for sentences", () => {
-    expect(formatNames(FORMATS)).toBe("PDF, PowerPoint or Word");
+    expect(formatNames(FORMATS)).toBe("PDF, PowerPoint, Word or Excel");
     expect(formatNames(FORMATS.slice(0, 1))).toBe("PDF");
     expect(formatNames(FORMATS.slice(0, 2), "and")).toBe("PDF and PowerPoint");
     expect(formatNames(null)).toBe("document");
@@ -33,8 +33,8 @@ describe("source formats", () => {
   it("builds a file dialog filter from the list", () => {
     expect(pickerFilters(FORMATS)).toEqual([
       {
-        name: "PDF, PowerPoint and Word",
-        extensions: ["pdf", "PDF", "pptx", "PPTX", "docx", "DOCX"],
+        name: "PDF, PowerPoint, Word and Excel",
+        extensions: ["pdf", "PDF", "pptx", "PPTX", "docx", "DOCX", "xlsx", "XLSX", "xlsm", "XLSM"],
       },
     ]);
     expect(pickerFilters(null)).toBeUndefined();
@@ -52,6 +52,7 @@ describe("source formats", () => {
     expect(fileCountText(["a.pdf", "b.pptx", "c.pdf", "d.docx"], FORMATS)).toBe(
       "4 files (2 PDF, 1 PowerPoint, 1 Word)",
     );
+    expect(fileCountText(["a.xlsx", "b.XLSM"], FORMATS)).toBe("2 Excel files");
     expect(fileCountText([], FORMATS)).toBe("0 files");
     expect(fileCountText(["a.pdf"], null)).toBe("1 file");
   });
@@ -62,6 +63,8 @@ describe("source formats", () => {
     expect(sourceViewer("docx", [{ ...FORMATS[2]!, previewable: false }])).toBeNull();
     expect(sourceViewer("pptx", [{ ...FORMATS[1]!, previewable: true }])).toBeNull();
     expect(sourceViewer("pptx", null)).toBeNull();
+    expect(sourceViewer("xlsx", FORMATS)).toBe("xlsx");
+    expect(sourceViewer("xlsx", [{ ...FORMATS[3]!, previewable: false }])).toBeNull();
     expect(sourceViewer(null, FORMATS)).toBe("pdf");
   });
 });

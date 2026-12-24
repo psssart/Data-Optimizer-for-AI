@@ -11,12 +11,15 @@ from pathlib import Path
 import pytest
 
 from dataopt.core.testing import (
+    Cell,
     PageSpec,
     Raw,
+    Sheet,
     Slide,
     build_docx,
     build_pdf,
     build_pptx,
+    build_xlsx,
     openai_stub,
 )
 from dataopt.server.cli import EXIT_OK, EXIT_PROBLEMS, EXIT_USAGE, _page_ranges, main
@@ -83,6 +86,26 @@ def test_scan_inspect_counts_slides_of_presentations(tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert "talk.pptx" in output
     assert "3 slides, partial text, no text on slides 3, hidden slides 2" in output
+
+
+def test_scan_inspect_counts_sheets_of_workbooks(tmp_path: Path) -> None:
+    root = tmp_path / "Budgets"
+    root.mkdir()
+    sheets = [
+        Sheet("Plan", [["Total", Cell(formula="SUM(B1:B3)")]]),
+        Sheet("Old", [["x"]], state="hidden"),
+        Sheet("Empty", []),
+    ]
+    (root / "budget.xlsx").write_bytes(build_xlsx(sheets))
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert "budget.xlsx" in output
+    assert (
+        "3 sheets, partial text, no text on sheets 3, hidden sheets 2, "
+        "1 formula without a value" in output
+    )
 
 
 def test_scan_inspect_describes_documents_without_pages(tmp_path: Path) -> None:

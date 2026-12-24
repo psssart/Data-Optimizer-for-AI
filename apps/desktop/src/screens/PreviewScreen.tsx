@@ -2,7 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { call, describeError, type ResultDetail } from "@/api/client";
+import { call, describeError, type ResultDetail, type SheetGrid } from "@/api/client";
 import { useFormats } from "@/api/useFormats";
 import { resultKey, resultLabel, useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
@@ -28,6 +28,7 @@ import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
+import { SheetView } from "@/preview/SheetView";
 
 import { PROFILE_LABELS } from "./ConversionScreen";
 
@@ -40,12 +41,12 @@ export interface PreviewTarget {
   page?: number;
 }
 
-type Pane = "pdf" | "markdown";
+type Pane = "source" | "markdown";
 
 /**
  * Original document next to the raw Markdown of one converted file: a PDF aligned by source
- * page, a Word document side by side. A source the app cannot draw (a presentation) leaves
- * the Markdown on its own.
+ * page, a workbook's sheets by sheet, a Word document side by side. A source the app cannot
+ * draw (a presentation) leaves the Markdown on its own.
  */
 export function PreviewScreen({
   target,
@@ -65,6 +66,8 @@ export function PreviewScreen({
   const [detail, setDetail] = useState<ResultDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [source, setSource] = useState<Uint8Array | null>(null);
+  // A workbook is drawn from the cells the backend reads, not from its bytes.
+  const [sheets, setSheets] = useState<SheetGrid[] | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [mode, setMode] = useState<MarkdownMode>("rendered");
   // An optimized result shows what was exported unless the raw conversion is asked for.
@@ -72,15 +75,15 @@ export function PreviewScreen({
   const [sync, setSync] = useState(true);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
-  const pdfRef = useRef<PageScroller>(null);
+  const sourceRef = useRef<PageScroller>(null);
   const markdownRef = useRef<PageScroller>(null);
   // The pane the user scrolls drives the other, so programmatic scrolls never echo back.
-  const driver = useRef<Pane>("pdf");
+  const driver = useRef<Pane>("source");
 
   useEffect(() => setOutputDraft(target.output), [target.output]);
 
-  // The Markdown pane follows the requested page once the result is shown; the PDF pane
-  // scrolls to it itself once its pages are laid out.
+  // The Markdown pane follows the requested page once the result is shown; the source pane
+  // starts on it itself (a PDF once its pages are laid out).
   const startPage = target.page;
   const optimized = detail?.optimized_segments ?? null;
   const segments = optimized && !showRaw ? optimized : detail?.segments;
@@ -111,6 +114,7 @@ export function PreviewScreen({
     setDetail(null);
     setDetailError(null);
     setSource(null);
+    setSheets(null);
     setSourceError(null);
     setCheckError(null);
     if (!client || !output || !file) return;
@@ -130,8 +134,8 @@ export function PreviewScreen({
   // rechecked report replaces `detail` but not its source).
   const viewer = sourceViewer(detail?.source_format, formats);
   const previewable = viewer !== null;
-  // Only a PDF has pages to follow: a Word document is one unit.
-  const paged = viewer === "pdf";
+  // A PDF has pages to follow and a workbook sheets: a Word document is one unit.
+  const paged = viewer === "pdf" || viewer === "xlsx";
   const sourceState = detail?.source_state;
   const sourceKey = detail
     ? `${detail.relative_path}\0${detail.variant ?? ""}\0${detail.converted_at}`
@@ -141,6 +145,15 @@ export function PreviewScreen({
     if (sourceState === "missing" || sourceState === "unknown") return;
     let cancelled = false;
     const query = { output, file: detail.relative_path, variant: detail.variant };
+    if (viewer === "xlsx") {
+      call(client.GET("/api/v1/results/source/sheets", { params: { query } })).then(
+        (next) => !cancelled && setSheets(next),
+        (exc: unknown) => !cancelled && setSourceError(describeError(exc)),
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
     client
       .GET("/api/v1/results/source", { params: { query }, parseAs: "arrayBuffer" })
       .then(({ data, error, response }) => {
@@ -153,7 +166,7 @@ export function PreviewScreen({
       cancelled = true;
     };
     // `sourceKey` stands for `detail`: a rechecked report must not fetch the source again.
-  }, [client, output, sourceKey, previewable, sourceState]);
+  }, [client, output, sourceKey, viewer, previewable, sourceState]);
 
   async function browse() {
     const selected = await open({
@@ -189,7 +202,7 @@ export function PreviewScreen({
   }
 
   function showPage(page: number) {
-    pdfRef.current?.scrollToPage(page);
+    sourceRef.current?.scrollToPage(page);
     markdownRef.current?.scrollToPage(page);
   }
 
@@ -198,7 +211,7 @@ export function PreviewScreen({
 
   function follow(from: Pane, page: number) {
     if (!sync || driver.current !== from) return;
-    (from === "pdf" ? markdownRef : pdfRef).current?.scrollToPage(page);
+    (from === "source" ? markdownRef : sourceRef).current?.scrollToPage(page);
   }
 
   const drive = (pane: Pane) => ({
@@ -313,17 +326,28 @@ export function PreviewScreen({
             )}
           >
             {previewable && (
-              <div className="min-h-0 border-r" {...drive("pdf")}>
-                {!source ? (
+              <div className="min-h-0 border-r" {...drive("source")}>
+                {viewer === "xlsx" ? (
+                  sheets ? (
+                    <SheetView
+                      ref={sourceRef}
+                      sheets={sheets}
+                      initialSheet={startPage}
+                      onSheetChange={(sheet) => follow("source", sheet)}
+                    />
+                  ) : (
+                    <SourceUnavailable detail={detail} error={sourceError} />
+                  )
+                ) : !source ? (
                   <SourceUnavailable detail={detail} error={sourceError} />
                 ) : viewer === "docx" ? (
                   <DocxView data={source} />
                 ) : (
                   <PdfView
-                    ref={pdfRef}
+                    ref={sourceRef}
                     data={source}
                     initialPage={startPage}
-                    onPageChange={(page) => follow("pdf", page)}
+                    onPageChange={(page) => follow("source", page)}
                   />
                 )}
               </div>
@@ -380,7 +404,7 @@ export function PreviewScreen({
                   assets={{ client, output, file: detail.relative_path, variant: detail.variant }}
                   onPageChange={(page) => follow("markdown", page)}
                   unit={detail.unit}
-                  onPageClick={paged ? (page) => pdfRef.current?.scrollToPage(page) : undefined}
+                  onPageClick={paged ? (page) => sourceRef.current?.scrollToPage(page) : undefined}
                 />
               </div>
             </div>

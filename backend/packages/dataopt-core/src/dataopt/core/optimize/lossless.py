@@ -1,4 +1,4 @@
-"""Lossless formatting: whitespace, line endings and heading markers, nothing else.
+"""Lossless formatting: whitespace, line endings, heading markers and table delimiters.
 
 Rules (each change is recorded with its line):
 
@@ -8,6 +8,14 @@ Rules (each change is recorded with its line):
 - ``trailing_whitespace``: removed at line ends, except a hard line break (two or
   more spaces before the next line of the same paragraph), and except where it may be
   content (indented code, an inline code or math span that continues on the next line).
+- ``table_padding``: the spaces and tabs around each cell of a pipe table row are removed
+  (``|  Tea | 3 |`` → ``|Tea|3|``); a cell that ends in an unescaped backslash keeps
+  one space, so the backslash does not escape the pipe. Text inside a cell is untouched.
+  One change per table, counting the rows changed.
+- ``table_delimiter``: a table's delimiter row becomes three dashes per cell, its
+  alignment colons kept (``|:-------|------:|`` → ``|:---|---:|``). The only rule that
+  changes non-whitespace characters; verification checks it (``table_delimiter``
+  effect). Three dashes rather than one, as some Markdown readers need them.
 - ``blank_lines``: runs of blank lines become one blank line.
 - ``block_spacing``: a blank line before and after headings and fenced code blocks
   that start at column 0. These blocks end a paragraph anyway, so this does not change
@@ -22,14 +30,29 @@ markers (changing a bullet character can join or split lists), tables and text.
 
 from __future__ import annotations
 
-from dataopt.core.optimize.models import Change, OptimizationMode, OptimizeInput, OptimizeResult
-from dataopt.core.optimize.structure import LineKind, analyse, is_heading
+from dataopt.core.optimize.models import (
+    Change,
+    ChangeEffect,
+    OptimizationMode,
+    OptimizeInput,
+    OptimizeResult,
+)
+from dataopt.core.optimize.structure import (
+    LineKind,
+    Structure,
+    analyse,
+    delimiter_alignment,
+    is_heading,
+    split_cells,
+)
 
 RULES: dict[str, str] = {
     "byte_order_mark": "Byte order mark removed",
     "line_endings": "Line endings converted to LF",
     "heading_spacing": "One space after heading markers",
     "trailing_whitespace": "Trailing whitespace removed",
+    "table_padding": "Padding removed from table cells",
+    "table_delimiter": "Table delimiter rows shortened",
     "blank_lines": "Repeated blank lines reduced to one",
     "block_spacing": "Blank line around headings and code blocks",
     "edge_blank_lines": "Blank lines at the start or end removed",
@@ -52,7 +75,7 @@ class LosslessFormatter:
     """Formatting that keeps every non-whitespace character and every protected part."""
 
     mode = OptimizationMode.LOSSLESS
-    version = 1
+    version = 2
 
     def optimize(self, data: OptimizeInput) -> OptimizeResult:
         return OptimizeResult(*self.format(data.markdown))
@@ -85,10 +108,72 @@ def normalize_endings(markdown: str, changes: list[Change]) -> str:
     return text
 
 
+def compact_row(line: str) -> str:
+    """A table row without the padding around its cells (``line`` must be a row)."""
+    cells = split_cells(line)
+    assert cells is not None
+    parts: list[str] = []
+    for cell in cells:
+        text = cell.strip(" \t")
+        backslashes = len(text) - len(text.rstrip("\\"))
+        parts.append(f"{text} " if backslashes % 2 else text)
+    return f"|{'|'.join(parts)}|"
+
+
+def compact_delimiter(line: str) -> str:
+    """A delimiter row with three dashes per cell, its alignment kept."""
+    alignment = delimiter_alignment(line)
+    assert alignment is not None
+    cells = [f"{':' if left else ''}---{':' if right else ''}" for left, right in alignment]
+    return f"|{'|'.join(cells)}|"
+
+
+def _compact_tables(structure: Structure, changes: list[Change]) -> dict[int, str]:
+    """The new text of every table row that changes, by line index, recording the changes."""
+    lines = structure.lines
+    rows: dict[int, str] = {}
+    for table in structure.tables:
+        padded = removed = 0
+        for index in table.rows:
+            line = lines[index]
+            if index == table.delimiter:
+                new = compact_delimiter(line)
+                if new != line:
+                    changes.append(
+                        _change(
+                            "table_delimiter",
+                            index + 1,
+                            "Shortened the table's delimiter row (same cells and alignment).",
+                            before=line,
+                            after=new,
+                            effect=ChangeEffect.TABLE_DELIMITER,
+                        )
+                    )
+                    rows[index] = new
+                continue
+            new = compact_row(line)
+            if new != line:
+                padded += 1
+                removed += len(line) - len(new)
+                rows[index] = new
+        if padded:
+            changes.append(
+                _change(
+                    "table_padding",
+                    table.header + 1,
+                    f"Removed {_plural(removed, 'padding character')} from "
+                    f"{_plural(padded, 'table row')}.",
+                    count=padded,
+                )
+            )
+    return rows
+
+
 def format_normalized(text: str, changes: list[Change]) -> tuple[str, list[Change]]:
     """Apply the formatting rules to Markdown with LF line endings and no byte order mark."""
     structure = analyse(text)
     lines, kinds = structure.lines, structure.kinds
+    table_rows = _compact_tables(structure, changes)
     fence_starts = {f.start for f in structure.fences if f.flush}
     fence_ends = {f.end for f in structure.fences if f.flush and f.closed}
 
@@ -153,7 +238,9 @@ def format_normalized(text: str, changes: list[Change]) -> tuple[str, list[Chang
                         after=new,
                     )
                 )
-        if kind in (LineKind.TEXT, LineKind.HEADING) and not structure.keep_trailing[index]:
+        if index in table_rows:
+            new = table_rows[index]
+        elif kind in (LineKind.TEXT, LineKind.HEADING) and not structure.keep_trailing[index]:
             stripped = new.rstrip(" \t")
             hard_break = (
                 kind is LineKind.TEXT

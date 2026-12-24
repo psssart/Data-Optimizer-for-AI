@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
+from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa import CheckResult, CheckStatus, QaInput
 from dataopt.core.qa.code import CodeCheck
 from dataopt.core.qa.framework import load_input
@@ -198,6 +200,15 @@ def test_without_font_information_the_check_cannot_run() -> None:
     result = _check(_input(_fence(PYTHON), {1: PDF}, monospace=False))
     assert result.status is CheckStatus.UNVERIFIABLE
     assert "Convert the file again" in result.summary
+
+
+def test_a_workbook_has_no_code_to_compare() -> None:
+    data = replace(
+        _input(_fence(PYTHON), {1: PDF}, monospace=False), source=BaselineSource.XLSX_TEXT
+    )
+    result = _check(data)
+    assert result.status is CheckStatus.PASS
+    assert "cells record no fonts" in result.summary
 
 
 def test_no_code() -> None:

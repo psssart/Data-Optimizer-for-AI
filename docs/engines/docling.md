@@ -69,3 +69,29 @@ nothing (`effective_options.backend` says so). The document is one unit, page 1 
 - **Differences from the baseline:** the cached text of a table of contents is kept, so it
   shows as extra text. DrawingML shapes are not rendered as pictures: Docling needs LibreOffice
   for that and logs it.
+
+## Workbooks (.xlsx)
+
+Docling's Excel backend reads the workbook with openpyxl (stored formula values): no models, no
+OCR, and the profile changes nothing (`effective_options.backend`). A sheet's position in the
+workbook is the page, chart sheets and hidden sheets included, as in the inspector (see
+[xlsx.md](../formats/xlsx.md)); a sheet range selects sheets. Docling 2.156.0, checked on
+generated workbooks:
+
+- **Sheet names:** Docling writes none. The adapter adds a `## Name` heading (a heading block,
+  level 2) before each sheet's content, in the sheet's content layer. An empty sheet gets no
+  heading and an `empty_sheet` warning.
+- **Layers:** a hidden sheet goes to Docling's invisible layer, cell comments to its notes layer
+  (as `[author: Ann]: text`, after their sheet). Both are in the Markdown; comments are extra
+  text, since the baseline has none. Docling gives comments no page; the adapter gives them
+  their sheet's.
+- **Tables:** empty rows and columns split a sheet into separate tables, a merged value is
+  repeated in every cell it covers, a line break in a cell becomes a space. Cells are padded to
+  the widest one in their column. A chart becomes an image placeholder, its type (`Bar chart`)
+  and its data as a table; no chart image is drawn (that needs LibreOffice), so with image files
+  on it gives an `image_not_saved` warning.
+- **Cell text, compared with the baseline (displayed text):** currency, percent and dates are
+  written as shown (built-in date format 14 as ISO, custom date formats as formatted). Other
+  number formats come out as the stored value: `1234567` for `#,##0`, `3.14159` for `0.00`,
+  `0.3333333333333333` for General, `True` for `TRUE`, `1 day, 12:00:00` for `[h]:mm`. The
+  numbers check has to compare these by value.

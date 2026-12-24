@@ -88,7 +88,7 @@ class RuleBasedOptimizer:
     """Lossless formatting plus verified header/footer removal and heading levels."""
 
     mode = OptimizationMode.RULES
-    version = 1
+    version = 2
 
     def optimize(self, data: OptimizeInput) -> OptimizeResult:
         changes: list[Change] = []

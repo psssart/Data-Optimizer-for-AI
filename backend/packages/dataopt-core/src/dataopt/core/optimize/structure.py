@@ -1,7 +1,9 @@
 """Find the parts of Markdown that formatting must never touch.
 
 Code (fenced or indented), mathematics (display and inline), HTML blocks and inline
-code are content: every character, whitespace included, is kept. Detection errs on
+code are content: every character, whitespace included, is kept. Pipe tables are found
+too (GFM: a header row, a delimiter row with as many cells, body rows), and their inline
+spans are looked for cell by cell, as GFM splits a row into cells first. Detection errs on
 the side of protecting too much (an unclosed fence protects the rest of the file, a
 ``$`` used as a currency sign may protect the text up to the next one): protecting
 too much only means less is formatted.
@@ -43,6 +45,23 @@ class Fence:
     """Both fences start at column 0: the block is not inside a list item or quote."""
 
 
+@dataclass(frozen=True)
+class Table:
+    """A pipe table, by line index (0-based): every row starts and ends with ``|``."""
+
+    header: int
+    end: int
+    """The last row."""
+
+    @property
+    def delimiter(self) -> int:
+        return self.header + 1
+
+    @property
+    def rows(self) -> range:
+        return range(self.header, self.end + 1)
+
+
 @dataclass
 class Structure:
     lines: list[str]
@@ -57,6 +76,7 @@ class Structure:
     fences: list[Fence] = field(default_factory=list)
     protected: list[str] = field(default_factory=list)
     """Text of every protected region and inline span, in order (for verification)."""
+    tables: list[Table] = field(default_factory=list)
 
     def is_protected(self, index: int) -> bool:
         return self.kinds[index] in PROTECTED_KINDS
@@ -70,6 +90,7 @@ _HTML_START = re.compile(
 _HTML_RAW = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)", re.IGNORECASE)
 _MATH_ENV = re.compile(r"^\s*\\begin\{([A-Za-z]+\*?)\}")
 _INDENTED = re.compile(r"^(?: {4}|\t)")
+_DELIMITER_CELL = re.compile(r"[ \t]*(:?)-+(:?)[ \t]*")
 
 
 def is_heading(line: str) -> re.Match[str] | None:
@@ -78,6 +99,40 @@ def is_heading(line: str) -> re.Match[str] | None:
 
 def may_be_indented_code(line: str) -> bool:
     return bool(line.strip()) and bool(_INDENTED.match(line))
+
+
+def split_cells(line: str) -> list[str] | None:
+    """The cells of a table row that starts and ends with ``|``, padding included;
+    ``None`` for any other line. A backslash escapes the next character (``\\|`` is
+    text, as in GFM)."""
+    if not line.startswith("|"):
+        return None
+    cells: list[str] = []
+    start, index, size = 1, 1, len(line)
+    while index < size:
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "|":
+            cells.append(line[start:index])
+            start = index + 1
+        index += 1
+    if not cells or line[start:].strip(" \t"):
+        return None
+    return cells
+
+
+def delimiter_alignment(line: str) -> list[tuple[bool, bool]] | None:
+    """The alignment (colon on the left, on the right) of each cell of a table delimiter
+    row (``|:---|---:|``); ``None`` when ``line`` is not one."""
+    cells = split_cells(line)
+    if cells is None:
+        return None
+    matches = [_DELIMITER_CELL.fullmatch(cell) for cell in cells]
+    if not all(matches):
+        return None
+    return [(bool(m[1]), bool(m[2])) for m in matches if m is not None]
 
 
 def split_lines(markdown: str) -> list[str]:
@@ -126,9 +181,35 @@ def analyse(markdown: str) -> Structure:
         kinds[i] is LineKind.TEXT and may_be_indented_code(lines[i]) for i in range(count)
     ]
     code_gap = _code_gaps(lines, kinds)
+    tables = _tables(lines, kinds)
     protected = ["\n".join(lines[start : end + 1]) for start, end in regions]
-    protected += _inline_spans(lines, kinds, keep_trailing)
-    return Structure(lines, kinds, keep_trailing, code_gap, fences, protected)
+    protected += _inline_spans(lines, kinds, keep_trailing, tables)
+    return Structure(lines, kinds, keep_trailing, code_gap, fences, protected, tables)
+
+
+def _tables(lines: list[str], kinds: list[LineKind]) -> list[Table]:
+    """Pipe tables: a header row, a delimiter row with as many cells, then the rows that
+    follow up to the first line that is not a row. GFM also counts a line without pipes
+    as a row; such a line is left out here, so it is treated as plain text."""
+    tables: list[Table] = []
+    index = 1
+    while index < len(lines):
+        header = index - 1
+        if kinds[header] is LineKind.TEXT and kinds[index] is LineKind.TEXT:
+            cells, alignment = split_cells(lines[header]), delimiter_alignment(lines[index])
+            if cells is not None and alignment is not None and len(cells) == len(alignment):
+                end = index
+                while (
+                    end + 1 < len(lines)
+                    and kinds[end + 1] is LineKind.TEXT
+                    and split_cells(lines[end + 1]) is not None
+                ):
+                    end += 1
+                tables.append(Table(header, end))
+                index = end + 2
+                continue
+        index += 1
+    return tables
 
 
 # --- blocks ---------------------------------------------------------------------------
@@ -223,21 +304,29 @@ def _code_gaps(lines: list[str], kinds: list[LineKind]) -> list[bool]:
 # --- inline spans ---------------------------------------------------------------------
 
 
-def _inline_spans(lines: list[str], kinds: list[LineKind], keep_trailing: list[bool]) -> list[str]:
-    """Inline code and math spans of every paragraph, in order.
+def _inline_spans(
+    lines: list[str], kinds: list[LineKind], keep_trailing: list[bool], tables: list[Table]
+) -> list[str]:
+    """Inline code and math spans of every paragraph and table cell, in order.
 
-    A paragraph is a run of text lines; a heading is a paragraph of its own. Lines
-    whose end falls inside a span get ``keep_trailing``.
+    A paragraph is a run of text lines that are not table rows; a heading is a
+    paragraph of its own. Lines whose end falls inside a span get ``keep_trailing``.
     """
+    rows = {row for table in tables for row in table.rows}
     spans: list[str] = []
     index = 0
     while index < len(lines):
+        if index in rows:
+            for cell in split_cells(lines[index]) or []:
+                spans += [cell[start:stop] for start, stop in find_inline_spans(cell)]
+            index += 1
+            continue
         if kinds[index] not in (LineKind.TEXT, LineKind.HEADING):
             index += 1
             continue
         end = index
         if kinds[index] is LineKind.TEXT:
-            while end + 1 < len(lines) and kinds[end + 1] is LineKind.TEXT:
+            while end + 1 < len(lines) and kinds[end + 1] is LineKind.TEXT and end + 1 not in rows:
                 end += 1
         paragraph = lines[index : end + 1]
         text = "\n".join(paragraph)
