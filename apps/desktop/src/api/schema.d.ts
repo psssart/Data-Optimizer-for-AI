@@ -669,6 +669,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/source/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Source Page
+         * @description The source of a converted HTML page, without scripts and addresses, for a
+         *     sandboxed frame in the preview.
+         */
+        get: operations["result_source_page_api_v1_results_source_page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/source/sheets": {
         parameters: {
             query?: never;
@@ -1006,7 +1027,7 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -1250,6 +1271,7 @@ export interface components {
             error?: string | null;
             /** Format */
             format?: string | null;
+            html?: components["schemas"]["HtmlInfo"] | null;
             /**
              * Metadata
              * @default {}
@@ -1827,6 +1849,37 @@ export interface components {
             version: string;
         };
         /**
+         * HtmlInfo
+         * @description What an HTML page holds beyond its baseline text. Counts are of non-whitespace
+         *     characters.
+         */
+        HtmlInfo: {
+            /** Encoding */
+            encoding: string;
+            /**
+             * Encoding Certain
+             * @default true
+             */
+            encoding_certain: boolean;
+            /**
+             * Hidden Chars
+             * @default 0
+             */
+            hidden_chars: number;
+            /**
+             * Left Out Chars
+             * @default {}
+             */
+            left_out_chars: {
+                [key: string]: number;
+            };
+            /**
+             * Script Built
+             * @default false
+             */
+            script_built: boolean;
+        };
+        /**
          * ImageMode
          * @description How pictures (figures, photos, charts) appear in the Markdown.
          *
@@ -2260,6 +2313,11 @@ export interface components {
             advance: number;
             /** Line */
             line: number;
+            /**
+             * Starts
+             * @default false
+             */
+            starts: boolean;
             /** X */
             x: number;
         };
@@ -2363,6 +2421,23 @@ export interface components {
             pages_with_content: number[];
             /** Unlocated Blocks */
             unlocated_blocks: number;
+        };
+        /**
+         * PagePreview
+         * @description An HTML page to show in a sandboxed frame.
+         */
+        PagePreview: {
+            /** Html */
+            html: string;
+            /** Images Left Out */
+            images_left_out: number;
+            /** Source */
+            source: string;
+            /**
+             * Source Truncated
+             * @default false
+             */
+            source_truncated: boolean;
         };
         /** PageRange */
         PageRange: {
@@ -5418,6 +5493,79 @@ export interface operations {
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "text/html": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_source_page_api_v1_results_source_page_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagePreview"];
                 };
             };
             /** @description Bad Request */

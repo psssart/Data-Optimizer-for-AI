@@ -29,7 +29,7 @@ from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, QualityRep
 from dataopt.core.segments import MarkdownSegment, segment_markdown
 from dataopt.engine_sdk.models import Block, PageRange
 
-QA_VERSION = 7
+QA_VERSION = 8
 """Bump when a check changes its results, so stored reports can be told apart."""
 
 QUALITY_JSON = "quality.json"
@@ -59,6 +59,12 @@ class QaInput:
     """Lines of the text layer set in a monospace font, per page: ``{line index: (x,
     advance)}`` (``dataopt.core.inspection.MonospaceLine``). ``None`` when the baseline
     records no fonts (a presentation) or predates font information."""
+    listing_starts: dict[int, frozenset[int]] = field(default_factory=dict)
+    """Lines, per page, the source marks as the first of a code listing
+    (``MonospaceLine.starts``)."""
+    left_out: dict[str, int] = field(default_factory=dict)
+    """Characters of a web page's menus, sidebars, header and footer, by kind: text of the
+    source that is not in the baseline (``HtmlInfo.left_out_chars``)."""
     hidden_blocks: list[Block] = field(init=False)
     """Blocks the engine left out of the Markdown on purpose (``in_markdown: false``)."""
 
@@ -160,6 +166,13 @@ def load_input(raw_dir: Path) -> QaInput:
             else None
         )
         source = BaselineSource(baseline_data.get("source", BaselineSource.PDF_TEXT_LAYER))
+        starts = {
+            int(p["number"]): frozenset(
+                int(m["line"]) for m in p.get("monospace") or [] if m.get("starts")
+            )
+            for p in pages
+        }
+        left_out = {str(k): int(n) for k, n in baseline_data.get("left_out", {}).items()}
         page_count = int(run["page_count"])
         pages_without_text = frozenset(int(p) for p in run.get("pages_without_text", []))
         page_range = ((run.get("options") or {}).get("convert") or {}).get("pages")
@@ -168,7 +181,7 @@ def load_input(raw_dir: Path) -> QaInput:
             if page_range
             else None
         )
-    except (KeyError, TypeError, ValueError, ValidationError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, ValidationError) as exc:
         raise QaInputError(f"The raw output in {raw_dir} is malformed: {exc}") from exc
     return QaInput(
         markdown=markdown,
@@ -179,6 +192,8 @@ def load_input(raw_dir: Path) -> QaInput:
         source=source,
         converted_pages=converted,
         monospace=monospace,
+        listing_starts=starts,
+        left_out=left_out,
     )
 
 

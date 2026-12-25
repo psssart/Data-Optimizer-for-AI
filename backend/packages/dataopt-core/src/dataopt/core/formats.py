@@ -18,6 +18,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from dataopt.core.docx_inspection import inspect_docx
+from dataopt.core.html_inspection import inspect_html
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
     InspectionResult,
@@ -136,7 +137,17 @@ XLSX = SourceFormat(
     inspect=inspect_xlsx,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX, XLSX]}
+HTML = SourceFormat(
+    id="html",
+    name="HTML",
+    extensions=(".html", ".htm", ".xhtml"),
+    media_type="text/html",
+    unit=PageUnit.DOCUMENT,
+    previewable=True,
+    inspect=inspect_html,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX, XLSX, HTML]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:

@@ -75,7 +75,9 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             module="dataopt.engines.fake",
             distribution="dataopt-engine-fake",
             testing=True,
-            capabilities=Capabilities(page_refs=True, formats=("pdf", "pptx", "docx", "xlsx")),
+            capabilities=Capabilities(
+                page_refs=True, formats=("pdf", "pptx", "docx", "xlsx", "html")
+            ),
         ),
         EngineSpec(
             id="docling",
@@ -86,10 +88,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            # Presentations, Word documents and workbooks go through Docling's own
+            # Presentations, Word documents, workbooks and pages go through Docling's own
             # backends, without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=DOCLING_SETTINGS,
         ),
@@ -106,10 +108,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/opendatalab/MinerU",
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
-            # Presentations, Word documents and workbooks go through MinerU's own readers,
-            # without models.
+            # Presentations, Word documents, workbooks and pages go through MinerU's own
+            # readers, without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=MINERU_SETTINGS,
         ),
@@ -125,9 +127,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             # Presentations are drawn into a PDF (python-pptx and WeasyPrint), a page per
             # slide with the notes after it, then read as one; Word documents through
             # Marker's own route (mammoth and WeasyPrint); workbooks drawn into a PDF
-            # (openpyxl and WeasyPrint), a page per sheet, up to max_cells cells.
+            # (openpyxl and WeasyPrint), a page per sheet, up to max_cells cells; web pages as the
+            # cleaned copy drawn into a PDF, up to max_pages pages.
             capabilities=_DOCUMENT_ENGINE.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=MARKER_SETTINGS,
         ),

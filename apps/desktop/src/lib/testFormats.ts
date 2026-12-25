@@ -34,4 +34,12 @@ export const FORMATS: FormatInfo[] = [
     unit: "sheet",
     previewable: true,
   },
+  {
+    id: "html",
+    name: "HTML",
+    extensions: [".html", ".htm", ".xhtml"],
+    media_type: "text/html",
+    unit: "document",
+    previewable: true,
+  },
 ];

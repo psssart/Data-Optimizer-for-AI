@@ -121,6 +121,22 @@ def test_scan_inspect_describes_documents_without_pages(tmp_path: Path) -> None:
     assert "text, tracked changes)" in output
 
 
+def test_scan_inspect_describes_web_pages(tmp_path: Path) -> None:
+    root = tmp_path / "Pages"
+    root.mkdir()
+    html = "<nav>Menu</nav><p>caf\xe9</p><p hidden>no</p><script>run()</script>"
+    (root / "page.html").write_bytes(html.encode("cp1252"))
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert (
+        "text, 4 characters of menus, sidebars, header and footer left out, "
+        "2 hidden characters left out, encoding uncertain (read as cp1252), "
+        "content may need a browser)" in output
+    )
+
+
 def test_scan_json_output(university: Path, tmp_path: Path) -> None:
     code, output = run(
         "scan",

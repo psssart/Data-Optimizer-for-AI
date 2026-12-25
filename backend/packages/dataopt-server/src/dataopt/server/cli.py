@@ -36,7 +36,7 @@ from dataopt.core.engines import (
 )
 from dataopt.core.formats import FORMATS, UnitTotals, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
-from dataopt.core.inspection import DocumentProperties, InspectionStatus, TextLayer
+from dataopt.core.inspection import DocumentProperties, HtmlInfo, InspectionStatus, TextLayer
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.optimize import OptimizationMode, VerificationStatus
 from dataopt.core.pipeline import (
@@ -619,7 +619,9 @@ def _describe_properties(props: DocumentProperties) -> str:
     fmt = FORMATS.get(props.format or "")
     if fmt is not None and not fmt.unit.numbered:
         text = "text" if props.text_layer is TextLayer.FULL else "no text"
-        return f"{text}, tracked changes" if props.tracked_changes else text
+        if props.tracked_changes:
+            text += ", tracked changes"
+        return text + (_describe_html(props.html) if props.html else "")
     unit = fmt.unit.value if fmt else "page"
     pages = f"{props.page_count} {unit}{'s' if props.page_count != 1 else ''}"
     layer = _TEXT_LAYER_TEXT[props.text_layer] if props.text_layer else "empty"
@@ -632,6 +634,19 @@ def _describe_properties(props: DocumentProperties) -> str:
     if formulas:
         layer += f", {formulas} formula{'s' if formulas != 1 else ''} without a value"
     return f"{pages}, {layer}"
+
+
+def _describe_html(page: HtmlInfo) -> str:
+    notes = []
+    if around := sum(page.left_out_chars.values()):
+        notes.append(f"{around:,} characters of menus, sidebars, header and footer left out")
+    if page.hidden_chars:
+        notes.append(f"{page.hidden_chars:,} hidden characters left out")
+    if not page.encoding_certain:
+        notes.append(f"encoding uncertain (read as {page.encoding})")
+    if page.script_built:
+        notes.append("content may need a browser")
+    return "".join(f", {note}" for note in notes)
 
 
 def _print_report(

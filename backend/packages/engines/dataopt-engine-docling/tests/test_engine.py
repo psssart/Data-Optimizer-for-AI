@@ -38,16 +38,14 @@ def test_info_without_docling() -> None:
     assert info.problems == ["The docling package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html")
 
 
 def test_format_it_cannot_read_fails_before_docling_is_needed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DATAOPT_ENGINE_MODELS_DIR", raising=False)
-    request = ConvertRequest(
-        input_path=tmp_path / "in.html", workdir=tmp_path, source_format="html"
-    )
+    request = ConvertRequest(input_path=tmp_path / "in.odt", workdir=tmp_path, source_format="odt")
     with pytest.raises(EngineError) as caught:
         DoclingEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert caught.value.code == ErrorCode.UNSUPPORTED_FORMAT

@@ -32,6 +32,7 @@ from itertools import pairwise
 
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
+from dataopt.core.qa.latex import FENCE_START
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 
 MIN_LINE_CHARS = 3
@@ -51,7 +52,10 @@ MAX_FINDINGS = 100
 EXCERPT_CHARS = 200
 
 _CODE_PUNCTUATION = frozenset("(){}[];=<>$|&")
-_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[ \t]*$", re.DOTALL | re.MULTILINE)
+_FENCE = re.compile(
+    FENCE_START + r"(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n(.*?)^[ \t]*\1[ \t]*$",
+    re.DOTALL | re.MULTILINE,
+)
 _INLINE = re.compile(r"(`+)([^`\n]+?)\1")
 _ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _FOLD = str.maketrans(
@@ -148,9 +152,16 @@ class _Listing:
 
 
 def pdf_listings(
-    page: int, text: str, monospace: dict[int, tuple[float, float]], running: set[str]
+    page: int,
+    text: str,
+    monospace: dict[int, tuple[float, float]],
+    running: set[str],
+    starts: frozenset[int] = frozenset(),
 ) -> list[_Listing]:
-    """Runs of consecutive monospace lines on one page (blank lines do not break a run)."""
+    """Runs of consecutive monospace lines on one page (blank lines do not break a run).
+
+    ``starts``: lines the source marks as the first of a listing (an HTML page's ``<pre>``). A
+    listing of numbers only is then the line numbers beside another one, not code."""
     lines = text.split("\n")
     runs: list[list[int]] = []
     previous = -2
@@ -158,7 +169,7 @@ def pdf_listings(
         if number >= len(lines) or _no_digits(lines[number]) in running:
             continue
         between = lines[previous + 1 : number] if previous >= 0 else ["x"]
-        if runs and all(not line.strip() for line in between):
+        if runs and number not in starts and all(not line.strip() for line in between):
             runs[-1].append(number)
         else:
             runs.append([number])
@@ -167,6 +178,8 @@ def pdf_listings(
     listings: list[_Listing] = []
     for run in runs:
         texts = [lines[n].rstrip() for n in run]
+        if starts and all(t.strip().isdigit() for t in texts):
+            continue
         chars = sum(len(_key(t)) for t in texts)
         if len(run) == 1 and (
             chars < SINGLE_LINE_MIN_CHARS or not _CODE_PUNCTUATION.intersection(texts[0])
@@ -318,7 +331,7 @@ def judge_listing(listing: _Listing, markdown: _PageMarkdown, hidden: str) -> No
     keys = _locating_keys(listing)
     shares = [_found_share(keys, fence.chars) for fence in markdown.fences]
     if shares and max(shares) >= LOCATE_MIN_SHARE:
-        fence = markdown.fences[shares.index(max(shares))]
+        fence = _best_fence(listing, markdown)
         listing.where = "fence"
         _compare(listing, fence, (0, len(fence.chars)), fenced=True)
         return
@@ -556,7 +569,11 @@ class CodeCheck:
             page.markdown_blocks = len(page_markdown.fences)
             if number in texts:
                 page.listings = pdf_listings(
-                    number, texts[number], data.monospace.get(number, {}), running
+                    number,
+                    texts[number],
+                    data.monospace.get(number, {}),
+                    running,
+                    data.listing_starts.get(number, frozenset()),
                 )
             for listing in page.listings:
                 judge_listing(listing, page_markdown, hidden)
@@ -635,8 +652,14 @@ def _markdown_by_page(data: QaInput, pages: list[int]) -> dict[int, str]:
 
 
 def _best_fence(listing: _Listing, markdown: _PageMarkdown) -> _Stream:
+    """The block with most of the listing's lines; of several, the one nearest to its size, as
+    a short listing may also be part of a longer one."""
     keys = _locating_keys(listing)
-    return max(markdown.fences, key=lambda fence: _found_share(keys, fence.chars))
+    length = len(listing.stream.chars)
+    return max(
+        markdown.fences,
+        key=lambda fence: (_found_share(keys, fence.chars), -abs(len(fence.chars) - length)),
+    )
 
 
 def _page_status(page: _Page, has_text: bool) -> CheckStatus:

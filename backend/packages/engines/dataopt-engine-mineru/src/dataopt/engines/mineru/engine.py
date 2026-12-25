@@ -43,6 +43,11 @@ blocks are marked with the ``invisible`` content layer), each cell's value is wr
 Excel shows it (``dataopt.engine_sdk.numfmt``, as the XLSX baseline does), and MinerU's
 pages are numbered by the sheet's position in the workbook, chart sheets counted as empty.
 The hook is required: a MinerU whose reader lacks the hooked methods fails the conversion.
+
+HTML pages: MinerU reads HTML with its own reader, without models, from the SDK's cleaned
+copy (``dataopt.engine_sdk.webpage_copy``). What is content is decided there, so the adapter
+hooks MinerU's own choice of the main part, which would drop more. The page is one page, and
+MinerU never fetches. This hook is required too.
 """
 
 from __future__ import annotations
@@ -91,6 +96,7 @@ from dataopt.engine_sdk import (
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engine_sdk.numfmt import display_cell
+from dataopt.engine_sdk.webpage_copy import cleaned_copy
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
     Device,
@@ -109,7 +115,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
 ONNX_MODELS = "MinerU-4_models_onnx"
 TORCH_MODELS = "MinerU-4_models_torch"
-FORMATS = ("pdf", "pptx", "docx", "xlsx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
@@ -307,6 +313,8 @@ class MinerUEngine(ConversionEngine):
             return _convert_word(request, settings, warnings, context)
         if source_format == "xlsx":
             return _convert_workbook(request, settings, warnings, context)
+        if source_format == "html":
+            return _convert_page(request, settings, warnings, context)
         problem = _backend_models_problem()
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
@@ -452,6 +460,87 @@ def _convert_workbook(
         for block in document.blocks
     ]
     return document.model_copy(update={"page_count": len(sheets.names), "blocks": blocks})
+
+
+def _convert_page(
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    warnings: list[EngineWarning],
+    context: ConversionContext,
+) -> ConvertedDocument:
+    """The cleaned copy of an HTML page through MinerU's own reader, all of it as content."""
+    from mineru.parser import MinerUParser
+
+    context.raise_if_cancelled()
+    context.report_progress(0, None, "reading the page")
+    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
+    try:
+        with (
+            cleaned_copy(
+                request.input_path,
+                request.workdir,
+                images=request.options.images is not ImageMode.OFF,
+                remote_links=request.options.images is ImageMode.FILES,
+            ) as page,
+            _log_to(context),
+            _whole_page_hook(),
+        ):
+            middle = _parse(parser, request.model_copy(update={"input_path": page.path}), "")
+    except OSError as exc:
+        raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable page: {exc}") from exc
+    context.raise_if_cancelled()
+    warnings += page.warnings
+    middle = _without_anchors(_one_page(middle))
+    effective = {
+        "profile": settings.profile.value,
+        "backend": "MinerU HTML reader (no models, no OCR)",
+        "cleaned_copy": True,
+    }
+    return _to_document(
+        middle, request, warnings, context, effective, {}, frozenset(), unit="document"
+    )
+
+
+def _without_anchors(middle: MiddleJson) -> MiddleJson:
+    """No ``<a id>`` line before each heading: nothing in the Markdown links to them."""
+    pages = [
+        page.model_copy(
+            update={
+                "blocks": [
+                    block.model_copy(update={"anchor": None})
+                    if getattr(block, "anchor", None)
+                    else block
+                    for block in page.blocks
+                ]
+            }
+        )
+        for page in middle.pages
+    ]
+    return middle.model_copy(update={"pages": pages})
+
+
+@contextmanager
+def _whole_page_hook() -> Iterator[None]:
+    """MinerU takes the whole page as content, not the part it scores highest."""
+    try:
+        from docvortex.analyzers.native.html import converter
+        from docvortex.analyzers.native.html.selector import ContentSelection
+
+        original = converter.select_auto_content
+    except (ImportError, AttributeError) as exc:
+        raise EngineError(
+            ErrorCode.ENGINE_UNAVAILABLE,
+            f"This MinerU version reads HTML pages differently than expected ({exc}).",
+        ) from exc
+
+    def whole(body: Any, stylesheet: Any) -> Any:
+        return ContentSelection(body, "document", 1.0, 1.0, "cleaned_copy")
+
+    converter.select_auto_content = whole
+    try:
+        yield
+    finally:
+        converter.select_auto_content = original
 
 
 class _Sheets:

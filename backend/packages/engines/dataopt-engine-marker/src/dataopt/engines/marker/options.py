@@ -49,6 +49,8 @@ class MarkerOptions(BaseModel):
     """Processes that read the PDF's text layer."""
     max_cells: int | None = Field(default=None, ge=1)
     """Most cells with a value a workbook may have; a larger one fails (see ``workbook``)."""
+    max_pages: int | None = Field(default=None, ge=1)
+    """Most A4 pages an HTML page may take when drawn; a longer one fails (see ``page``)."""
 
 
 class MarkerSettings(BaseModel):
@@ -61,6 +63,7 @@ class MarkerSettings(BaseModel):
     llama_server: str | None
     pdftext_workers: int
     max_cells: int
+    max_pages: int
 
     @property
     def uses_vlm(self) -> bool:
@@ -79,6 +82,8 @@ DEFAULT_PDFTEXT_WORKERS = 4
 
 DEFAULT_MAX_CELLS = 20_000
 """Cells with a value in a workbook that Marker reads; measured in docs/engines/marker.md."""
+DEFAULT_MAX_PAGES = 250
+"""About as many as the most cells of a workbook take."""
 
 GPU_DEVICES = frozenset({"cuda", "mps", "gpu"})
 """Accepted and mapped to ``auto``: llama.cpp picks its own GPU backend."""
@@ -109,4 +114,5 @@ def resolve_settings(options: ConvertOptions) -> MarkerSettings:
         llama_server=overrides.llama_server,
         pdftext_workers=overrides.pdftext_workers or DEFAULT_PDFTEXT_WORKERS,
         max_cells=overrides.max_cells or DEFAULT_MAX_CELLS,
+        max_pages=overrides.max_pages or DEFAULT_MAX_PAGES,
     )

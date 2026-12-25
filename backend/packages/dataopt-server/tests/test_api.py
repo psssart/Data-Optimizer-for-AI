@@ -187,6 +187,8 @@ def test_formats(client: TestClient) -> None:
     assert by_id["docx"]["extensions"] == [".docx"]
     assert by_id["docx"]["media_type"] == DOCX_TYPE
     assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", True)
+    assert by_id["html"]["extensions"] == [".html", ".htm", ".xhtml"]
+    assert (by_id["html"]["unit"], by_id["html"]["previewable"]) == ("document", True)
     assert by_id["xlsx"]["extensions"] == [".xlsx", ".xlsm"]
     assert by_id["xlsx"]["media_type"] == XLSX_TYPE
     assert (by_id["xlsx"]["unit"], by_id["xlsx"]["previewable"]) == ("sheet", True)
@@ -599,6 +601,29 @@ def test_presentation_results(client: TestClient, tmp_path: Path) -> None:
     assert served.content == (source / "Talk.pptx").read_bytes()
     sheets = client.get(f"{API_PREFIX}/results/source/sheets", params=query)
     assert sheets.status_code == 422 and sheets.json()["error"]["code"] == "not_a_workbook"
+    page = client.get(f"{API_PREFIX}/results/source/page", params=query)
+    assert page.status_code == 422 and page.json()["error"]["code"] == "not_a_web_page"
+
+
+def test_web_page_source(client: TestClient, tmp_path: Path) -> None:
+    source = tmp_path / "site"
+    source.mkdir()
+    (source / "Page.html").write_text(
+        "<nav>Menu</nav><h1>Title</h1><p onclick='x()'>Text</p><script>x()</script>",
+        encoding="utf-8",
+    )
+    assert _wait(client, _submit(client, source).json()["id"])["status"] == "completed"
+    query = {"output": str(tmp_path / "out"), "file": "Page.html"}
+    response = client.get(f"{API_PREFIX}/results/source/page", params=query)
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert "<nav>Menu</nav><h1>Title</h1><p>Text</p></body>" in page["html"]
+    assert page["images_left_out"] == 0
+    assert page["source"] == (source / "Page.html").read_text(encoding="utf-8")
+
+    (source / "Page.html").write_bytes(b"\0\1\2")
+    broken = client.get(f"{API_PREFIX}/results/source/page", params=query)
+    assert broken.status_code == 422 and broken.json()["error"]["code"] == "source_invalid"
 
 
 def test_workbook_source_sheets(client: TestClient, tmp_path: Path) -> None:

@@ -61,6 +61,7 @@ from dataopt.core.engines.defaults import adopt_as_default_engine, forget_engine
 from dataopt.core.engines.installer import EngineInstaller, InstallError
 from dataopt.core.engines.registry import engine_home
 from dataopt.core.formats import FORMATS, FormatInfo, inspect_document
+from dataopt.core.html_preview import PagePreview
 from dataopt.core.inspection import InspectionResult
 from dataopt.core.jobs import (
     Job,
@@ -94,6 +95,7 @@ from dataopt.core.results import (
     result_asset,
     result_dir,
     source_document,
+    source_page,
     source_sheets,
     stored_report,
 )
@@ -1174,6 +1176,22 @@ def create_app(config: ServerConfig) -> FastAPI:
             raise _result_error(exc) from exc
 
     @private.get(
+        "/results/source/page",
+        response_model=PagePreview,
+        tags=["results"],
+        responses=result_errors,
+    )
+    def result_source_page(
+        output: OutputParam, file: FileParam, variant: VariantParam = None
+    ) -> PagePreview:
+        """The source of a converted HTML page, without scripts and addresses, for a
+        sandboxed frame in the preview."""
+        try:
+            return source_page(services.data_dir, output, file, variant)
+        except ResultError as exc:
+            raise _result_error(exc) from exc
+
+    @private.get(
         "/results/asset",
         tags=["results"],
         response_class=FileResponse,
@@ -1222,6 +1240,7 @@ _RESULT_STATUS = {
     "source_unknown": 404,
     "source_missing": 404,
     "not_a_workbook": 422,
+    "not_a_web_page": 422,
     "source_invalid": 422,
     "result_invalid": 422,
     "not_checked": 404,

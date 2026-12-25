@@ -145,8 +145,8 @@ def load_weasyprint() -> Any:
     except OSError as exc:  # its system libraries
         raise EngineError(
             ErrorCode.ENGINE_UNAVAILABLE,
-            "Marker reads presentations, Word documents and workbooks through WeasyPrint, which "
-            "needs the Pango library "
+            "Marker reads presentations, Word documents, workbooks and web pages through "
+            "WeasyPrint, which needs the Pango library "
             "(https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
             f"{exc}",
         ) from exc

@@ -59,16 +59,18 @@ export function withoutExtension(path: string): string {
 }
 
 /**
- * How the Preview screen draws a source: pdf.js, docx-preview, or a grid of the cells the
- * backend reads from a workbook (`GET /results/source/sheets`).
+ * How the Preview screen draws a source: pdf.js, docx-preview, a grid of the cells the
+ * backend reads from a workbook (`GET /results/source/sheets`), or a sandboxed frame with the
+ * page the backend made safe (`GET /results/source/page`).
  */
-export type SourceViewer = "pdf" | "docx" | "xlsx";
+export type SourceViewer = "pdf" | "docx" | "xlsx" | "html";
 
 /** Viewers by the media type of the formats they draw. */
 const VIEWERS: Record<string, SourceViewer> = {
   "application/pdf": "pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "text/html": "html",
 };
 
 /**

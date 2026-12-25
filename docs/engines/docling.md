@@ -95,3 +95,12 @@ generated workbooks:
   number formats come out as the stored value: `1234567` for `#,##0`, `3.14159` for `0.00`,
   `0.3333333333333333` for General, `True` for `TRUE`, `1 day, 12:00:00` for `[h]:mm`. The
   numbers check has to compare these by value.
+
+## HTML pages
+
+Docling's HTML backend reads the [cleaned copy](../formats/html.md#the-cleaned-copy), without models.
+The adapter turns off its rule that everything before the first heading is page furniture
+(`infer_furniture`) and both of its image fetches, and passes the copy as a stream: given a path,
+Docling turns relative links into absolute paths of this computer. It percent-encodes addresses
+again, so the adapter writes their letters back. The page is one unit, every block
+on page 1.

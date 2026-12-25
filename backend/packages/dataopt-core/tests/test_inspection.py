@@ -133,6 +133,7 @@ def test_monospace_lines_with_their_positions(make_pdf: MakePdf) -> None:
         (BaselineSource.PDF_TEXT_LAYER, "PDF text", "PDF", "page", False, True),
         (BaselineSource.PPTX_TEXT, "slide text", "slides", "slide", True, False),
         (BaselineSource.DOCX_TEXT, "document text", "document", "document", True, False),
+        (BaselineSource.HTML_TEXT, "page text", "page", "document", True, False),
     ],
 )
 def test_baseline_source_wording(

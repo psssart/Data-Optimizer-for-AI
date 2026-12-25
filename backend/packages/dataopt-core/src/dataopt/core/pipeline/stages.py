@@ -411,6 +411,42 @@ def formulas_without_value_warning(props: DocumentProperties) -> PipelineWarning
     )
 
 
+def html_warnings(props: DocumentProperties) -> list[PipelineWarning]:
+    """What a reader should know about an HTML page's text: hidden text left out, an
+    uncertain encoding, content a script may build."""
+    page = props.html
+    if page is None:
+        return []
+    warnings = []
+    if page.hidden_chars:
+        warnings.append(
+            PipelineWarning(
+                code="hidden_text",
+                message=f"The page has hidden text ({page.hidden_chars:,} characters), such as "
+                "closed menus and dialogs. It does not count as content, and the engine may "
+                "have left it out.",
+            )
+        )
+    if not page.encoding_certain:
+        warnings.append(
+            PipelineWarning(
+                code="encoding_uncertain",
+                message=f"The page does not say its character encoding, or its text does not fit "
+                f"it. It was read as {page.encoding}, so some characters may be wrong.",
+            )
+        )
+    if page.script_built:
+        warnings.append(
+            PipelineWarning(
+                code="script_built_page",
+                message="The page has almost no text but runs scripts, so its content may only "
+                "appear in a browser. Open it there, wait until it has loaded, save it as a "
+                "complete web page and convert that file.",
+            )
+        )
+    return warnings
+
+
 def whole_file_options(
     options: JobOptions, fmt: SourceFormat | None
 ) -> tuple[JobOptions, PipelineWarning | None]:
@@ -433,8 +469,8 @@ def whole_file_options(
     )
     note = PipelineWarning(
         code="pages_ignored",
-        message=f"The page range was ignored: a {fmt.name} file is one {fmt.unit.value} "
-        "with no pages, so all of it was converted.",
+        message=f"The page range was ignored: the {fmt.name} file is one "
+        f"{fmt.unit.value} with no pages, so all of it was converted.",
     )
     return whole, note
 
@@ -490,10 +526,12 @@ def save_raw(
     (workdir / DOCUMENT_JSON).write_text(
         document.model_dump_json(exclude={"markdown"}, indent=2), encoding="utf-8"
     )
-    baseline = {
+    baseline: dict[str, object] = {
         "source": inspection.baseline_source or BaselineSource.PDF_TEXT_LAYER,
         "pages": [p.model_dump() for p in inspection.baseline_text or []],
     }
+    if inspection.properties.html is not None:
+        baseline["left_out"] = inspection.properties.html.left_out_chars
     (workdir / BASELINE_JSON).write_text(
         json.dumps(baseline, ensure_ascii=False, indent=2), encoding="utf-8"
     )

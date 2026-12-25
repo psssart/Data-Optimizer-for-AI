@@ -32,7 +32,8 @@ from dataclasses import dataclass
 
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
-from dataopt.core.qa.latex import MATH
+from dataopt.core.qa.latex import MATH, outside_code
+from dataopt.core.qa.markdown import HTML_TAG, IMAGE, LINK
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 
 PASS_MAX_MISSING = 0.03
@@ -57,9 +58,6 @@ _SOFT_HYPHEN = re.compile(r"(?<=[^\W\d_])[\u00ad\ufffe\x02]\s*(?=[^\W\d_])")
 """Soft hyphens (PDFium reports U+FFFE or U+0002 for them) are invisible: always joined."""
 _LINE_BREAK_HYPHEN = re.compile(r"(?<=[^\W\d_])[-\u2010]\s*\n\s*(?=[^\W\d_])")
 _INNER_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010\u2011](?=[^\W_])")
-_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_HTML_TAG = re.compile(r"<[^>\n]+>")
 _LATEX_COMMAND = re.compile(r"\\([A-Za-z]+)\*?")
 _SPACED_LETTER = re.compile(r"(?<![A-Za-z])([A-Za-z]) (?=[A-Za-z](?![A-Za-z]))")
 """OCR'd LaTeX spells words letter by letter: ``\\mathrm { f o r }``."""
@@ -141,10 +139,14 @@ def baseline_words(text: str) -> tuple[str, list[_Word]]:
 
 
 def markdown_text(markdown: str) -> str:
-    """The readable text of Markdown: no link targets, tags or LaTeX notation."""
-    text = _IMAGE.sub(" ", markdown)
-    text = _LINK.sub(r"\1", text)
-    text = _HTML_TAG.sub(" ", text)
+    """The readable text of Markdown: no link targets, tags or LaTeX notation; code as it is."""
+    return outside_code(markdown, _readable)
+
+
+def _readable(markdown: str) -> str:
+    text = IMAGE.sub(" ", markdown)
+    text = LINK.sub(r"\1", text)
+    text = HTML_TAG.sub(" ", text)
     text = html.unescape(text)
     text = MATH.sub(lambda m: _math_text(m.group()), text)
     return _LINE_BREAK_HYPHEN.sub("", _SOFT_HYPHEN.sub("", text))
@@ -219,6 +221,8 @@ class TextCoverageCheck:
             findings.insert(
                 0, _no_text_layer(unverifiable, data.source, has_baseline=bool(data.baseline))
             )
+        if data.left_out:
+            findings.insert(0, _left_out_note(data.left_out))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -382,6 +386,24 @@ def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bo
             "(scanned or image-only), so the text there cannot be compared."
         )
     return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
+
+
+_LEFT_OUT_NAMES = {
+    "navigation": "menus",
+    "sidebar": "sidebars",
+    "header": "page header",
+    "footer": "page footer",
+}
+
+
+def _left_out_note(left_out: dict[str, int]) -> Finding:
+    parts = ", ".join(f"{_LEFT_OUT_NAMES.get(k, k)} {n:,}" for k, n in left_out.items())
+    return Finding(
+        code="page_clutter_left_out",
+        status=CheckStatus.PASS,
+        message=f"{sum(left_out.values()):,} characters around the page's content do not count "
+        f"as content, so they are not looked for in the Markdown ({parts}).",
+    )
 
 
 def _summary(

@@ -393,3 +393,51 @@ def test_workbook_cancel(engine: MinerUEngine, tmp_path: Path) -> None:
             _workbook_request(tmp_path),
             ConversionContext(workdir=tmp_path, is_cancelled=lambda: True),
         )
+
+
+def _page(folder: Path) -> Path:
+    """A page with what engines treat in their own ways: text before the first heading, a
+    menu, hidden text, code in a list, a formula, a relative link and pictures. (The same
+    page as in the Docling adapter's tests.)"""
+    from PIL import Image
+
+    folder.mkdir()
+    (folder / "pics").mkdir()
+    Image.new("RGB", (80, 40), "red").save(folder / "pics" / "a.png")
+    Image.new("RGB", (80, 40), "red").save(folder.parent / "outside.png")
+    path = folder / "page.html"
+    path.write_text(
+        """<!DOCTYPE html><title>Tab</title><nav>Site menu</nav><p>Words first</p>
+        <main><h1>Guide</h1><p>See <a href="other.html">more</a> and <math><semantics><mi>b</mi>
+        <annotation encoding="application/x-tex">b_1</annotation></semantics></math>.</p>
+        <p hidden>Secret</p><img src="pics/a.png" alt="Red box"><img src="../outside.png"></main>
+        <ul><li>Run<pre><code class="language-sh">make a
+  make b</code></pre></li></ul><div class="sidebar menu">Short</div>
+        <table><tr><th>Year<th>Units<tr><td>2025<td>1024</table>""",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_web_page_keeps_its_content_only(engine: MinerUEngine, tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    request = ConvertRequest(
+        input_path=_page(tmp_path / "site"),
+        workdir=workdir,
+        options=ConvertOptions.model_validate({"device": "cpu"}),
+        source_format="html",
+    )
+    document = engine.convert(request, ConversionContext(workdir=workdir))
+    markdown = document.markdown
+    order = ["Words first", "# Guide", "$b_1$", "Red box", "make a\n", "Short", "1024"]
+    positions = [markdown.index(text) for text in order]
+    assert positions == sorted(positions), markdown
+    assert "make a\n" in markdown and "```sh" in markdown
+    for text in ("Site menu", "Secret", "Tab", "<a id", "dataoptmark", str(tmp_path)):
+        assert text not in markdown
+    assert document.page_count == 1 and {b.page for b in document.blocks} == {1}
+    assert len(document.assets) == 1 and document.assets[0].path in markdown
+    assert [w.code for w in document.warnings] == ["images_outside_folder"]
+    # The cleaned copy is gone: only the picture stays.
+    assert [p.name for p in workdir.iterdir()] == ["images"]
