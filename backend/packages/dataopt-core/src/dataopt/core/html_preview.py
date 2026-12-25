@@ -11,7 +11,7 @@ The page is untrusted. The Preview screen shows it in a frame without any permis
   for an address gets nothing either.
 
 Otherwise it is the original page: menus and hidden text are not left out, unlike in the
-conversion. The source file is only read.
+conversion. The page's source comes along as text. The file is only read.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ from dataopt.engine_sdk import webpage
 from dataopt.engine_sdk.webpage import Element
 from dataopt.engine_sdk.webpage_copy import PageImages
 
+MAX_SOURCE_CHARS = 2_000_000
+"""More would only slow the preview down: it is mostly pictures written into the page."""
 POLICY = (
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; "
     "base-uri 'none'; form-action 'none'"
@@ -90,6 +92,10 @@ class PagePreview(BaseModel):
     """The whole document, for the frame's ``srcdoc``. It fetches nothing."""
     images_left_out: int
     """Images that are on the web, outside the page's folder, missing or unreadable."""
+    source: str
+    """The file as written, decoded: to read as text, never as a page."""
+    source_truncated: bool = False
+    """``source`` is only the first ``MAX_SOURCE_CHARS`` characters."""
 
 
 class PageUnreadable(Exception):
@@ -115,7 +121,12 @@ def page_preview(path: Path) -> PagePreview:
     ]
     _write(root, images, parts)
     parts.append("</body></html>")
-    return PagePreview(html="".join(parts), images_left_out=images.problems.total())
+    return PagePreview(
+        html="".join(parts),
+        images_left_out=images.problems.total(),
+        source=text[:MAX_SOURCE_CHARS],
+        source_truncated=len(text) > MAX_SOURCE_CHARS,
+    )
 
 
 def _write(element: Element, images: PageImages, parts: list[str]) -> None:

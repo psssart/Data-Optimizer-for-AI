@@ -110,7 +110,8 @@ elements included, but it can only be looked at:
   app.
 
 A page whose look comes from linked stylesheets is shown plain, even if they are saved next to it.
-As one unit the page has nothing for the panes to follow, so scrolling is not synced.
+A switch shows the page's source instead: the file as written, decoded, as text (its first 2 million
+characters). As one unit the page has nothing for the panes to follow, so scrolling is not synced.
 
 ## Results on real pages (2026-12-25)
 

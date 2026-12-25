@@ -3554,11 +3554,21 @@
           "images_left_out": {
             "title": "Images Left Out",
             "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_truncated": {
+            "default": false,
+            "title": "Source Truncated",
+            "type": "boolean"
           }
         },
         "required": [
           "html",
-          "images_left_out"
+          "images_left_out",
+          "source"
         ],
         "title": "PagePreview",
         "type": "object"

@@ -2431,6 +2431,13 @@ export interface components {
             html: string;
             /** Images Left Out */
             images_left_out: number;
+            /** Source */
+            source: string;
+            /**
+             * Source Truncated
+             * @default false
+             */
+            source_truncated: boolean;
         };
         /** PageRange */
         PageRange: {

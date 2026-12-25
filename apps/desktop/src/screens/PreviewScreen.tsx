@@ -30,7 +30,8 @@ import { sourceViewer } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import { AIPanel } from "@/preview/AIPanel";
 import { DocxView } from "@/preview/DocxView";
-import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
+import { MarkdownView } from "@/preview/MarkdownView";
+import { ModeSwitch, type ViewMode } from "@/preview/ModeSwitch";
 import { PageView } from "@/preview/PageView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
@@ -78,7 +79,9 @@ export function PreviewScreen({
   // A web page is drawn from the safe version the backend makes of it.
   const [webPage, setWebPage] = useState<PagePreview | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const [mode, setMode] = useState<MarkdownMode>("rendered");
+  const [mode, setMode] = useState<ViewMode>("rendered");
+  // The same choice for a web page's own pane.
+  const [pageMode, setPageMode] = useState<ViewMode>("rendered");
   // An optimized result shows what was exported unless the raw conversion is asked for.
   const [showRaw, setShowRaw] = useState(false);
   const [sync, setSync] = useState(true);
@@ -359,7 +362,7 @@ export function PreviewScreen({
                   )
                 ) : viewer === "html" ? (
                   webPage ? (
-                    <PageView page={webPage} />
+                    <PageView page={webPage} mode={pageMode} onModeChange={setPageMode} />
                   ) : (
                     <SourceUnavailable detail={detail} error={sourceError} />
                   )
@@ -379,21 +382,7 @@ export function PreviewScreen({
             )}
             <div className="flex min-h-0 flex-col" {...drive("markdown")}>
               <div className="flex items-center gap-3 border-b px-2 py-1 text-xs text-muted-foreground">
-                <div className="flex rounded-md border">
-                  {(["rendered", "source"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMode(m)}
-                      className={cn(
-                        "px-2 py-0.5 capitalize",
-                        mode === m ? "bg-muted text-foreground" : "hover:text-foreground",
-                      )}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
+                <ModeSwitch mode={mode} onChange={setMode} label="Markdown view" />
                 {optimized && (
                   <div
                     className="flex rounded-md border"

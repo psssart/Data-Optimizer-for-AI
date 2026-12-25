@@ -15,7 +15,7 @@ tagged version as the release notes.
   an uncertain character encoding, pages a script may build and images left out get warnings.
   Marker draws the copy into a PDF first and refuses pages over 250 drawn pages (`max_pages`).
 - Preview shows web pages next to their Markdown, in a frame without scripts, links or network
-  access. Images in the page or its folder are shown.
+  access, or as their HTML source. Images in the page or its folder are shown.
 - **Excel (`.xlsx`, `.xlsm`) input**, read by all three engines. Each sheet becomes a page of the
   Markdown, its cells as Excel shows them (number formats applied, dates as ISO). Quality checks
   compare it with the sheet text read from the file; hidden sheets, rows and columns are content

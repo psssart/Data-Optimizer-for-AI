@@ -14,9 +14,8 @@ import { isNumbered } from "@/lib/format";
 import { assetPath, segmentForPage } from "@/lib/preview";
 import { cn } from "@/lib/utils";
 
+import type { ViewMode } from "./ModeSwitch";
 import type { PageScroller } from "./PdfView";
-
-export type MarkdownMode = "rendered" | "source";
 
 interface AssetSource {
   client: ApiClient;
@@ -40,7 +39,7 @@ export function MarkdownView({
   ref,
 }: {
   segments: MarkdownSegment[];
-  mode: MarkdownMode;
+  mode: ViewMode;
   assets: AssetSource;
   onPageChange: (page: number) => void;
   /** Shows the page in the source; without it page markers are plain labels. */

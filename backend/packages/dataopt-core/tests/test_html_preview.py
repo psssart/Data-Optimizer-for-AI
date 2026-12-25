@@ -94,3 +94,14 @@ def test_pages_that_cannot_be_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(html_preview, "MAX_BYTES", 2)
     with pytest.raises(PageUnreadable, match="larger"):
         page_preview(path)
+
+
+def test_the_source_is_the_file_as_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    html = '<meta charset="windows-1251"><nav>\u041c\u0435\u043d\u044e</nav><script>x()</script>'
+    path = tmp_path / "page.html"
+    path.write_bytes(html.encode("cp1251"))
+    preview = page_preview(path)
+    assert (preview.source, preview.source_truncated) == (html, False)
+    monkeypatch.setattr(html_preview, "MAX_SOURCE_CHARS", 5)
+    preview = page_preview(path)
+    assert (preview.source, preview.source_truncated) == ("<meta", True)

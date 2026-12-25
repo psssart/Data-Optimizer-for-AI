@@ -619,6 +619,7 @@ def test_web_page_source(client: TestClient, tmp_path: Path) -> None:
     page = response.json()
     assert "<nav>Menu</nav><h1>Title</h1><p>Text</p></body>" in page["html"]
     assert page["images_left_out"] == 0
+    assert page["source"] == (source / "Page.html").read_text(encoding="utf-8")
 
     (source / "Page.html").write_bytes(b"\0\1\2")
     broken = client.get(f"{API_PREFIX}/results/source/page", params=query)
