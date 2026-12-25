@@ -6,9 +6,9 @@
 |---|---|---|
 | 1–2 | scan, manifest | `dataopt.core.scanner` |
 | – | prepare | case-collision → failed; existing output → another engine's copy or skipped, see [output-layout.md](output-layout.md#existing-output) |
-| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted documents fail here; a document with tracked changes gets a `tracked_changes` warning ([docx.md](formats/docx.md)), a workbook with formulas saved without a value a `formulas_without_value` warning ([xlsx.md](formats/xlsx.md)) |
+| 3 | inspect | page count, text layer, baseline text with monospace lines; unreadable/encrypted documents fail here; a document with tracked changes gets a `tracked_changes` warning ([docx.md](formats/docx.md)), a workbook with formulas saved without a value a `formulas_without_value` warning ([xlsx.md](formats/xlsx.md)), a web page `hidden_text`, `encoding_uncertain` or `script_built_page` ([html.md](formats/html.md#warnings)) |
 | 4 | select engine | once per job, before any file is touched; an unusable requested engine aborts the job, unusable fallbacks are dropped and listed in `engines` |
-| 5 | convert | requested engine, then fallbacks in order (only with `--fallback`); a format with one unnumbered unit (a Word document) is converted whole, its page range dropped with a `pages_ignored` warning |
+| 5 | convert | requested engine, then fallbacks in order (only with `--fallback`); a format with one unnumbered unit (a Word document, a web page) is converted whole, its page range dropped with a `pages_ignored` warning |
 | 6 | save raw | written to staging, then renamed into place |
 | 7 | optimize | selected mode (`none`, `lossless`, `rules`) on the saved raw Markdown (and, for `rules`, its blocks and `baseline.json`) → `optimized.md` + `optimization.json`; an unverified result is an `optimization_unverified` warning, a crash `optimization_failed`; either way the raw Markdown is exported |
 | 8 | quality | `dataopt.core.qa` on the saved raw output → `quality.json`; a check problem is a `quality_not_checked` warning, never a failed file |

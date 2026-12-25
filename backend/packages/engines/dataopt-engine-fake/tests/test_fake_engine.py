@@ -165,7 +165,7 @@ def test_format_it_cannot_read(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as failed:
         AltFakeEngine().convert(request, context)
     assert failed.value.code == ErrorCode.UNSUPPORTED_FORMAT
-    other = request.model_copy(update={"source_format": "html"})
+    other = request.model_copy(update={"source_format": "odt"})
     with pytest.raises(EngineError) as unknown:
         FakeEngine().convert(other, context)
     assert unknown.value.code == ErrorCode.UNSUPPORTED_FORMAT
@@ -177,6 +177,29 @@ def test_not_a_presentation(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as failed:
         FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
     assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+
+
+def test_converts_a_web_page_as_one_page(tmp_path: Path) -> None:
+    path = tmp_path / "page.html"
+    path.write_text(
+        "<nav>Menu</nav><h2>Head</h2><ul><li>a<br>b</ul><pre>x\n  y</pre>"
+        "<table><tr><th>k<th>v<tr><td>1<td>2|3</table>",
+        encoding="utf-8",
+    )
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    request = ConvertRequest(input_path=path, workdir=workdir, source_format="html")
+    context = ConversionContext(workdir=workdir, report_progress=lambda c, t, m: None)
+    document = FakeEngine().convert(request, context)
+    assert [(b.type, b.page, b.text, b.level) for b in document.blocks] == [
+        (BlockType.HEADING, 1, "## Head", 2),
+        (BlockType.LIST, 1, "- a\n  b", None),
+        (BlockType.CODE, 1, "```\nx\n  y\n```", None),
+        (BlockType.TABLE, 1, "| k | v |\n| --- | --- |\n| 1 | 2\\|3 |", None),
+    ]
+
+    path.write_text("", encoding="utf-8")
+    assert [w.code for w in FakeEngine().convert(request, context).warnings] == ["empty_document"]
 
 
 def _docx_request(tmp_path: Path, data: bytes, **options: object) -> ConvertRequest:
@@ -327,7 +350,7 @@ def test_not_a_workbook(tmp_path: Path, data: bytes) -> None:
 def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
-    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html")
     alt = AltFakeEngine().get_info()
     assert alt.id == "fake-alt" and alt.capabilities.formats == ("pdf",)
 

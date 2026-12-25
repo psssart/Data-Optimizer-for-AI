@@ -219,6 +219,8 @@ class TextCoverageCheck:
             findings.insert(
                 0, _no_text_layer(unverifiable, data.source, has_baseline=bool(data.baseline))
             )
+        if data.left_out:
+            findings.insert(0, _left_out_note(data.left_out))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -382,6 +384,24 @@ def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bo
             "(scanned or image-only), so the text there cannot be compared."
         )
     return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
+
+
+_LEFT_OUT_NAMES = {
+    "navigation": "menus",
+    "sidebar": "sidebars",
+    "header": "page header",
+    "footer": "page footer",
+}
+
+
+def _left_out_note(left_out: dict[str, int]) -> Finding:
+    parts = ", ".join(f"{_LEFT_OUT_NAMES.get(k, k)} {n:,}" for k, n in left_out.items())
+    return Finding(
+        code="page_clutter_left_out",
+        status=CheckStatus.PASS,
+        message=f"{sum(left_out.values()):,} characters around the page's content do not count "
+        f"as content, so they are not looked for in the Markdown ({parts}).",
+    )
 
 
 def _summary(

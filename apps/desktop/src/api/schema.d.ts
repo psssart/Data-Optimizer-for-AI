@@ -1006,7 +1006,7 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text";
         /** Capabilities */
         Capabilities: {
             /**
@@ -1250,6 +1250,7 @@ export interface components {
             error?: string | null;
             /** Format */
             format?: string | null;
+            html?: components["schemas"]["HtmlInfo"] | null;
             /**
              * Metadata
              * @default {}
@@ -1825,6 +1826,37 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * HtmlInfo
+         * @description What an HTML page holds beyond its baseline text. Counts are of non-whitespace
+         *     characters.
+         */
+        HtmlInfo: {
+            /** Encoding */
+            encoding: string;
+            /**
+             * Encoding Certain
+             * @default true
+             */
+            encoding_certain: boolean;
+            /**
+             * Hidden Chars
+             * @default 0
+             */
+            hidden_chars: number;
+            /**
+             * Left Out Chars
+             * @default {}
+             */
+            left_out_chars: {
+                [key: string]: number;
+            };
+            /**
+             * Script Built
+             * @default false
+             */
+            script_built: boolean;
         };
         /**
          * ImageMode
@@ -5418,6 +5450,7 @@ export interface operations {
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "text/html": string;
                 };
             };
             /** @description Bad Request */

@@ -406,7 +406,8 @@
           "pdf_text_layer",
           "pptx_text",
           "docx_text",
-          "xlsx_text"
+          "xlsx_text",
+          "html_text"
         ],
         "title": "BaselineSource",
         "type": "string"
@@ -882,6 +883,16 @@
               }
             ],
             "title": "Format"
+          },
+          "html": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HtmlInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metadata": {
             "additionalProperties": {
@@ -2382,6 +2393,43 @@
           "version"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "HtmlInfo": {
+        "description": "What an HTML page holds beyond its baseline text. Counts are of non-whitespace\ncharacters.",
+        "properties": {
+          "encoding": {
+            "title": "Encoding",
+            "type": "string"
+          },
+          "encoding_certain": {
+            "default": true,
+            "title": "Encoding Certain",
+            "type": "boolean"
+          },
+          "hidden_chars": {
+            "default": 0,
+            "title": "Hidden Chars",
+            "type": "integer"
+          },
+          "left_out_chars": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Left Out Chars",
+            "type": "object"
+          },
+          "script_built": {
+            "default": false,
+            "title": "Script Built",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "encoding"
+        ],
+        "title": "HtmlInfo",
         "type": "object"
       },
       "ImageMode": {
@@ -8482,6 +8530,12 @@
                 }
               },
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/html": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

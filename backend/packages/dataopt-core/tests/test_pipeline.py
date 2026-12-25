@@ -513,6 +513,52 @@ def test_word_document_is_one_unit_checked_against_its_text(
     assert [(p["page"], p["status"]) for p in checks["text_coverage"]["pages"]] == [(1, "pass")]
 
 
+def test_web_page_is_converted_without_its_menus(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Pages"
+    root.mkdir()
+    html = """<meta charset="windows-1251"><nav>Главное меню сайта</nav>
+    <h1>Отчёт</h1><p>Выручка выросла до 12.5 миллиона.</p>
+    <table><tr><th>Год</th><th>Сумма</th></tr><tr><td>2024</td><td>12.5</td></tr></table>
+    <pre>def total(x):
+    return x + 1</pre><p hidden>Секрет</p><script>track()</script>"""
+    (root / "Report.html").write_bytes(html.encode("cp1251"))
+    report = run_job(
+        scan_directory(root, tmp_path / "Pages_MD", ScanOptions()), _options(), manager
+    )
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    assert (report.summary.pages, result.page_count) == (0, 1)
+    assert (tmp_path / "Pages_MD" / "Report.md").read_text(encoding="utf-8") == (
+        "# Отчёт\n"
+        "\n"
+        "Выручка выросла до 12.5 миллиона.\n"
+        "\n"
+        "| Год | Сумма |\n| --- | --- |\n| 2024 | 12.5 |\n\n"
+        "```\ndef total(x):\n    return x + 1\n```\n"
+    )
+    assert [w.code for w in result.warnings] == ["hidden_text", "script_built_page"]
+    raw = Path(result.raw_dir)
+    baseline = json.loads((raw / "baseline.json").read_text(encoding="utf-8"))
+    assert (baseline["source"], baseline["left_out"]) == ("html_text", {"navigation": 16})
+    assert result.quality is not None
+    assert set(result.quality.checks.values()) == {"pass"}, result.quality.checks
+    checks = {
+        c["id"]: c for c in json.loads((raw / "quality.json").read_text(encoding="utf-8"))["checks"]
+    }
+    # Left-out menus are told, but are no loss.
+    [note] = checks["text_coverage"]["findings"]
+    assert (note["code"], note["status"]) == ("page_clutter_left_out", "pass")
+    assert "menus 16" in note["message"]
+
+
+def test_web_page_in_an_unknown_encoding_is_flagged(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Pages"
+    root.mkdir()
+    (root / "old.htm").write_bytes("<p>café</p>".encode("cp1252"))
+    report = run_job(scan_directory(root, tmp_path / "out", ScanOptions()), _options(), manager)
+    assert [w.code for w in report.files[0].warnings] == ["encoding_uncertain"]
+
+
 def test_workbook_is_converted_sheet_by_sheet(tmp_path: Path, manager: EngineManager) -> None:
     root = tmp_path / "Budgets"
     root.mkdir()

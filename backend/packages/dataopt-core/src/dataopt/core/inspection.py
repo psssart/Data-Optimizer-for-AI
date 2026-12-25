@@ -89,6 +89,9 @@ class BaselineSource(StrEnum):
     """The cells of a workbook's sheets as Excel shows them (number formats applied), read
     from its XML: one line per row, cells separated by tabs. It is exact, but has no layout
     beyond rows and columns."""
+    HTML_TEXT = "html_text"
+    """The text a browser shows of an HTML page, as one unit, without its menus, sidebars,
+    page header and footer, and hidden text. It is exact, but has no layout."""
 
     @property
     def exact(self) -> bool:
@@ -108,6 +111,7 @@ class BaselineSource(StrEnum):
             BaselineSource.PPTX_TEXT: "slide text",
             BaselineSource.DOCX_TEXT: "document text",
             BaselineSource.XLSX_TEXT: "sheet text",
+            BaselineSource.HTML_TEXT: "page text",
         }[self]
 
     @property
@@ -118,6 +122,7 @@ class BaselineSource(StrEnum):
             BaselineSource.PPTX_TEXT: "slides",
             BaselineSource.DOCX_TEXT: "document",
             BaselineSource.XLSX_TEXT: "workbook",
+            BaselineSource.HTML_TEXT: "page",
         }[self]
 
     @property
@@ -128,6 +133,7 @@ class BaselineSource(StrEnum):
             BaselineSource.PPTX_TEXT: "slide",
             BaselineSource.DOCX_TEXT: "document",
             BaselineSource.XLSX_TEXT: "sheet",
+            BaselineSource.HTML_TEXT: "document",
         }[self]
 
 
@@ -151,6 +157,25 @@ class SheetInfo(BaseModel):
     formulas_without_value: int = 0
     """Formulas saved without a computed value (by a program that does not calculate): the
     cell is empty in the baseline, and engines can't read a value either."""
+
+
+class HtmlInfo(BaseModel):
+    """What an HTML page holds beyond its baseline text. Counts are of non-whitespace
+    characters."""
+
+    model_config = ConfigDict(frozen=True)
+
+    encoding: str
+    """The character encoding the page was read with."""
+    encoding_certain: bool = True
+    """``False`` when the encoding is a guess or some bytes did not fit it."""
+    hidden_chars: int = 0
+    """Hidden text (the ``hidden`` attribute, ``display: none``): not in the baseline."""
+    left_out_chars: dict[str, int] = {}
+    """Text around the content, by kind (``navigation``, ``sidebar``, ``header``,
+    ``footer``): not in the baseline."""
+    script_built: bool = False
+    """Almost no text, but scripts: a browser may build the page's content."""
 
 
 class PageInfo(BaseModel):
@@ -209,6 +234,8 @@ class DocumentProperties(BaseModel):
     tracked_changes: bool = False
     """A word-processor document with tracked changes not yet accepted or rejected. Its
     baseline is the text as if all of them were accepted."""
+    html: HtmlInfo | None = None
+    """Details of an HTML page; ``None`` for other formats."""
     text_layer: TextLayer | None = None
     pages: list[PageInfo] = []
     metadata: dict[str, str] = {}

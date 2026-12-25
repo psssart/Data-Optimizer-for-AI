@@ -50,6 +50,7 @@ from dataopt.core.pipeline.stages import (
     export_output,
     exported_assets,
     formulas_without_value_warning,
+    html_warnings,
     inspect_entry,
     inspection_error,
     new_staging_dir,
@@ -345,6 +346,7 @@ def _process(
             warnings.append(TRACKED_CHANGES_WARNING)
         if formulas_note := formulas_without_value_warning(props):
             warnings.append(formulas_note)
+        warnings.extend(html_warnings(props))
         if pages_note is not None:
             warnings.append(pages_note)
         if fallback_used:

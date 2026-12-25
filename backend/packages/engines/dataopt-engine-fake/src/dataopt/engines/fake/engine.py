@@ -6,7 +6,8 @@ paragraph of a slide becomes a block (slide titles become headings), notes inclu
 the slide number is the page. A Word document (.docx) is one page: its paragraphs,
 headings, tables (as Markdown tables), text boxes and notes, see ``docx``. A workbook
 (.xlsx, .xlsm) gives a page per sheet: its name as a heading and its cells as a Markdown
-table, shown as Excel shows them, see ``xlsx``. ``fake-alt``
+table, shown as Excel shows them, see ``xlsx``. An HTML page is one page of the text the
+SDK's ``webpage`` reads, without menus and hidden text. ``fake-alt``
 reads PDF only, so tests can exercise engines that cannot read a file's format.
 ``engine_options`` switch on failure modes the application must handle: slow pages,
 errors, crashes, stray stdout output, ignored cancellation.
@@ -47,6 +48,7 @@ from dataopt.engine_sdk import (
     TaskContext,
     models_dir,
     source_format_of,
+    webpage,
 )
 from dataopt.engines.fake.docx import TextBlock, read_document
 from dataopt.engines.fake.ooxml import PackageError
@@ -89,7 +91,7 @@ def _version() -> str:
 class FakeEngine(ConversionEngine):
     id = ENGINE_ID
     name = "Fake (testing only)"
-    formats: tuple[str, ...] = ("pdf", "pptx", "docx", "xlsx")
+    formats: tuple[str, ...] = ("pdf", "pptx", "docx", "xlsx", "html")
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(
@@ -256,11 +258,21 @@ def _open_xlsx(request: ConvertRequest) -> PageReader:
     )
 
 
+def _open_html(request: ConvertRequest) -> PageReader:
+    path = request.input_path
+    text = webpage.decode(path.read_bytes()).text
+    root = webpage.parse(text, xml=path.suffix.lower() == ".xhtml" or webpage.is_xml(text))
+    webpage.mark_left_out(root)
+    blocks = webpage.read_blocks(root)
+    return 1, lambda number, start: _webpage_blocks(blocks, number, start), _noop
+
+
 _OPENERS: dict[str, Callable[[ConvertRequest], PageReader]] = {
     "pdf": _open_pdf,
     "pptx": _open_pptx,
     "docx": _open_docx,
     "xlsx": _open_xlsx,
+    "html": _open_html,
 }
 _EMPTY_PAGE = {
     "pdf": EngineWarning(
@@ -269,6 +281,7 @@ _EMPTY_PAGE = {
     "pptx": EngineWarning(code="empty_slide", message="Slide has no text."),
     "docx": EngineWarning(code="empty_document", message="Document has no text."),
     "xlsx": EngineWarning(code="empty_sheet", message="Sheet has no values."),
+    "html": EngineWarning(code="empty_document", message="Page has no text."),
 }
 
 
@@ -291,13 +304,34 @@ def _sheet_blocks(sheet: SheetText, page: int, start: int) -> list[Block]:
     """The sheet's name as a heading, then its rows as a table (none when it is empty)."""
     if not sheet.rows:
         return []
-    rows = [[cell.replace("|", "\\|") for cell in row] for row in sheet.rows]
-    lines = ["| " + " | ".join(row) + " |" for row in rows]
-    lines.insert(1, "|" + " --- |" * len(rows[0]))
     return [
         Block(id=f"b{start}", type=BlockType.HEADING, page=page, text=f"## {sheet.name}", level=2),
-        Block(id=f"b{start + 1}", type=BlockType.TABLE, page=page, text="\n".join(lines)),
+        Block(id=f"b{start + 1}", type=BlockType.TABLE, page=page, text=_table(sheet.rows)),
     ]
+
+
+def _table(rows: list[list[str]]) -> str:
+    escaped = [[cell.replace("|", "\\|") for cell in row] for row in rows]
+    lines = ["| " + " | ".join(row) + " |" for row in escaped]
+    lines.insert(1, "|" + " --- |" * len(rows[0]))
+    return "\n".join(lines)
+
+
+def _webpage_blocks(blocks: list[webpage.TextBlock], page: int, start: int) -> list[Block]:
+    found = []
+    for i, block in enumerate(blocks):
+        kind, text = BlockType.PARAGRAPH, block.text
+        if block.kind is webpage.TextKind.HEADING:
+            kind, text = BlockType.HEADING, f"{'#' * (block.level or 1)} {' '.join(text.split())}"
+        elif block.kind is webpage.TextKind.CODE:
+            kind, text = BlockType.CODE, f"```\n{text}\n```"
+        elif block.kind is webpage.TextKind.LIST_ITEM:
+            kind, text = BlockType.LIST, "- " + text.replace("\n", "\n  ")
+        elif block.kind is webpage.TextKind.TABLE:
+            kind, text = BlockType.TABLE, _table(block.rows)
+        level = block.level if kind is BlockType.HEADING else None
+        found.append(Block(id=f"b{start + i}", type=kind, page=page, text=text, level=level))
+    return found
 
 
 def _document_blocks(blocks: list[TextBlock], page: int, start: int) -> list[Block]:

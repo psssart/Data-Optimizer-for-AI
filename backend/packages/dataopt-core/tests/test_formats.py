@@ -7,6 +7,7 @@ import pytest
 from dataopt.core.formats import (
     DOCX,
     FORMATS,
+    HTML,
     PDF,
     PPTX,
     XLSX,
@@ -27,6 +28,7 @@ def test_registry_is_consistent() -> None:
     assert FORMATS["pptx"] is PPTX
     assert FORMATS["docx"] is DOCX
     assert FORMATS["xlsx"] is XLSX
+    assert FORMATS["html"] is HTML
     seen: set[str] = set()
     for fmt in FORMATS.values():
         assert fmt.extensions, fmt.id
@@ -42,6 +44,8 @@ def test_registry_is_consistent() -> None:
     assert DOCX.previewable
     assert XLSX.unit is PageUnit.SHEET
     assert XLSX.previewable
+    assert HTML.unit is PageUnit.DOCUMENT
+    assert not HTML.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:
@@ -65,6 +69,10 @@ def test_only_a_whole_document_unit_is_not_numbered() -> None:
         ("Budget.XLSX", "xlsx"),
         ("macros.xlsm", "xlsx"),
         ("old.xls", None),
+        ("Index.HTM", "html"),
+        ("index.html", "html"),
+        ("ch1.xhtml", "html"),
+        ("page.mhtml", None),
     ],
 )
 def test_format_of(name: str, expected: str | None) -> None:
@@ -106,6 +114,15 @@ def test_inspect_document_reads_workbooks(tmp_path: Path) -> None:
     assert result.properties.status is InspectionStatus.OK
     assert result.properties.format == "xlsx"
     assert result.properties.page_count == 2
+
+
+def test_inspect_document_reads_web_pages(tmp_path: Path) -> None:
+    path = tmp_path / "page.htm"
+    path.write_text("<p>Hello</p>", encoding="utf-8")
+    result = inspect_document(path)
+    assert result.properties.status is InspectionStatus.OK
+    assert result.properties.format == "html"
+    assert result.properties.page_count == 1
 
 
 def test_inspect_document_reports_unknown_format(tmp_path: Path) -> None:

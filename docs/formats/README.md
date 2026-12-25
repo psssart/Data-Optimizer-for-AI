@@ -3,14 +3,14 @@
 The formats the app converts are registered in `dataopt.core.formats`, and nowhere else in the
 core or the desktop app names one. One format's own rules (what its baseline holds, how it is
 inspected) are in its own file here: [pptx.md](pptx.md), [docx.md](docx.md),
-[xlsx.md](xlsx.md).
+[xlsx.md](xlsx.md), [html.md](html.md).
 
 ## The registry
 
 A `SourceFormat` has:
 
 - `id`: stable, e.g. `pdf`. Engines list the ids they read in `Capabilities.formats`.
-- `name`, shown to people (`PDF`, `PowerPoint`, `Word`, `Excel`).
+- `name`, shown to people (`PDF`, `PowerPoint`, `Word`, `Excel`, `HTML`).
 - `extensions`: lower case with the dot; matched in any letter case.
 - `media_type`.
 - `unit`: what its numbered units are called (see below).
@@ -53,7 +53,7 @@ counts:
 | `page` | A page of a laid-out document (PDF). |
 | `slide` | A slide of a presentation. |
 | `sheet` | A worksheet of a spreadsheet workbook, hidden ones included. |
-| `document` | The whole file is one unit (`page` 1): a format with no stored pages, such as a word-processor document, whose page breaks only exist once an application lays it out. |
+| `document` | The whole file is one unit (`page` 1): a format with no stored pages, such as a word-processor document, whose page breaks only exist once an application lays it out, or a web page. |
 
 A `document` unit is not numbered (`PageUnit.numbered`). Findings name it as "the document"
 instead of "Page 1". The quality report and the desktop app leave out its count, page markers

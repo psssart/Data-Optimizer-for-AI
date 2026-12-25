@@ -14,6 +14,8 @@
   without a text layer are `unverifiable`; only the pages the engine was asked to convert count.
 - Findings: `no_text_layer`, `low_page_coverage`, `missing_passage` (6+ consecutive missing
   words with an excerpt, at most 5 per page), capped at 100 per check (`findings_truncated`).
+- `page_clutter_left_out` (a `pass` note) tells how much of a web page's menus, sidebars, header and
+  footer the baseline leaves out ([html.md](../formats/html.md#what-is-not-content)). It is no loss.
 - Limits: it can only see what the text layer has (no OCR'd or image text), it does not check
   that numbers, formulas or tables are right (other checks), and it cannot see text the engine
   added.
