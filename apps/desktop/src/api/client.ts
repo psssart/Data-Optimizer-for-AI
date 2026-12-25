@@ -33,6 +33,7 @@ export type JobStreamEvent = Schemas["JobStreamEvent"];
 export type ResultSummary = Schemas["ResultSummary"];
 export type ResultDetail = Schemas["ResultDetail"];
 export type SheetGrid = Schemas["SheetGrid"];
+export type PagePreview = Schemas["PagePreview"];
 export type FormatInfo = Schemas["FormatInfo"];
 export type PageUnit = Schemas["PageUnit"];
 export type MarkdownSegment = Schemas["MarkdownSegment"];

@@ -1,7 +1,7 @@
 # HTML pages (`.html`, `.htm`, `.xhtml`)
 
-Inspector: `dataopt.core.html_inspection`. Registered as `html`, name `HTML`, unit `document`, no
-source preview. The page is read with `dataopt.engine_sdk.webpage`, which uses the standard library
+Inspector: `dataopt.core.html_inspection`. Registered as `html`, name `HTML`, unit `document`,
+previewable (see [Preview](#preview)). The page is read with `dataopt.engine_sdk.webpage`, which uses the standard library
 only and lives in the SDK because engines can't import the core. No script runs and nothing is
 fetched. The source file is never changed.
 
@@ -92,7 +92,25 @@ is in the work directory while the engine runs and removed afterwards:
 | `encoding_uncertain` | The encoding is a guess, or some bytes did not fit it. |
 | `script_built_page` | Under 200 characters of text and a script: a browser may build the content. A short page with, say, an analytics script gets it too. |
 
+## Preview
+
+The Preview screen shows the page next to its Markdown (`PageView`), from
+`GET /results/source/page` (`dataopt.core.html_preview`). It is the original page, menus and hidden
+elements included, but it can only be looked at:
+
+- The backend writes the page anew without scripts, event handlers, frames, embedded objects,
+  media, linked stylesheets, redirects, and the addresses of links and forms. Links within the page
+  stay. Images follow the rules of the [cleaned copy](#the-cleaned-copy); the others are counted
+  ("2 images not shown").
+- The page has a content security policy of its own that loads nothing.
+- The frame has no permission at all (`sandbox=""`): no script, form, popup or navigation of the
+  app.
+
+A page whose look comes from linked stylesheets is shown plain, even if they are saved next to it.
+As one unit the page has nothing for the panes to follow, so scrolling is not synced.
+
 ## Tests
 
 `dataopt-engine-sdk/tests/test_webpage.py` (encoding, tree, text, what is left out) and
-`dataopt-core/tests/test_html_inspection.py`; the copy: `dataopt-engine-sdk/tests/test_webpage_copy.py`.
+`dataopt-core/tests/test_html_inspection.py`; the copy: `dataopt-engine-sdk/tests/test_webpage_copy.py`;
+the preview: `dataopt-core/tests/test_html_preview.py`.

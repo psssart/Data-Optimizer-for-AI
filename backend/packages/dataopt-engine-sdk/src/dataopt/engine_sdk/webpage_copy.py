@@ -189,7 +189,7 @@ def cleaned_copy(
     root = webpage.parse(text, xml=xml)
     webpage.mark_left_out(root)
     writer = _Writer(
-        _Images(source.parent, root, remote_links=remote_links) if images else None,
+        PageImages(source.parent, root, remote_links=remote_links) if images else None,
         Marks(_unused_word(text), {}, {}) if marks else None,
         mark_all_code=marks == "all",
     )
@@ -211,7 +211,9 @@ def cleaned_copy(
 
 
 class _Writer:
-    def __init__(self, images: _Images | None, marks: Marks | None, *, mark_all_code: bool) -> None:
+    def __init__(
+        self, images: PageImages | None, marks: Marks | None, *, mark_all_code: bool
+    ) -> None:
         self._images = images
         self._mark_all_code = mark_all_code
         self.marks = marks
@@ -352,10 +354,10 @@ def _tex(math: Element) -> str | None:
     return None
 
 
-class _Images:
+class PageImages:
     """Finds what an ``<img>`` may show: embedded data, or a file in the page's folder."""
 
-    def __init__(self, folder: Path, root: Element, *, remote_links: bool) -> None:
+    def __init__(self, folder: Path, root: Element, *, remote_links: bool = False) -> None:
         self._remote_links = remote_links
         self._folder = folder.resolve()
         self._remote_base = any(

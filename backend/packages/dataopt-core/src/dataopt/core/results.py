@@ -22,7 +22,8 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from dataopt.core.formats import XLSX, PageUnit, format_of
+from dataopt.core.formats import HTML, XLSX, PageUnit, format_of
+from dataopt.core.html_preview import PagePreview, PageUnreadable, page_preview
 from dataopt.core.inspection import file_sha256
 from dataopt.core.optimize import (
     OptimizationRecord,
@@ -401,6 +402,20 @@ def source_sheets(
     try:
         return read_sheet_grids(source)
     except WorkbookUnreadable as exc:
+        raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
+
+
+def source_page(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> PagePreview:
+    """A converted HTML page's source, made safe to show in the preview (``page_preview``)."""
+    source, _ = source_document(data_dir, output_root, relative_path, variant)
+    fmt = format_of(source.name)
+    if fmt is None or fmt.id != HTML.id:
+        raise ResultError("not_a_web_page", f"{source.name} is not an HTML page.")
+    try:
+        return page_preview(source)
+    except PageUnreadable as exc:
         raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
 
 

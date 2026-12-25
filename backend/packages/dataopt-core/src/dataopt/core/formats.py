@@ -143,7 +143,7 @@ HTML = SourceFormat(
     extensions=(".html", ".htm", ".xhtml"),
     media_type="text/html",
     unit=PageUnit.DOCUMENT,
-    previewable=False,
+    previewable=True,
     inspect=inspect_html,
 )
 

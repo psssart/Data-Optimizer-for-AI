@@ -2,7 +2,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { call, describeError, type ResultDetail, type SheetGrid } from "@/api/client";
+import {
+  call,
+  describeError,
+  type PagePreview,
+  type ResultDetail,
+  type SheetGrid,
+} from "@/api/client";
 import { useFormats } from "@/api/useFormats";
 import { resultKey, resultLabel, useResults } from "@/api/useResults";
 import { useBackend } from "@/backend/BackendContext";
@@ -25,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { AIPanel } from "@/preview/AIPanel";
 import { DocxView } from "@/preview/DocxView";
 import { MarkdownView, type MarkdownMode } from "@/preview/MarkdownView";
+import { PageView } from "@/preview/PageView";
 import { PdfView, type PageScroller } from "@/preview/PdfView";
 import { OptimizationPanel } from "@/preview/OptimizationPanel";
 import { QualityPanel } from "@/preview/QualityPanel";
@@ -45,7 +52,7 @@ type Pane = "source" | "markdown";
 
 /**
  * Original document next to the raw Markdown of one converted file: a PDF aligned by source
- * page, a workbook's sheets by sheet, a Word document side by side. A source the app cannot
+ * page, a workbook's sheets by sheet, a Word document or web page side by side. A source the app cannot
  * draw (a presentation) leaves the Markdown on its own.
  */
 export function PreviewScreen({
@@ -68,6 +75,8 @@ export function PreviewScreen({
   const [source, setSource] = useState<Uint8Array | null>(null);
   // A workbook is drawn from the cells the backend reads, not from its bytes.
   const [sheets, setSheets] = useState<SheetGrid[] | null>(null);
+  // A web page is drawn from the safe version the backend makes of it.
+  const [webPage, setWebPage] = useState<PagePreview | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [mode, setMode] = useState<MarkdownMode>("rendered");
   // An optimized result shows what was exported unless the raw conversion is asked for.
@@ -115,6 +124,7 @@ export function PreviewScreen({
     setDetailError(null);
     setSource(null);
     setSheets(null);
+    setWebPage(null);
     setSourceError(null);
     setCheckError(null);
     if (!client || !output || !file) return;
@@ -134,7 +144,7 @@ export function PreviewScreen({
   // rechecked report replaces `detail` but not its source).
   const viewer = sourceViewer(detail?.source_format, formats);
   const previewable = viewer !== null;
-  // A PDF has pages to follow and a workbook sheets: a Word document is one unit.
+  // A PDF has pages to follow and a workbook sheets: a Word document or web page is one unit.
   const paged = viewer === "pdf" || viewer === "xlsx";
   const sourceState = detail?.source_state;
   const sourceKey = detail
@@ -148,6 +158,15 @@ export function PreviewScreen({
     if (viewer === "xlsx") {
       call(client.GET("/api/v1/results/source/sheets", { params: { query } })).then(
         (next) => !cancelled && setSheets(next),
+        (exc: unknown) => !cancelled && setSourceError(describeError(exc)),
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (viewer === "html") {
+      call(client.GET("/api/v1/results/source/page", { params: { query } })).then(
+        (next) => !cancelled && setWebPage(next),
         (exc: unknown) => !cancelled && setSourceError(describeError(exc)),
       );
       return () => {
@@ -335,6 +354,12 @@ export function PreviewScreen({
                       initialSheet={startPage}
                       onSheetChange={(sheet) => follow("source", sheet)}
                     />
+                  ) : (
+                    <SourceUnavailable detail={detail} error={sourceError} />
+                  )
+                ) : viewer === "html" ? (
+                  webPage ? (
+                    <PageView page={webPage} />
                   ) : (
                     <SourceUnavailable detail={detail} error={sourceError} />
                   )

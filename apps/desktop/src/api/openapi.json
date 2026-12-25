@@ -3539,6 +3539,25 @@
         "title": "PageMapping",
         "type": "object"
       },
+      "PagePreview": {
+        "description": "An HTML page to show in a sandboxed frame.",
+        "properties": {
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "images_left_out": {
+            "title": "Images Left Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "html",
+          "images_left_out"
+        ],
+        "title": "PagePreview",
+        "type": "object"
+      },
       "PageRange": {
         "properties": {
           "first": {
@@ -8601,6 +8620,127 @@
           }
         ],
         "summary": "Result Source",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source/page": {
+      "get": {
+        "description": "The source of a converted HTML page, without scripts and addresses, for a\nsandboxed frame in the preview.",
+        "operationId": "result_source_page_api_v1_results_source_page_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source Page",
         "tags": [
           "results"
         ]

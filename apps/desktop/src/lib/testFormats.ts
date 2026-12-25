@@ -40,6 +40,6 @@ export const FORMATS: FormatInfo[] = [
     extensions: [".html", ".htm", ".xhtml"],
     media_type: "text/html",
     unit: "document",
-    previewable: false,
+    previewable: true,
   },
 ];
