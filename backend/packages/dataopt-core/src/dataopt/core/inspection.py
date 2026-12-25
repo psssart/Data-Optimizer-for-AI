@@ -207,6 +207,9 @@ class MonospaceLine(BaseModel):
     advance of 1."""
     advance: float
     """Width of one character, in points; 0 when the line has too few to measure."""
+    starts: bool = False
+    """The source marks this line as the first of a listing (an HTML page's ``<pre>``), so it
+    does not continue the one before. Other sources only show which lines are monospace."""
 
 
 class PageText(BaseModel):

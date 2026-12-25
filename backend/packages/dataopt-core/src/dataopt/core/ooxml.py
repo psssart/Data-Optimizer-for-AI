@@ -255,6 +255,8 @@ class Line:
     text: str
     monospace: bool = False
     """Set (mostly) in a monospace typeface: code, as a rule."""
+    starts: bool = False
+    """The first line of a listing the source marks as one (``MonospaceLine.starts``)."""
 
 
 def join_bodies(bodies: Iterable[list[Line]]) -> list[Line]:
@@ -277,6 +279,8 @@ def page_text(number: int, lines: list[Line]) -> PageText:
         if line.monospace and line.text.strip():
             expanded = line.text.expandtabs(4)
             indent = len(expanded) - len(expanded.lstrip())
-            monospace.append(MonospaceLine(line=index, x=float(indent), advance=1.0))
+            monospace.append(
+                MonospaceLine(line=index, x=float(indent), advance=1.0, starts=line.starts)
+            )
     text = "\n".join(line.text for line in lines)
     return PageText(number=number, text=text, monospace=monospace)

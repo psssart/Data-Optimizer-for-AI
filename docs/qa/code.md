@@ -31,3 +31,6 @@ monospace lines repeated on half the pages (3+) apart from digits are running he
 - Limits: code set in a proportional font is not seen, and Markdown code blocks with no
   monospace text on their page are not compared; a fence language is not checked; whitespace
   inside a line is not compared.
+- An HTML page marks its listings (`<pre>`), so neighbouring ones are compared apart
+  (`MonospaceLine.starts`), and one of numbers only is the line numbers beside another. A code block
+  may start a list item (fence after `1.`).

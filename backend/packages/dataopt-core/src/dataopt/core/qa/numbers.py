@@ -54,7 +54,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from dataopt.core.formats import PageUnit
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
-from dataopt.core.qa.latex import MATH
+from dataopt.core.qa.latex import MATH, outside_code
+from dataopt.core.qa.markdown import HTML_TAG, IMAGE, LINK
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 from dataopt.engine_sdk.models import BlockType
 
@@ -71,9 +72,6 @@ CONTEXT_CHARS = 60
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)*(?:,\d{3}(?!\d)(?:\.\d+)?)*")
 _THOUSANDS = re.compile(r",(?=\d{3})")
-_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_HTML_TAG = re.compile(r"<[^>\n]+>")
 _ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _MATH_SINGLE_SCRIPT = re.compile(r"([\^_])\s*(\d)")
 """``\\log_5 125``: an unbraced script is one character and does not run on."""
@@ -143,9 +141,14 @@ def _axis_spans(text: str) -> list[tuple[int, int]]:
 
 def markdown_number_text(markdown: str, *, join_scripts: bool = False) -> str:
     """The Markdown as text for number matching: no link targets, tags or escapes,
-    and math read as printed. With ``join_scripts``, sub- and superscripts are run
-    into the digits before them, as a text layer shows them."""
-    markdown = _normalize(markdown)
+    and math read as printed; code as it is. With ``join_scripts``, sub- and superscripts
+    are run into the digits before them, as a text layer shows them."""
+    return outside_code(
+        _normalize(markdown), lambda text: _number_text(text, join_scripts=join_scripts)
+    )
+
+
+def _number_text(markdown: str, *, join_scripts: bool) -> str:
     parts: list[str] = []
     position = 0
     for match in MATH.finditer(markdown):
@@ -157,11 +160,11 @@ def markdown_number_text(markdown: str, *, join_scripts: bool = False) -> str:
 
 
 def _plain_text(text: str, *, join_scripts: bool) -> str:
-    text = _IMAGE.sub(" ", text)
-    text = _LINK.sub(r"\1", text)
+    text = IMAGE.sub(" ", text)
+    text = LINK.sub(r"\1", text)
     if join_scripts:
         text = _HTML_SCRIPT.sub("", text)
-    text = _HTML_TAG.sub(" ", text)
+    text = HTML_TAG.sub(" ", text)
     text = html.unescape(text)
     return _ESCAPE.sub(r"\1", text)
 

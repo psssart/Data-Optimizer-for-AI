@@ -17,6 +17,7 @@ import re
 import shutil
 import tempfile
 import textwrap
+import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from dataopt.engine_sdk import webpage
 from dataopt.engine_sdk.models import EngineWarning
@@ -52,6 +53,11 @@ _FORMULA_SOURCES = frozenset({"annotation", "annotation-xml"})
 _SECTIONS = frozenset({"article", "aside", "footer", "header", "main", "nav", "section"})
 """What is left of these is content, so they become plain ``div``: engines have rules of their
 own that drop some of them."""
+_CONTROLS = {
+    **dict.fromkeys(("dialog", "fieldset", "form", "legend"), "div"),
+    **dict.fromkeys(("button", "label"), "span"),
+}
+"""Forms and what they show as text: MinerU leaves these elements out."""
 _LAYOUT_TABLE = frozenset({"table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption"})
 _KEPT_ATTRIBUTES = frozenset(
     [
@@ -255,6 +261,8 @@ class _Writer:
         tag = element.tag
         if tag in _DROPPED and (tag not in _FORMULA_SOURCES or self.marks):
             return
+        if tag == "input" and webpage.role_of(element) == "button":
+            return  # a menu's switch; other check boxes can be a list of tasks
         if tag == "math" and self.marks:
             self._formula(element, self.marks)
             return
@@ -265,6 +273,8 @@ class _Writer:
             in_layout = webpage.arranges_page(element)
         if tag in _SECTIONS or (in_layout and tag in _LAYOUT_TABLE):
             tag = "div"
+        elif tag in _CONTROLS:
+            tag = _CONTROLS[tag]
         elif not _NAME.fullmatch(tag):
             tag = "span"  # a name the source's broken markup gave
         elif "-" in tag and tag not in _FORMULA_SOURCES:
@@ -312,6 +322,8 @@ class _Writer:
             kept["class"] = language
         if kept.get("href", "").lstrip().startswith("#"):
             del kept["href"]  # its target is not in the Markdown
+        elif "href" in kept:
+            kept["href"] = readable_address(kept["href"])
         if element.tag == "input" and kept.get("type", "").lower() in ("hidden", "password"):
             kept.pop("value", None)
         if element.tag == "img" and self._images is not None:
@@ -323,7 +335,39 @@ class _Writer:
 
 _ITEM_START = re.compile(r"\s*(?:(?:[-*+]|\d+[.)])\s+)?")
 _REMOTE_SCHEMES = frozenset({"http", "https", "ftp", "blob", "cid"})
+_ENCODED = re.compile(r"(?:%[89A-Fa-f][0-9A-Fa-f])+")
+"""Percent-encoded bytes of non-ASCII characters."""
+_CODE_OR_LINK = re.compile(
+    r"^[ \t]*(?P<fence>`{3,})[^\n]*\n.*?^[ \t]*(?P=fence)[ \t]*$|(?P<ticks>`+)[^\n]+?(?P=ticks)"
+    r"|\]\((?P<address>[^\s()<>]+)",
+    re.DOTALL | re.MULTILINE,
+)
 _NAME = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+def readable_address(address: str) -> str:
+    """The same address with its non-ASCII letters written as such (``%D0%AF`` is ``Я``):
+    browsers read both alike, and the letters take a fraction of the tokens."""
+    return _ENCODED.sub(_letters, address)
+
+
+def readable_links(markdown: str) -> str:
+    """``readable_address`` for the links of an engine's Markdown, for one that encodes the
+    copy's addresses again. Code is left alone."""
+    return _CODE_OR_LINK.sub(
+        lambda m: m.group() if m["address"] is None else f"]({readable_address(m['address'])}",
+        markdown,
+    )
+
+
+def _letters(match: re.Match[str]) -> str:
+    try:
+        text = unquote(match.group(), errors="strict")
+    except UnicodeDecodeError:
+        return match.group()
+    return "".join(
+        ch if unicodedata.category(ch)[0] in "LMN" else quote(ch, safe="") for ch in text
+    )
 
 
 def _alone(element: Element) -> Element:

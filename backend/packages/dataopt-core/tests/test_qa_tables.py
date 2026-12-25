@@ -244,3 +244,26 @@ def test_no_tables() -> None:
     result = _check(_input("Words only.", {1: "Words only."}))
     assert result.status is CheckStatus.PASS
     assert result.summary == "No tables in the Markdown."
+
+
+def test_tables_of_a_web_page_are_not_judged_by_their_look() -> None:
+    def page(markdown: str, text: str) -> list[str]:
+        data = replace(_input(markdown, {1: text}), source=BaselineSource.HTML_TEXT)
+        return [f.code for f in _check(data).findings]
+
+    single = "| [in] | format | data format |\n|---|---|---|\n"
+    assert page(single, "[in]\tformat\tdata format") == []
+    # A cell over two rows is in the page's first row only.
+    sparse = (
+        "| Key | sign | wrap | derive |\n|---|---|---|---|\n"
+        "| RSA one | x | | |\n| RSA two | | | |\n| ECDH | | | x |\n"
+    )
+    text = "Key\tsign\twrap\tderive\nRSA one\tx\t\t\ntwo\t\t\t\nECDH\t\t\tx"
+    assert page(sparse, text) == []
+    # One the engine made of something else is still flagged.
+    assert page("| Begin | End |\n|---|---|\n| | |\n", "Begin End") == ["table_empty"]
+
+
+def test_code_in_cells_is_read() -> None:
+    [table] = markdown_tables("| `a|b` | [`<x>`](u) |\n|---|---|\n| ``c`` | d \\| e |\n")
+    assert table.rows == [["`a|b`", "[`<x>`](u)"], ["``c``", "d \\| e"]]

@@ -64,7 +64,10 @@ is in the work directory while the engine runs and removed afterwards:
   become `div`.
 - A `<pre>` is plain text without the indentation all its lines share, as MinerU drops the first
   line's.
-- Links within the page lose their address: the Markdown has no targets for them.
+- Links within the page lose their address: the Markdown has no targets for them. In other
+  addresses, percent-encoded letters are written as letters (`%D0%AF` is `Я`), which is the same
+  address in a fraction of the tokens.
+- Forms, buttons and labels become `div` and `span`, as MinerU leaves out their text.
 - **Images:** embedded ones, and files in the page's folder or below, are embedded in the copy (PNG,
   JPEG, GIF, WebP, BMP, TIFF, recognized by content; 15 MiB each, 64 MiB together). Absolute paths,
   `..`, network paths and symbolic links that lead out are refused before the file is touched.
@@ -81,7 +84,7 @@ is in the work directory while the engine runs and removed afterwards:
 | Engine | How | What differs |
 |---|---|---|
 | [Docling](../engines/docling.md#html-pages) | Its HTML backend; no models. | Field values are in the Markdown; a remote image is a placeholder. |
-| [MinerU](../engines/mineru.md#html-pages) | Its own reader; no models. | Fields, buttons and labels are lost, and links from the site's root (`/a`) lose their address; a remote image is a link. |
+| [MinerU](../engines/mineru.md#html-pages) | Its own reader; no models. | Fields are lost, and links from the site's root (`/a`) lose their address; a remote image is a link. |
 | [Marker](../engines/marker.md#html-pages) | The copy drawn into a PDF, which Marker's PDF pipeline reads. | Links lose their address, nested lists their levels; wide or merged tables can come out wrong; needs Pango; slower. |
 
 ## Warnings
@@ -108,6 +111,23 @@ elements included, but it can only be looked at:
 
 A page whose look comes from linked stylesheets is shown plain, even if they are saved next to it.
 As one unit the page has nothing for the panes to follow, so scrolling is not synced.
+
+## Results on real pages (2026-12-25)
+
+Eight public pages (two English and one Russian Wikipedia article, MDN, the Python tutorial, the Rust
+book, a blog post, a GitHub repository) and four pages of installed documentation, fast profile:
+
+| Engine | Page text found | Checks |
+|---|---|---|
+| Docling | 99.8–100 % | Two pages with a table warning. |
+| MinerU | 98.4–100 % | A few table warnings; the first line of 4 listings lost its indentation. |
+| Marker | 97.5–100 % | Large tables lost rows and numbers on 3 pages (`fail`). |
+
+What is left:
+
+- Menus that are not marked up as such stay, such as Wikipedia's list of languages.
+- The tokens are mostly the text and its links: a page with thousands of links costs far more than
+  its text.
 
 ## Tests
 

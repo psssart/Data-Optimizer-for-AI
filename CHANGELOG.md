@@ -43,6 +43,9 @@ tagged version as the release notes.
 
 ### Fixed
 
+- Quality checks read code as it is: `<table>`, `&amp;` or `$x` in code no longer count as a tag, an
+  entity or math, and table cells with code are no longer taken for empty. Escaped brackets (`\[18\]`)
+  are not math, and links with brackets in their text or address are recognized.
 - The queue on the Convert screen no longer scrolls sideways: long folder names and progress
   messages are cut short, and paths in errors and warnings wrap.
 

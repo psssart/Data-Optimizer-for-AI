@@ -32,3 +32,5 @@ visible `table` blocks the engine wrote as pictures or as fenced preformatted te
   coverage and numbers; content that is in the Markdown but outside the table (MinerU writing the
   header and last row as paragraphs) is not reported; a line next to a table dropped for another
   reason is reported as a possible lost row; rows under 3 letters and digits are not compared.
+- In an HTML page, a table whose rows are rows of a table in the page is not judged by its look: one
+  with a single row or many empty cells is fine. Others, which the engine made of something else, are.

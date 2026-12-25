@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 
 from dataopt.engine_sdk import webpage_copy
-from dataopt.engine_sdk.webpage_copy import CleanedCopy, cleaned_copy
+from dataopt.engine_sdk.webpage_copy import (
+    CleanedCopy,
+    cleaned_copy,
+    readable_address,
+    readable_links,
+)
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
 EMBEDDED = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
@@ -212,3 +217,35 @@ def test_lost_marks_are_reported(tmp_path: Path) -> None:
     [warning] = page.marks.missing_from("nothing")
     assert warning.code == "content_not_in_markdown"
     assert "2 code listings and 1 formula of" in warning.message
+
+
+def test_controls_become_plain_elements(tmp_path: Path) -> None:
+    html = (
+        "<form><fieldset><legend>a</legend><label>b</label><button>c</button></fieldset></form>"
+        '<input type="checkbox" role="button"><input type="checkbox">'
+    )
+    assert _copy(tmp_path, html) == (
+        '<div><div><div>a</div><span>b</span><span>c</span></div></div><input type="checkbox">'
+    )
+
+
+@pytest.mark.parametrize(
+    "address, readable",
+    [
+        ("/wiki/%D0%AF%D0%B7%D1%8B%D0%BA_%28x%29", "/wiki/\u042f\u0437\u044b\u043a_%28x%29"),
+        ("/a%20b?c=%C3%A9", "/a%20b?c=\u00e9"),
+        ("/%E2%80%8B%E2%80%9C%C3%A9", "/%E2%80%8B%E2%80%9C\u00e9"),  # only letters
+        ("/%E9t%E9", "/%E9t%E9"),  # not UTF-8
+    ],
+)
+def test_addresses_have_letters_not_bytes(address: str, readable: str) -> None:
+    assert readable_address(address) == readable
+
+
+def test_links_in_markdown_become_readable_but_code_stays() -> None:
+    link = "[a](/%C3%A9_%28b%29)"
+    markdown = f"{link} `{link}` %C3%A9\n\n```\n{link}\n```\n| {link} |\n"
+    readable = "[a](/\u00e9_%28b%29)"
+    assert readable_links(markdown) == (
+        f"{readable} `{link}` %C3%A9\n\n```\n{link}\n```\n| {readable} |\n"
+    )

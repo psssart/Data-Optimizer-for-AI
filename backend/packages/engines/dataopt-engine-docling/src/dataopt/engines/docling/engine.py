@@ -76,7 +76,7 @@ from dataopt.engine_sdk import (
     source_format_of,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
-from dataopt.engine_sdk.webpage_copy import cleaned_copy
+from dataopt.engine_sdk.webpage_copy import cleaned_copy, readable_links
 from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
 
 if TYPE_CHECKING:
@@ -483,9 +483,10 @@ class DoclingEngine(ConversionEngine):
         )
         warnings += page.marks.missing_from(document.markdown)
         blocks = [
-            b.model_copy(update={"text": page.marks.restore(b.text)}) for b in document.blocks
+            b.model_copy(update={"text": page.marks.restore(readable_links(b.text))})
+            for b in document.blocks
         ]
-        markdown = page.marks.restore(document.markdown)
+        markdown = page.marks.restore(readable_links(document.markdown))
         return document.model_copy(
             update={"markdown": markdown, "blocks": blocks, "warnings": warnings}
         )

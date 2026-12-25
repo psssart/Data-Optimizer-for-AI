@@ -235,3 +235,50 @@ def test_monospace_lines_are_loaded_from_the_baseline(tmp_path: Path) -> None:
     del page["monospace"]
     (raw / "baseline.json").write_text(json.dumps({"pages": [page]}), encoding="utf-8")
     assert load_input(raw).monospace is None
+
+
+def _listings(markdown: str, listings: list[list[str]]) -> CheckResult:
+    """An HTML page of these ``<pre>`` listings and nothing between them."""
+    lines = [line for listing in listings for line in listing]
+    starts, position = set(), 0
+    for listing in listings:
+        starts.add(position)
+        position += len(listing)
+    data = QaInput(
+        markdown=markdown,
+        blocks=[],
+        baseline={1: "\n".join(lines)},
+        page_count=1,
+        source=BaselineSource.HTML_TEXT,
+        monospace={1: {i: (float(len(x) - len(x.lstrip())), 1.0) for i, x in enumerate(lines)}},
+        listing_starts={1: frozenset(starts)},
+    )
+    return CodeCheck().run(data)
+
+
+def test_neighbouring_listings_of_a_page_are_compared_apart() -> None:
+    first, second = ["run(first)", "  step(one)"], ["run(second)", "  step(two)"]
+    markdown = f"{_fence(first)}\n\n{_fence(second)}\n"
+    result = _listings(markdown, [first, second])
+    assert result.status is CheckStatus.PASS, result.findings
+    assert result.summary.startswith("2 code listings")
+    lost = _listings(_fence(first), [first, second])
+    assert [f.code for f in lost.findings] == ["code_missing"]
+
+
+def test_line_numbers_beside_a_listing_are_not_code() -> None:
+    code = ["run(first)", "  step(one)"]
+    assert _listings(_fence(code), [["1", "2"], code]).status is CheckStatus.PASS
+
+
+def test_a_listing_that_is_part_of_a_longer_one() -> None:
+    short = ["table {", "  border: 2px;"]
+    long = ["table {", "  color: red;", "  border: 2px;", "}"]
+    result = _listings(f"{_fence(long)}\n\n{_fence(short)}\n", [long, short])
+    assert result.status is CheckStatus.PASS, result.findings
+
+
+def test_code_blocks_that_start_a_list_item() -> None:
+    code = ["run(first)", "  step(one)"]
+    markdown = "1. ```sh\n   run(first)\n     step(one)\n   ```\n"
+    assert _listings(markdown, [code]).status is CheckStatus.PASS

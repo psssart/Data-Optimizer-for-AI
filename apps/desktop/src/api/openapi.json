@@ -3289,6 +3289,11 @@
             "title": "Line",
             "type": "integer"
           },
+          "starts": {
+            "default": false,
+            "title": "Starts",
+            "type": "boolean"
+          },
           "x": {
             "title": "X",
             "type": "number"

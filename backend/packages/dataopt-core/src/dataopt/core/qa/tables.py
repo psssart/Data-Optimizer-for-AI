@@ -25,6 +25,9 @@ Limits: a table whose text layer runs column by column cannot be located and is 
 compared; changed cell values are left to the text coverage and numbers checks; a line
 next to a table that the engine dropped for another reason (a lost heading) is reported
 as a possible lost row.
+
+An HTML page says itself what its tables are: one whose rows are rows of a table in the page is
+not judged by its look either, so one with a single row or many empty cells is fine.
 """
 
 from __future__ import annotations
@@ -39,7 +42,8 @@ from html.parser import HTMLParser
 
 from dataopt.core.inspection import BaselineSource
 from dataopt.core.qa.framework import QaInput, page_list_text
-from dataopt.core.qa.latex import GREEK, mask_code
+from dataopt.core.qa.latex import GREEK, mask_code, outside_code
+from dataopt.core.qa.markdown import HTML_TAG, IMAGE, LINK
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
 from dataopt.engine_sdk.models import BlockType
 
@@ -75,9 +79,6 @@ EXCERPT_CHARS = 200
 _DELIMITER_CELL = re.compile(r"^:?-+:?$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _HTML_TABLE = re.compile(r"<table\b.*?</table\s*>", re.DOTALL | re.IGNORECASE)
-_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_HTML_TAG = re.compile(r"<[^>\n]+>")
 _LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
 _IMAGE_ONLY = re.compile(r"^(?:\s|<[^>]*>|!\[[^\]]*\]\([^)]*\))*$")
 _FENCED = re.compile(r"^\s*(`{3,}|~{3,})[^\n]*\n(.*?)\n\s*\1\s*$", re.DOTALL)
@@ -147,6 +148,16 @@ class TableCheck:
         baseline_lines = Counter(
             line for page in texts.values() for line in page.lines if len(line) >= MIN_ROW_CHARS
         )
+        source_rows = (
+            {
+                alnum(line)
+                for text in data.baseline.values()
+                for line in text.split("\n")
+                if "\t" in line
+            }
+            if data.source is BaselineSource.HTML_TEXT
+            else set()
+        ) - {""}
         hidden = {key(b.text) for b in data.hidden_blocks}
         running = _running_lines(texts)
 
@@ -166,7 +177,8 @@ class TableCheck:
             text = texts.get(page.number) if page.number is not None else None
             cursor = 0
             for table in page.tables:
-                _judge_structure(table, sheet=sheets)
+                known = sheets or (text is not None and _rows_in_source(table, source_rows))
+                _judge_structure(table, known=known)
                 if (
                     text is not None
                     and table.kind != "picture"
@@ -233,6 +245,7 @@ def markdown_tables(markdown: str) -> list[_Table]:
             found.append((match.start(), table))
     masked = _HTML_TABLE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), masked)
     lines = masked.split("\n")
+    sources = markdown.split("\n")
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line) + 1)
@@ -242,17 +255,17 @@ def markdown_tables(markdown: str) -> list[_Table]:
         if "|" not in header or not _is_delimiter(lines[index + 1]):
             index += 1
             continue
-        header_cells = _split_row(header)
+        header_cells = _split_row(header, sources[index])
         if len(header_cells) != len(_split_row(lines[index + 1])):
             index += 1
             continue
-        table = _Table(None, "pipe", [header_cells], header=True, excerpt=header.strip())
+        table = _Table(None, "pipe", [header_cells], header=True, excerpt=sources[index].strip())
         index += 2
         while index < len(lines) and lines[index].strip() and "|" in lines[index]:
             if _is_delimiter(lines[index]):
                 table.repeated_separators += 1
             else:
-                cells = _split_row(lines[index])
+                cells = _split_row(lines[index], sources[index])
                 if len(cells) != len(header_cells):
                     table.ragged_rows += 1
                 table.rows.append(cells)
@@ -261,12 +274,20 @@ def markdown_tables(markdown: str) -> list[_Table]:
     return [table for _, table in sorted(found, key=lambda item: item[0])]
 
 
-def _split_row(line: str) -> list[str]:
-    line = line.strip()
-    line = line.removeprefix("|")
-    if line.endswith("|") and not line.endswith("\\|"):
-        line = line[:-1]
-    return [cell.strip() for cell in _CELL_SPLIT.split(line)]
+def _split_row(line: str, source: str | None = None) -> list[str]:
+    """The row's cells. ``line`` may have its code blanked out, so a ``|`` in code splits
+    nothing; the cells are then taken from ``source``, the same line as written."""
+    source = line if source is None else source
+    start, end = len(line) - len(line.lstrip()), len(line.rstrip())
+    if line.startswith("|", start):
+        start += 1
+    if end > start and line[end - 1] == "|" and line[end - 2] != "\\":
+        end -= 1
+    cells = []
+    for match in _CELL_SPLIT.finditer(line, start, end):
+        cells.append(source[start : match.start()].strip())
+        start = match.end()
+    return [*cells, source[start:end].strip()]
 
 
 def _is_delimiter(line: str) -> bool:
@@ -351,7 +372,7 @@ def _html_table(source: str) -> _Table | None:
 
 def _block_table(text: str, page: int | None) -> _Table | None:
     """A table block the engine wrote as a picture or as preformatted text."""
-    if _IMAGE.search(text) and _IMAGE_ONLY.match(text):
+    if IMAGE.search(text) and _IMAGE_ONLY.match(text):
         return _Table(page, "picture", [], header=False, excerpt="")
     fenced = _FENCED.match(text)
     if fenced is None:
@@ -370,8 +391,18 @@ def _filled(cell: str) -> bool:
     return bool(cell) and cell != "-"
 
 
-def _judge_structure(table: _Table, *, sheet: bool = False) -> None:
-    """With ``sheet`` (a workbook's sheet, a table by nature): only malformed tables."""
+def _rows_in_source(table: _Table, source_rows: set[str]) -> bool:
+    """Most of the table's rows are rows of a table in the source. A cell that spans rows is in
+    the source's first one only, so a row may have more cells at its start."""
+    rows = [[alnum(_printed(cell)) for cell in row] for row in table.rows]
+    rows = [row for row in rows if any(row)]
+    known = sum(any("".join(row[i:]) in source_rows for i in range(len(row))) for row in rows)
+    return bool(rows) and known >= LOCATE_MIN_SHARE * len(rows)
+
+
+def _judge_structure(table: _Table, *, known: bool = False) -> None:
+    """With ``known`` (a workbook's sheet, or rows of a table in a web page): only malformed
+    tables."""
     if table.kind in {"picture", "text"}:
         return
     body = table.body
@@ -381,7 +412,7 @@ def _judge_structure(table: _Table, *, sheet: bool = False) -> None:
     math = any(_MATH_MARK.search(cell) for row in table.rows for cell in row)
     malformed = table.repeated_separators or table.ragged_rows
     sparse = len(cells) >= SPARSE_MIN_CELLS and empty_share > SPARSE_MIN_EMPTY
-    if sheet:
+    if known:
         math = sparse = False
         if not malformed:
             return
@@ -391,7 +422,7 @@ def _judge_structure(table: _Table, *, sheet: bool = False) -> None:
             "A formula seems to have been read as a table: its symbols are split over "
             "cells, so it cannot be read as a formula."
         )
-    elif not sheet and (not cells or empty == len(cells)):
+    elif not known and (not cells or empty == len(cells)):
         table.problem = "table_empty"
         table.problem_message = (
             "The table has no content below its first row: probably a formula, diagram or "
@@ -454,9 +485,13 @@ def letters(text: str) -> str:
 
 
 def _printed(markdown: str) -> str:
-    text = _IMAGE.sub(" ", markdown)
-    text = _LINK.sub(r"\1", text)
-    text = _HTML_TAG.sub(" ", text)
+    return outside_code(markdown, _printed_text)
+
+
+def _printed_text(markdown: str) -> str:
+    text = IMAGE.sub(" ", markdown)
+    text = LINK.sub(r"\1", text)
+    text = HTML_TAG.sub(" ", text)
     text = _LATEX_COMMAND.sub(lambda m: GREEK.get(m.group()[1:], " "), text)
     return html.unescape(text)
 

@@ -2313,6 +2313,11 @@ export interface components {
             advance: number;
             /** Line */
             line: number;
+            /**
+             * Starts
+             * @default false
+             */
+            starts: boolean;
             /** X */
             x: number;
         };

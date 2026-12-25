@@ -101,5 +101,6 @@ generated workbooks:
 Docling's HTML backend reads the [cleaned copy](../formats/html.md#the-cleaned-copy), without models.
 The adapter turns off its rule that everything before the first heading is page furniture
 (`infer_furniture`) and both of its image fetches, and passes the copy as a stream: given a path,
-Docling turns relative links into absolute paths of this computer. The page is one unit, every block
+Docling turns relative links into absolute paths of this computer. It percent-encodes addresses
+again, so the adapter writes their letters back. The page is one unit, every block
 on page 1.

@@ -3,7 +3,8 @@
 **Text coverage** (`text_coverage`): how much of the PDF text layer is found in the Markdown.
 
 - Words: letter runs of 3+ letters, NFKC + casefold. Baseline line-end hyphenation and soft
-  hyphens are joined. Markdown images, link targets, HTML tags and entities are dropped; inside
+  hyphens are joined. Markdown images, link targets, HTML tags and entities are dropped
+  outside code (in code, `<table>` is text); inside
   math, LaTeX commands are separators (function names like `gcd`, `log` are kept) and spaced
   letters (`f o r`) are joined.
 - A baseline word is found when a 3-word sequence containing it occurs in the Markdown (single

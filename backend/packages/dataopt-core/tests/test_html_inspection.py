@@ -57,6 +57,13 @@ def test_listings_are_monospace_with_their_indentation(tmp_path: Path) -> None:
     ]
 
 
+def test_each_listing_has_its_start(tmp_path: Path) -> None:
+    result = _inspect(tmp_path, "<pre>a\nb</pre><pre>c</pre><p>d</p>")
+    assert result.baseline_text is not None
+    lines = result.baseline_text[0].monospace or []
+    assert [(m.line, m.starts) for m in lines] == [(0, True), (1, False), (2, True)]
+
+
 def test_left_out_text_is_counted(tmp_path: Path) -> None:
     html = f"<nav>Menu</nav><p>{LONG}</p><p hidden>secret</p><footer>End</footer>"
     result = _inspect(tmp_path, html)

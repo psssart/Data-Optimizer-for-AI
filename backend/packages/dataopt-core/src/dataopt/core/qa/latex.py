@@ -10,12 +10,28 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
-MATH = re.compile(r"\$\$.+?\$\$|\$[^$\n]+\$|\\\[.+?\\\]|\\\(.+?\\\)", re.DOTALL)
-"""Math in Markdown: ``$$…$$``, ``$…$`` (one line), ``\\[…\\]`` and ``\\(…\\)``."""
+MATH = re.compile(
+    r"\$\$.+?\$\$|\$[^$\n]+\$"
+    r"|(?<!\w)\\\[(?!\s*(?:\d+\s*)?\\\])(?:(?!\]\().)+?\\\]|\\\(.+?\\\)",
+    re.DOTALL,
+)
+"""Math in Markdown: ``$$…$$``, ``$…$`` (one line), ``\\[…\\]`` and ``\\(…\\)``. Escaped
+brackets of ordinary text are not math: ``string\\[\\]``, a reference ``\\[18\\]``, link text."""
 
-_CODE = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$|`[^`\n]+`", re.DOTALL | re.MULTILINE)
+FENCE_START = r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*"
+"""What may stand before a code fence: indentation and the markers of list items."""
+_CODE = re.compile(
+    FENCE_START
+    + r"(?P<fence>`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n(?P<block>.*?)^[ \t]*(?P=fence)[ \t]*$"
+    r"|(?<![`\\])(?P<ticks>`+)(?!`)(?P<span>[^\n]+?)(?<!`)(?P=ticks)(?!`)",
+    re.DOTALL | re.MULTILINE,
+)
+_CODE_MARKS = 0xF0000
+"""A plane of private characters: the n-th stands for the n-th piece of code."""
+_MAX_CODE_MARKS = 0xFFFD
 _DELIMITERS = re.compile(r"^(\$\$|\$|\\\[|\\\()|(\$\$|\$|\\\]|\\\))$")
 _TOKEN = re.compile(r"\\(?:[A-Za-z]+|.)|.", re.DOTALL)
 
@@ -93,6 +109,25 @@ def mask_code(markdown: str) -> str:
     """``markdown`` with code spans and fenced code blanked out, keeping every offset and
     line break."""
     return _CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), markdown)
+
+
+def outside_code(markdown: str, transform: Callable[[str], str]) -> str:
+    """``transform`` of the Markdown with its code left alone: in code, ``<table>``, ``&amp;``
+    or ``$x`` are text, not a tag, an entity or math. Fences and backticks are dropped."""
+    pieces: list[str] = []
+
+    def hide(match: re.Match[str]) -> str:
+        if len(pieces) == _MAX_CODE_MARKS:
+            return match.group()
+        block = match.group("block")
+        pieces.append(match.group("span") if block is None else f"\n{block}")
+        return chr(_CODE_MARKS + len(pieces) - 1)
+
+    text = transform(_CODE.sub(hide, markdown))
+    if not pieces:
+        return text
+    marks = re.compile(f"[{chr(_CODE_MARKS)}-{chr(_CODE_MARKS + len(pieces) - 1)}]")
+    return marks.sub(lambda m: pieces[ord(m.group()) - _CODE_MARKS], text)
 
 
 def math_spans(markdown: str) -> list[MathSpan]:

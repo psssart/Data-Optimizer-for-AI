@@ -114,11 +114,14 @@ def inspect_html(
 
 
 def _lines(blocks: list[webpage.TextBlock]) -> list[Line]:
-    return [
-        Line(line, monospace=block.kind is webpage.TextKind.CODE)
-        for block in blocks
-        for line in block.lines
-    ]
+    lines = []
+    for block in blocks:
+        code = block.kind is webpage.TextKind.CODE
+        lines += [
+            Line(line, monospace=code, starts=code and index == 0)
+            for index, line in enumerate(block.lines)
+        ]
+    return lines
 
 
 def _runs_scripts(root: webpage.Element) -> bool:
