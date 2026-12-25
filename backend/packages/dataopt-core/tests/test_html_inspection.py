@@ -47,14 +47,13 @@ def test_page_is_one_unit_with_exact_text(tmp_path: Path) -> None:
     assert props.pages[0].char_count == 15
 
 
-def test_code_lines_are_monospace_with_their_indentation(tmp_path: Path) -> None:
+def test_listings_are_monospace_with_their_indentation(tmp_path: Path) -> None:
     html = "<p>Use <code>x</code> so:</p><pre>if x:\n    y()</pre><p><code>npm i</code></p>"
     result = _inspect(tmp_path, html)
     assert result.baseline_text is not None
     assert [(m.line, m.x) for m in result.baseline_text[0].monospace or []] == [
         (1, 0.0),
         (2, 4.0),
-        (3, 0.0),
     ]
 
 

@@ -104,3 +104,11 @@ The rest is MinerU's: a `## Sheet` heading per sheet, but only when more than on
 values; empty rows split a sheet into tables, and a one-cell table becomes a paragraph; merged
 cells become an HTML table with `colspan`; line breaks and bold are kept. Cell comments are not
 read. An empty sheet (or a chart sheet) gives an `empty_sheet` warning.
+
+## HTML pages
+
+MinerU's own HTML reader reads the [cleaned copy](../formats/html.md#the-cleaned-copy), without
+models. The adapter hooks its choice of the main content (`select_auto_content`), so the whole copy
+is read; a MinerU without that function fails with `engine_unavailable`. The `<a id>` line MinerU
+writes before each heading is left out, since nothing links to it. The page is one unit, every block
+on page 1. MinerU never fetches images; remote ones stay links when images are files.

@@ -5,8 +5,8 @@ and nothing is fetched. A page has no stored pages, so it is one unit
 (``PageUnit.DOCUMENT``, page 1).
 
 The baseline is the text browsers show, in reading order: a line per block or ``<br>``, a line
-per table row (cells separated by tabs), preformatted text with its spaces. Lines mostly in a
-code element are monospace, so code can be checked.
+per table row (cells separated by tabs), preformatted text with its spaces. The lines of
+preformatted text are monospace, so code can be checked.
 
 What is not the page's content is left out and counted (``DocumentProperties.html``): menus,
 sidebars, page headers and footers, and hidden text. A page that has almost no text but runs
@@ -20,7 +20,6 @@ from pathlib import Path
 
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
-    MONOSPACE_MIN_SHARE,
     BaselineSource,
     DocumentProperties,
     HtmlInfo,
@@ -115,14 +114,11 @@ def inspect_html(
 
 
 def _lines(blocks: list[webpage.TextBlock]) -> list[Line]:
-    lines = []
-    for block in blocks:
-        for line in block.lines:
-            chars = webpage.visible_chars(line.text)
-            lines.append(
-                Line(line.text, chars > 0 and line.code_chars >= MONOSPACE_MIN_SHARE * chars)
-            )
-    return lines
+    return [
+        Line(line, monospace=block.kind is webpage.TextKind.CODE)
+        for block in blocks
+        for line in block.lines
+    ]
 
 
 def _runs_scripts(root: webpage.Element) -> bool:

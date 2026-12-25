@@ -126,6 +126,8 @@ class LeftOut(StrEnum):
     HEADER = "header"
     FOOTER = "footer"
     HIDDEN = "hidden"
+    DUPLICATE = "duplicate"
+    """The picture of a formula whose MathML is next to it (KaTeX, MathJax, Wikipedia)."""
 
 
 @dataclass(eq=False)
@@ -162,20 +164,20 @@ def _tags(names: str) -> frozenset[str]:
     return frozenset(names.split())
 
 
-_VOID = _tags(
+VOID = _tags(
     "area base basefont bgsound br col embed frame hr img input keygen link meta param "
     "source track wbr"
 )
 _HEAD = _tags("base basefont bgsound link meta noframes noscript script style template title")
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_BLOCKS = _HEADINGS | _tags(
+BLOCKS = _HEADINGS | _tags(
     "address article aside blockquote caption center dd details dialog dir div dl dt "
     "fieldset figcaption figure footer form header hgroup hr legend li listing main menu "
     "nav ol p plaintext pre search section summary table tbody td text tfoot th thead tr "
     "ul xmp"
 )
 """Elements browsers set on lines of their own (``text`` is SVG's)."""
-_CLOSES_P = _BLOCKS - _tags("caption tbody td text tfoot th thead tr legend")
+_CLOSES_P = BLOCKS - _tags("caption tbody td text tfoot th thead tr legend")
 _CELL = frozenset({"td", "th", "caption"})
 _TABLE_PARTS = frozenset({"thead", "tbody", "tfoot"})
 _IN_TABLE = _CELL | _TABLE_PARTS | {"tr", "table"}
@@ -233,7 +235,7 @@ class _TreeBuilder(HTMLParser):
         if name in ("td", "th") and self.stack[-1].tag in _TABLE_PARTS | {"table"}:
             self._push(Element("tr"))
         element = Element(name, values)
-        if name in _VOID or closed:
+        if name in VOID or closed:
             self.stack[-1].children.append(element)
         else:
             self._push(element)
@@ -273,7 +275,7 @@ class _TreeBuilder(HTMLParser):
             # A stray end tag doesn't reach out of a table cell, nor an inline one out of a block.
             if open_tag == "table" or (open_tag in _CELL and name not in _IN_TABLE):
                 return
-            if open_tag in _BLOCKS and name not in _BLOCKS and not _custom(name):
+            if open_tag in BLOCKS and name not in BLOCKS and not _custom(name):
                 return
 
     # Text
@@ -337,14 +339,14 @@ def title(root: Element) -> str | None:
 
 # --- what is not content -----------------------------------------------------------
 
-_NOT_SHOWN = _tags(
+NOT_SHOWN = _tags(
     "annotation annotation-xml audio canvas datalist defs desc head iframe metadata "
     "noembed noframes noscript object rp script style symbol template title video"
 )
 """Elements whose text browsers never show (or only in place of something they can't show)."""
 _FORM_VALUES = frozenset({"select", "textarea"})
 """Values to choose or type, not text of the page."""
-_SKIPPED = _NOT_SHOWN | _FORM_VALUES
+_SKIPPED = NOT_SHOWN | _FORM_VALUES
 
 _SECTIONS = frozenset({"article", "main", "section"})
 """A header, footer or aside in one of these belongs to that part, not to the page."""
@@ -371,34 +373,56 @@ def mark_left_out(root: Element) -> dict[LeftOut, int]:
     counts = _left_out_chars(root)
     if any(kind is not LeftOut.HIDDEN for kind in counts) and not _has_content(root):
         for element in root.elements():
-            if element.left_out is not LeftOut.HIDDEN:
+            if element.left_out not in (LeftOut.HIDDEN, LeftOut.DUPLICATE):
                 element.left_out = None
         counts = _left_out_chars(root)
     return counts
 
 
-def _mark(element: Element, *, in_section: bool) -> tuple[bool, bool]:
-    """Mark what is below the element. Returns whether it shows text, and whether it holds an
-    ``h1`` with text outside its menus: the page's title."""
-    text = title = False
+@dataclass(frozen=True)
+class _Holds:
+    """What is in an element, hidden parts left out."""
+
+    text: bool = False
+    title: bool = False
+    """An ``h1`` with text outside menus: the page's title."""
+    math: bool = False
+
+
+def _mark(element: Element, *, in_section: bool) -> _Holds:
+    text = title = math = False
+    with_math: list[Element] = []
+    drawn: list[Element] = []
     for child in element.children:
         if isinstance(child, str):
             text = text or bool(child.strip())
             continue
-        role = _role(child)
+        role = role_of(child)
         inside = in_section or child.tag in _SECTIONS or role in _SECTIONS
-        child_text, child_title = _mark(child, in_section=inside)
+        holds = _mark(child, in_section=inside)
+        if holds.math:
+            with_math.append(child)
+        elif child.attrs.get("aria-hidden", "").strip().lower() == "true":
+            drawn.append(child)
         if _hidden(child):
             child.left_out = LeftOut.HIDDEN
             continue
-        child.left_out = _clutter(child, role, in_section=in_section, holds_title=child_title)
+        child.left_out = _clutter(child, role, in_section=in_section, holds_title=holds.title)
         if child.tag not in _SKIPPED:
-            text = text or child_text
-            title = title or (child_title and child.tag != "nav")
-    return text, title or (element.tag == "h1" and text)
+            text = text or holds.text
+            title = title or (holds.title and child.tag != "nav")
+            math = math or holds.math
+    if with_math and drawn:
+        # A formula saved twice: as MathML for screen readers, often hidden, and as drawn.
+        math = text = True
+        for child in with_math:
+            child.left_out = None
+        for child in drawn:
+            child.left_out = LeftOut.DUPLICATE
+    return _Holds(text, title or (element.tag == "h1" and text), math or element.tag == "math")
 
 
-def _role(element: Element) -> str:
+def role_of(element: Element) -> str:
     return next(iter(element.attrs.get("role", "").lower().split()), "")
 
 
@@ -438,7 +462,7 @@ def _left_out_chars(root: Element) -> dict[LeftOut, int]:
             if isinstance(child, str):
                 if outer is not None and (chars := visible_chars(child)):
                     counts[outer] += chars
-            elif child.tag not in _SKIPPED:
+            elif child.tag not in _SKIPPED and child.left_out is not LeftOut.DUPLICATE:
                 # Hidden text in a menu is hidden; a menu in hidden text is hidden too.
                 hidden = LeftOut.HIDDEN in (outer, child.left_out)
                 stack.append((child, LeftOut.HIDDEN if hidden else outer or child.left_out))
@@ -466,16 +490,9 @@ class TextKind(StrEnum):
 
 
 @dataclass(frozen=True)
-class TextLine:
-    text: str
-    code_chars: int = 0
-    """Non-whitespace characters in a code element or preformatted text."""
-
-
-@dataclass(frozen=True)
 class TextBlock:
     kind: TextKind
-    lines: list[TextLine]
+    lines: list[str]
     """A table has a line per row, its cells separated by tabs."""
     level: int | None = None
     """A heading's, 1 to 6."""
@@ -484,10 +501,9 @@ class TextBlock:
 
     @property
     def text(self) -> str:
-        return "\n".join(line.text for line in self.lines)
+        return "\n".join(self.lines)
 
 
-_CODE = frozenset({"code", "kbd", "listing", "pre", "samp", "tt", "xmp"})
 _BOXES = _FORM_VALUES | {"img", "input"}
 """Boxes in a line: they have no text, but keep the words around them apart."""
 _PRE = frozenset({"listing", "pre", "xmp"})
@@ -509,45 +525,44 @@ class _Reader:
         self.blocks: list[TextBlock] = []
         self._kind = TextKind.PARAGRAPH
         self._level: int | None = None
-        self._lines: list[list[tuple[str, bool]]] = [[]]
+        self._lines: list[list[str]] = [[]]
 
-    def read(self, element: Element, *, code: bool = False) -> None:
+    def read(self, element: Element) -> None:
         for child in element.children:
             if isinstance(child, str):
-                self._text(child, code)
+                self._text(child)
             elif child.left_out is None and child.tag in _BOXES:
-                self._text(" ", code)
+                self._text(" ")
             elif child.left_out is None and child.tag not in _SKIPPED:
-                self._element(child, code)
+                self._element(child)
 
-    def _element(self, element: Element, code: bool) -> None:
+    def _element(self, element: Element) -> None:
         tag = element.tag
-        code = code or tag in _CODE
         if tag == "br":
             self._lines.append([])
         elif tag == "math":
-            self._lines[-1].append((_math(element), code))
+            self._lines[-1].append(math_text(element))
         elif self._kind is TextKind.CODE:
             # Blocks in preformatted text (a <div> per line) only start lines.
-            block = tag in _BLOCKS
-            if block and any(text for text, _ in self._lines[-1]):
+            block = tag in BLOCKS
+            if block and any(self._lines[-1]):
                 self._lines.append([])
-            self.read(element, code=code)
-            if block and any(text for text, _ in self._lines[-1]):
+            self.read(element)
+            if block and any(self._lines[-1]):
                 self._lines.append([])
         elif tag == "table":
             self.flush()
-            self._table(element, code)
-        elif tag in _BLOCKS or _custom(tag):
-            self._block(element, code)
+            self._table(element)
+        elif tag in BLOCKS or _custom(tag):
+            self._block(element)
         elif tag == "button":
-            self._text(" ", code)
-            self.read(element, code=code)
-            self._text(" ", code)
+            self._text(" ")
+            self.read(element)
+            self._text(" ")
         else:
-            self.read(element, code=code)
+            self.read(element)
 
-    def _block(self, element: Element, code: bool) -> None:
+    def _block(self, element: Element) -> None:
         self.flush()
         outer = self._kind, self._level
         if element.tag in _HEADINGS:
@@ -556,58 +571,57 @@ class _Reader:
             self._kind = TextKind.CODE
         elif element.tag == "li":
             self._kind = TextKind.LIST_ITEM
-        self.read(element, code=code)
+        self.read(element)
         self.flush()
         self._kind, self._level = outer
 
-    def _text(self, text: str, code: bool) -> None:
+    def _text(self, text: str) -> None:
         if self._kind is not TextKind.CODE:
-            self._lines[-1].append((_SPACES.sub(" ", text), code))
+            self._lines[-1].append(_SPACES.sub(" ", text))
             return
         first, *rest = text.split("\n")
-        self._lines[-1].append((first, code))
-        self._lines.extend([(line, code)] for line in rest)
+        self._lines[-1].append(first)
+        self._lines.extend([line] for line in rest)
 
     def flush(self) -> None:
         """End the current block, if it has text."""
         lines = [self._line(pieces) for pieces in self._lines]
         self._lines = [[]]
         if self._kind is TextKind.CODE:
-            while lines and not lines[0].text.strip():
+            while lines and not lines[0].strip():
                 del lines[0]
-            while lines and not lines[-1].text.strip():
+            while lines and not lines[-1].strip():
                 del lines[-1]
         else:
-            lines = [line for line in lines if line.text]
+            lines = [line for line in lines if line]
         if lines:
             level = self._level if self._kind is TextKind.HEADING else None
             self.blocks.append(TextBlock(self._kind, lines, level))
 
-    def _line(self, pieces: list[tuple[str, bool]]) -> TextLine:
-        text = "".join(piece for piece, _ in pieces)
-        text = text.rstrip() if self._kind is TextKind.CODE else _SPACES.sub(" ", text).strip(" ")
-        return TextLine(text, sum(visible_chars(piece) for piece, code in pieces if code))
+    def _line(self, pieces: list[str]) -> str:
+        text = "".join(pieces)
+        return text.rstrip() if self._kind is TextKind.CODE else _SPACES.sub(" ", text).strip(" ")
 
-    def _table(self, table: Element, code: bool) -> None:
+    def _table(self, table: Element) -> None:
         """A data table's rows; a table that only arranges the page is read as blocks."""
-        layout = _arranges_page(table)
+        layout = arranges_page(table)
         rows: list[list[str]] = []
         for part in _shown(table):
             if isinstance(part, str):
-                self._text(part, code)
+                self._text(part)
                 continue
             for row in _shown(part) if part.tag in _TABLE_PARTS else [part]:
                 if isinstance(row, str):
-                    self._text(row, code)
+                    self._text(row)
                 elif row.tag != "tr" or layout:
-                    self._block(row, code)
+                    self._block(row)
                 else:
                     cells = [_cell(c) for c in _shown(row) if isinstance(c, Element)]
                     if any(cells):
                         rows.append(cells)
         self.flush()
         if rows:
-            lines = [TextLine("\t".join(row)) for row in rows]
+            lines = ["\t".join(row) for row in rows]
             self.blocks.append(TextBlock(TextKind.TABLE, lines, rows=rows))
 
 
@@ -624,14 +638,14 @@ def _cell(cell: Element) -> str:
     reader.read(cell)
     reader.flush()
     return " ".join(
-        " ".join(line.text.split()) for block in reader.blocks for line in block.lines if line.text
+        " ".join(line.split()) for block in reader.blocks for line in block.lines if line
     )
 
 
-def _arranges_page(table: Element) -> bool:
+def arranges_page(table: Element) -> bool:
     """The table places parts of the page: it says so, has a single cell, or holds headings,
     code or other tables."""
-    if _role(table) in ("none", "presentation"):
+    if role_of(table) in ("none", "presentation"):
         return True
     cells = 0
     for element in table.elements():
@@ -641,7 +655,7 @@ def _arranges_page(table: Element) -> bool:
     return cells <= 1
 
 
-def _math(math: Element) -> str:
+def math_text(math: Element) -> str:
     """A formula's characters as written, without its layout."""
     parts = []
     stack = [math]
@@ -653,6 +667,6 @@ def _math(math: Element) -> str:
             stack.extend(
                 c
                 for c in reversed(element.children)
-                if isinstance(c, Element) and c.tag not in _NOT_SHOWN
+                if isinstance(c, Element) and c.tag not in NOT_SHOWN
             )
     return "".join(parts)

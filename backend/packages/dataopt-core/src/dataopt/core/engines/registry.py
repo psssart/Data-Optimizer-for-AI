@@ -88,10 +88,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/docling-project/docling",
             size_estimate=int(2.5 * GB),
             size_estimate_gpu=int(7.4 * GB),
-            # Presentations, Word documents and workbooks go through Docling's own
+            # Presentations, Word documents, workbooks and pages go through Docling's own
             # backends, without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=DOCLING_SETTINGS,
         ),
@@ -108,10 +108,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             homepage="https://github.com/opendatalab/MinerU",
             size_estimate=int(4.0 * GB),
             size_estimate_gpu=int(9.3 * GB),
-            # Presentations, Word documents and workbooks go through MinerU's own readers,
-            # without models.
+            # Presentations, Word documents, workbooks and pages go through MinerU's own
+            # readers, without models.
             capabilities=_DOCUMENT_ENGINE_WITH_IMAGES.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=MINERU_SETTINGS,
         ),

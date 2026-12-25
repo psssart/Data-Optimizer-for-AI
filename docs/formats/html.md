@@ -5,8 +5,8 @@ source preview. The page is read with `dataopt.engine_sdk.webpage`, which uses t
 only and lives in the SDK because engines can't import the core. No script runs and nothing is
 fetched. The source file is never changed.
 
-Real engines don't read HTML yet; only the Fake engine does, so other engines report
-`unsupported_format`.
+Docling and MinerU read HTML, from a [cleaned copy](#the-cleaned-copy). Marker doesn't yet and
+reports `unsupported_format`.
 
 ## Reading a page
 
@@ -27,10 +27,9 @@ The text a browser shows, in reading order, as one unit. It is exact and has no 
 |---|---|
 | Blocks, list items, `<br>` | A line each. Spaces collapse as in browsers; list markers are left out. |
 | Tables | A line per row, cells separated by a tab. A spanning cell is read once. A table that only arranges the page (`role="presentation"`, one cell, or holding headings, `<pre>` or other tables) is read as blocks. |
-| `<pre>` | Its lines, with their spaces. |
-| Code | A line mostly in `code`, `pre`, `kbd`, `samp` or `tt` is monospace, so code can be checked. |
+| `<pre>` | Its lines, with their spaces, as monospace, so code can be checked. Inline `code` is ordinary text. |
 | `<details>`, `hidden="until-found"` | Kept: collapsed text is content. |
-| MathML, SVG | The formula's characters without annotations; the text of a drawing. |
+| MathML, SVG | The formula's characters without annotations; the text of a drawing. A formula saved twice, as MathML and as drawn (KaTeX, MathJax, Wikipedia), is read once. |
 | Labels and buttons | Kept. Values of fields and lists to choose from are left out. |
 | Never shown: `<title>`, scripts, styles, `<noscript>`, `<template>`, fallbacks of frames and media | Left out. The title and the author, description, keywords and generator `<meta>` tags become metadata. |
 | Image `alt` text | Left out; engines may write it. |
@@ -53,6 +52,36 @@ These are left out of the baseline and counted, in non-whitespace characters
 Class names (`class="menu"`) are not guessed at, and stylesheets are not read: text hidden by a CSS
 class counts as content.
 
+## The cleaned copy
+
+Engines have rules of their own about a page: Docling drops everything before the first heading,
+MinerU keeps the part it scores highest. So that each gets the same content and none has to guess,
+adapters don't pass on the page but a copy (`dataopt.engine_sdk.webpage_copy.cleaned_copy`), which
+is in the work directory while the engine runs and removed afterwards:
+
+- UTF-8, without what is [not content](#what-is-not-content), scripts, styles, frames, media, and
+  attributes other than those that carry content (`class` only where it names a code language).
+- `main`, `article`, `section` and the like, custom elements and tables that only arrange the page
+  become `div`.
+- A `<pre>` is plain text without the indentation all its lines share, as MinerU drops the first
+  line's.
+- Links within the page lose their address: the Markdown has no targets for them.
+- **Images:** embedded ones, and files in the page's folder or below, are embedded in the copy (PNG,
+  JPEG, GIF, WebP, BMP, TIFF, recognized by content; 15 MiB each, 64 MiB together). Absolute paths,
+  `..`, network paths and symbolic links that lead out are refused before the file is touched.
+  Nothing is downloaded. What is left out is reported: `images_remote`, `images_outside_folder`,
+  `images_not_found`, `images_unsupported`, `images_too_large`.
+- **Marks:** for Docling, a unique word stands for each formula with TeX and each listing in a list
+  item, and the adapter puts the content back into the Markdown (`Marks.restore`). Docling can't
+  read MathML, would escape the TeX, and joins the lines of code in list items.
+
+## Engines
+
+| Engine | How | What differs |
+|---|---|---|
+| [Docling](../engines/docling.md#html-pages) | Its HTML backend; no models. | Field values are in the Markdown; a remote image is a placeholder. |
+| [MinerU](../engines/mineru.md#html-pages) | Its own reader; no models. | Fields, buttons and labels are lost, and links from the site's root (`/a`) lose their address; a remote image is a link. |
+
 ## Warnings
 
 | Code | When |
@@ -64,4 +93,4 @@ class counts as content.
 ## Tests
 
 `dataopt-engine-sdk/tests/test_webpage.py` (encoding, tree, text, what is left out) and
-`dataopt-core/tests/test_html_inspection.py`.
+`dataopt-core/tests/test_html_inspection.py`; the copy: `dataopt-engine-sdk/tests/test_webpage_copy.py`.

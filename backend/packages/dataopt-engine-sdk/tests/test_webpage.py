@@ -100,11 +100,8 @@ def test_preformatted_text_keeps_its_layout() -> None:
     root = webpage.parse(html)
     code, prose = webpage.read_blocks(root)
     assert code.kind is TextKind.CODE
-    assert [(line.text, line.code_chars) for line in code.lines] == [
-        ("def f():", 7),
-        ("    return 1", 7),
-    ]
-    assert (prose.text, prose.lines[0].code_chars) == ("Run f", 1)
+    assert code.lines == ["def f():", "    return 1"]
+    assert prose.text == "Run f"
 
 
 def test_code_with_an_element_per_line() -> None:
@@ -151,6 +148,24 @@ def test_formulas_and_drawings() -> None:
 
 def test_pictures_and_fields_separate_words() -> None:
     assert _text("a<img alt=no>b<button>c</button>d<wbr>e") == "a b c de"
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # KaTeX
+        "<span><span><math><mi>x</mi></math></span><span aria-hidden=true>x</span></span>",
+        # MathJax
+        "<mjx-container><mjx-math aria-hidden=true>x</mjx-math>"
+        "<mjx-assistive-mml><math><mi>x</mi></math></mjx-assistive-mml></mjx-container>",
+        # Wikipedia
+        "<span><span style='display:none'><math><mi>x</mi></math></span>"
+        "<img alt=x aria-hidden=true></span>",
+    ],
+)
+def test_a_formula_saved_twice_is_read_once(html: str) -> None:
+    assert _text(html) == "x"
+    assert _left_out(html) == {}
 
 
 def test_form_values_are_not_text() -> None:

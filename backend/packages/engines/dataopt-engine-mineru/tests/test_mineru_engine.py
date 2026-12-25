@@ -47,11 +47,11 @@ def test_info_without_mineru() -> None:
     assert info.problems == ["The mineru package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:
-    request = ConvertRequest(input_path=tmp_path / "a.html", workdir=tmp_path, source_format="html")
+    request = ConvertRequest(input_path=tmp_path / "a.odt", workdir=tmp_path, source_format="odt")
     with pytest.raises(EngineError) as raised:
         MinerUEngine().convert(request, ConversionContext(workdir=tmp_path))
     assert raised.value.code == ErrorCode.UNSUPPORTED_FORMAT

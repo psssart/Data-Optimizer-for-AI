@@ -29,6 +29,12 @@ writes no sheet names, so the adapter puts a ``## Name`` heading before each she
 content. Hidden sheets (Docling's ``invisible`` layer) and cell comments (its ``notes``
 layer, placed after their sheet) are content. An empty sheet gives an ``empty_sheet``
 warning. Cancellation is checked before and after reading.
+
+HTML pages go through Docling's HTML backend, from the SDK's cleaned copy
+(``dataopt.engine_sdk.webpage_copy``): what is content is decided there, so Docling's own
+rule, which drops everything before the first heading, is off. The page is one page, and
+nothing is fetched. Docling can't read MathML and joins the lines of code in list
+items, so the copy has marks for those, which the adapter replaces with the content.
 """
 
 from __future__ import annotations
@@ -41,6 +47,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -69,6 +76,7 @@ from dataopt.engine_sdk import (
     source_format_of,
 )
 from dataopt.engine_sdk.hardware import gpu_unused_message
+from dataopt.engine_sdk.webpage_copy import cleaned_copy
 from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
 
 if TYPE_CHECKING:
@@ -90,7 +98,7 @@ IMAGE_PLACEHOLDER = "<!-- image -->"
 PICTURE_SCALE = 2.0
 """Pictures are rendered at 144 dpi (72 dpi times this)."""
 PICTURE_DIR = "images"
-FORMATS = ("pdf", "pptx", "docx", "xlsx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -247,6 +255,8 @@ class DoclingEngine(ConversionEngine):
             return self._convert_docx(request, settings, context)
         if source_format == "xlsx":
             return self._convert_xlsx(request, settings, context)
+        if source_format == "html":
+            return self._convert_html(request, settings, context)
         if source_format != "pdf":
             raise EngineError(
                 ErrorCode.UNSUPPORTED_FORMAT, f"Docling cannot read {source_format} files here."
@@ -426,8 +436,59 @@ class DoclingEngine(ConversionEngine):
         ]
         return document.model_copy(update={"blocks": blocks})
 
+    def _convert_html(
+        self, request: ConvertRequest, settings: DoclingSettings, context: ConversionContext
+    ) -> ConvertedDocument:
+        from docling.datamodel.base_models import DocumentStream
+
+        context.raise_if_cancelled()
+        context.report_progress(0, None, "reading the page")
+        images = request.options.images
+        try:
+            with cleaned_copy(
+                request.input_path,
+                request.workdir,
+                images=images is not ImageMode.OFF,
+                marks=True,
+            ) as page:
+                # As a stream: given a path, Docling makes relative links absolute paths of
+                # this computer.
+                stream = DocumentStream(name="page.html", stream=BytesIO(page.path.read_bytes()))
+                result = self._office_converter("html").convert(stream, raises_on_error=False)
+        except OSError as exc:
+            raise EngineError(
+                ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable page: {exc}"
+            ) from exc
+        except Exception as exc:
+            raise _engine_error(exc, has_password=False, kind="page") from exc
+        context.raise_if_cancelled()
+        warnings = list(page.warnings)
+        if not page.has_text:
+            warnings.append(EngineWarning(code="empty_document", message="Page has no text."))
+        effective = {
+            "profile": settings.profile,
+            "backend": "docling HTML backend (no models, no OCR)",
+            "cleaned_copy": True,
+        }
+        document = _to_document(
+            result,
+            images,
+            request.workdir,
+            warnings,
+            context,
+            effective,
+            "",
+            whole_document=True,
+            known_missing=page.images_left_out,
+        )
+        blocks = [
+            b.model_copy(update={"text": page.marks.restore(b.text)}) for b in document.blocks
+        ]
+        markdown = page.marks.restore(document.markdown)
+        return document.model_copy(update={"markdown": markdown, "blocks": blocks})
+
     def _office_converter(self, source_format: str) -> DocumentConverter:
-        """The converter of an Office format; it loads no models, so one is kept each."""
+        """The converter of an Office format or HTML; it loads no models, so one is kept each."""
         if source_format not in self._office_converters:
             self._office_converters[source_format] = _build_office_converter(source_format)
         return self._office_converters[source_format]
@@ -564,11 +625,13 @@ def _build_converter(
 
 
 def _build_office_converter(source_format: str) -> DocumentConverter:
+    from docling.datamodel.backend_options import HTMLBackendOptions
     from docling.datamodel.base_models import InputFormat
     from docling.document_converter import (
         DocumentConverter,
         ExcelFormatOption,
         FormatOption,
+        HTMLFormatOption,
         PowerpointFormatOption,
         WordFormatOption,
     )
@@ -578,6 +641,17 @@ def _build_office_converter(source_format: str) -> DocumentConverter:
         input_format, option = InputFormat.PPTX, PowerpointFormatOption()
     elif source_format == "xlsx":
         input_format, option = InputFormat.XLSX, ExcelFormatOption()
+    elif source_format == "html":
+        input_format = InputFormat.HTML
+        option = HTMLFormatOption(
+            backend_options=HTMLBackendOptions(
+                fetch_images=True,  # only those embedded in the page: both fetches are off
+                enable_local_fetch=False,
+                enable_remote_fetch=False,
+                add_title=False,
+                infer_furniture=False,
+            )
+        )
     else:
         input_format, option = InputFormat.DOCX, WordFormatOption()
     return DocumentConverter(allowed_formats=[input_format], format_options={input_format: option})
@@ -659,12 +733,15 @@ def _to_document(
     formula_hint: str,
     markdown_layers: frozenset[ContentLayer] | None = None,
     whole_document: bool = False,
+    known_missing: int = 0,
 ) -> ConvertedDocument:
     """``markdown_layers``: Docling's content layers in the Markdown, by default only the
     body. The blocks have page headers and footers (furniture) too.
 
     ``whole_document``: the source has no pages (a Word document). Everything is on page
     1, and footnotes and endnotes, which Docling counts as furniture, end the Markdown.
+
+    ``known_missing``: pictures already reported as missing.
     """
     from docling_core.types.doc import ContentLayer
 
@@ -699,7 +776,7 @@ def _to_document(
     document = result.document
     default_page = 1 if whole_document else None
     assets = (
-        _save_pictures(document, workdir, warnings, layers, default_page)
+        _save_pictures(document, workdir, warnings, layers, default_page, known_missing)
         if images is ImageMode.FILES
         else {}
     )
@@ -741,6 +818,7 @@ def _save_pictures(
     warnings: list[EngineWarning],
     layers: frozenset[ContentLayer],
     default_page: int | None = None,
+    known_missing: int = 0,
 ) -> dict[str, Asset]:
     """Save each body picture as a PNG and point the document at it, by picture ref.
 
@@ -766,7 +844,8 @@ def _save_pictures(
         image.save(target, format="PNG")
         item.image.uri = Path(relative)
         assets[item.self_ref] = Asset(path=relative, page=page)
-    for page, count in sorted(missing.items(), key=lambda entry: entry[0] or 0):
+    missing[default_page] -= known_missing
+    for page, count in sorted((+missing).items(), key=lambda entry: entry[0] or 0):
         warnings.append(
             EngineWarning(
                 code="image_not_saved",
