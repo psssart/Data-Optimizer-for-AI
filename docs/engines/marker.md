@@ -13,7 +13,8 @@ Runtime (Indra), the Surya OCR 2.5 VLM (GGUF) in a local `llama-server`.
 | mathematics | balanced | same as high_accuracy |
 
 `--option` overrides `mode` (also `vllm`: VLM OCR of every page, ignoring the text layer),
-`llama_server` (binary path), `pdftext_workers` and `max_cells` (workbooks, below). `--ocr off` means `no_ocr`, `--ocr force`
+`llama_server` (binary path), `pdftext_workers`, `max_cells` (workbooks, below) and `max_pages`
+(HTML pages, below). `--ocr off` means `no_ocr`, `--ocr force`
 Marker's `force_ocr`. `languages` are ignored and reported. LLM-aided processing (`use_llm`,
 remote APIs) is never enabled. Encrypted PDFs fail with `password_required` before Marker
 runs (Marker takes no password).
@@ -121,3 +122,29 @@ as for presentations. `effective_options.cells_as_displayed` says so.
 
 Tests: `tests/test_marker_workbook.py` (opening and tables need openpyxl, drawing needs Marker's
 environment, conversion needs models).
+
+## HTML pages
+
+Marker's own `HTMLProvider` reads every file as UTF-8, blocks the images next to the page and draws
+its menus. The adapter draws the [cleaned copy](../formats/html.md#the-cleaned-copy) into an A4 PDF
+itself (`page.py`, WeasyPrint, so Pango is needed), and Marker's PDF pipeline reads it. Every block
+is on the one unit, page 1, without a bbox, and page ranges are ignored.
+
+- **Code and formulas** are marks on the drawn page, and their content is put back afterwards. Drawn
+  code lost lines, indentation and numbers in our tests.
+- **Style:** Marker's font for everything (with a system's monospace font it lost underscores), no
+  indents (it read terms and definitions as columns, in the wrong order) and dashes as bullets.
+- **No page furniture:** a page drawn here has no headers, footers, line numbers or margin notes, but
+  Marker took first and last paragraphs and marks for them and left them out. The adapter turns
+  such blocks into text and skips the processors that look for them (`SKIPPED_PROCESSORS`).
+- **Tag-like text** such as `<Vec>` is escaped (`&lt;Vec>`), as Markdown would take it for a tag. Names
+  of tags Marker writes itself, such as `<br>`, stay as they are.
+- **Lost:** link addresses, inline code and bold formatting, the levels of nested lists. Marker reads
+  tables from the drawn page, so wide tables and merged cells can come out wrong; the table check
+  reports it.
+- **Size cap:** a page that takes more than `max_pages` drawn pages (default 250) fails with
+  `unsupported_document` before any model runs, naming Docling and MinerU; a configured fallback
+  engine then takes over. On the 11th Gen Intel(R) Core(TM) i7-11700KF @ 3.60GHz (fast profile), a 539 kB page of 66
+  drawn pages took 23 s, 6 s of it drawing.
+
+Tests: `tests/test_marker_page.py` (drawing needs Marker's environment, conversion needs models).

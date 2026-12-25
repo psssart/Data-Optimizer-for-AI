@@ -9,10 +9,11 @@ tagged version as the release notes.
 
 ### Added
 
-- **HTML (`.html`, `.htm`, `.xhtml`) input**, read by Docling and MinerU. Both get a cleaned copy of
-  the page: menus, sidebars, page headers and footers and hidden text are left out, and the report
+- **HTML (`.html`, `.htm`, `.xhtml`) input**, read by all three engines. They get a cleaned copy of the
+  page: menus, sidebars, page headers and footers and hidden text are left out, and the report
   tells how much. Images in the page or in its folder are kept; nothing is downloaded. Hidden text,
   an uncertain character encoding, pages a script may build and images left out get warnings.
+  Marker draws the copy into a PDF first and refuses pages over 250 drawn pages (`max_pages`).
 - **Excel (`.xlsx`, `.xlsm`) input**, read by all three engines. Each sheet becomes a page of the
   Markdown, its cells as Excel shows them (number formats applied, dates as ISO). Quality checks
   compare it with the sheet text read from the file; hidden sheets, rows and columns are content

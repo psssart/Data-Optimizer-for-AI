@@ -31,6 +31,10 @@ Workbooks: the adapter draws the sheets into a PDF itself (see ``workbook``), a 
 sheet with cells as Excel shows them, hidden sheets included, and maps pages back to sheets.
 A workbook with more cells than ``max_cells`` fails before any model runs.
 
+HTML pages: the adapter draws the SDK's cleaned copy of the page into a PDF itself (see
+``page``). Every block belongs to the one unit, without a box. A page that takes more than
+``max_pages`` drawn pages fails before any model runs.
+
 Progress and cancellation: the adapter runs Marker's build steps itself, reports
 each as a stage and checks for cancellation between them. Inside a step the
 application kills the worker (and the server with it) after its grace period.
@@ -81,6 +85,7 @@ from dataopt.engine_sdk import (
     source_format_of,
 )
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
+from dataopt.engines.marker import page as webpage
 from dataopt.engines.marker import presentation, word, workbook
 from dataopt.engines.marker.options import (
     GPU_DEVICES,
@@ -99,7 +104,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 HF_DIR = "hf"
 CACHE_DIR = "cache"
 SURYA_SERVER_DIR = "surya-server"
-FORMATS = ("pdf", "pptx", "docx", "xlsx")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
 
 ENGINE_LICENSE = "Apache-2.0 (Marker, Surya and Indra code)"
 # From the model cards and the MODEL_LICENSE files of the downloaded repositories.
@@ -330,6 +335,9 @@ class MarkerEngine(ConversionEngine):
             selected = _page_range(request, page_count, unit="sheet")
             slides = None if selected is None else [index + 1 for index in selected]
             # only the selected sheets are drawn
+        elif source_format == "html":
+            presentation.load_weasyprint()
+            page_count = 1  # the drawn PDF's pages are not the source's
         else:
             page_count = _check_pdf(request)
             page_range = _page_range(request, page_count)
@@ -344,6 +352,7 @@ class MarkerEngine(ConversionEngine):
             try:
                 path = request.input_path
                 origins: list[presentation.PageOrigin] | None = None
+                web_page: webpage.DrawnPage | None = None
                 if source_format == "pptx":
                     context.report_progress(0, None, "drawing slides")
                     drawn = presentation.draw_slides(path, Path(scratch) / "slides.pdf", slides)
@@ -354,22 +363,36 @@ class MarkerEngine(ConversionEngine):
                         book, Path(scratch) / "sheets.pdf", slides, settings
                     )
                     context.raise_if_cancelled()
+                elif source_format == "html":
+                    context.report_progress(0, None, "drawing the page")
+                    path = Path(scratch) / "page.pdf"
+                    web_page = _draw_page(request, path, settings)
+                    warnings += web_page.copy.warnings
+                    context.raise_if_cancelled()
                 models = self._load_models()
                 if server is not None:
                     _start_server(models, server, context)
                 document, converter = self._build(
-                    path, settings, page_range, models, context, docx=source_format == "docx"
+                    path,
+                    settings,
+                    page_range,
+                    models,
+                    context,
+                    docx=source_format == "docx",
+                    web_page=web_page is not None,
                 )
                 context.raise_if_cancelled()
                 context.report_progress(0, None, "rendering Markdown")
                 pages = _Pages(
                     origins,
-                    whole_document=source_format == "docx",
+                    whole_document=source_format in ("docx", "html"),
                     unit="sheet" if source_format == "xlsx" else "slide",
+                    web_page=source_format == "html",
                 )
-                return _to_document(
+                result = _to_document(
                     document, converter, request, settings, page_count, warnings, pages
                 )
+                return result if web_page is None else _restore(result, web_page)
             except (ConversionCancelled, EngineError):
                 raise
             except FileNotFoundError as exc:
@@ -392,11 +415,12 @@ class MarkerEngine(ConversionEngine):
         context: ConversionContext,
         *,
         docx: bool = False,
+        web_page: bool = False,
     ) -> tuple[Document, PdfConverter]:
         """``PdfConverter.build_document`` step by step, with progress and cancellation.
 
         ``docx``: the source is a Word document, which Marker's ``DocumentProvider`` draws
-        into a PDF when it opens it.
+        into a PDF when it opens it. ``web_page``: the PDF was drawn from an HTML page.
         """
         from marker.builders.document import DocumentBuilder
         from marker.builders.line import LineBuilder
@@ -421,6 +445,7 @@ class MarkerEngine(ConversionEngine):
             processor
             for processor in converter.processor_list
             if not type(processor).__name__.startswith("LLM")
+            and not (web_page and type(processor).__name__ in webpage.SKIPPED_PROCESSORS)
         ]
 
         def stage(text: str) -> None:
@@ -449,6 +474,8 @@ class MarkerEngine(ConversionEngine):
             # Marker's processors iterate over.
             if page.children is None:
                 page.children = []
+        if web_page:
+            webpage.furniture_to_text(document)
         stage("document structure")
         converter.resolve_dependencies(StructureBuilder)(document)
         for processor in converter.processor_list:
@@ -655,6 +682,42 @@ def _draw_sheets(
     return drawn.pdf, drawn.pages
 
 
+def _draw_page(
+    request: ConvertRequest, target: Path, settings: MarkerSettings
+) -> webpage.DrawnPage:
+    """The page as a PDF, or an error when it is too long for Marker."""
+    images = request.options.images is not ImageMode.OFF
+    try:
+        return webpage.draw_page(
+            request.input_path, target, images=images, max_pages=settings.max_pages
+        )
+    except webpage.TooManyPages as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT,
+            f"The page takes {exc.pages:,} pages when drawn (Marker's limit is {exc.limit:,}). "
+            "Marker draws a web page into a PDF and reads every page with its models, which takes "
+            "very long for a large one. Convert it with Docling or MinerU, which read HTML "
+            "directly, or raise the max_pages engine option.",
+        ) from exc
+
+
+def _restore(document: ConvertedDocument, page: webpage.DrawnPage) -> ConvertedDocument:
+    """The document with its formulas and code in place of their marks."""
+    blocks = []
+    for block in document.blocks:
+        update: dict[str, Any] = {"text": page.restore(block.text)}
+        if block.text.strip(" #*") in page.copy.marks.listings:
+            update |= {"type": BlockType.CODE, "level": None}
+        blocks.append(block.model_copy(update=update))
+    return document.model_copy(
+        update={
+            "markdown": page.restore(document.markdown),
+            "blocks": blocks,
+            "warnings": [*document.warnings, *page.copy.marks.missing_from(document.markdown)],
+        }
+    )
+
+
 def _page_range(request: ConvertRequest, page_count: int, unit: str = "page") -> list[int] | None:
     """Marker's ``page_range``: 0-based page (or slide) indexes."""
     pages = request.options.pages
@@ -820,6 +883,8 @@ def _to_document(
 
 def _source_options(pages: _Pages) -> dict[str, Any]:
     """Effective options of the drawn PDF, for a presentation or a Word document."""
+    if pages.web_page:
+        return {"page_pdf": "cleaned copy + WeasyPrint, A4", "cleaned_copy": True}
     if pages.whole_document:
         return {
             "document_pdf": "Marker's DocumentProvider: mammoth + WeasyPrint, A4",
@@ -851,8 +916,11 @@ class _Pages:
         *,
         whole_document: bool = False,
         unit: str = "slide",
+        web_page: bool = False,
     ) -> None:
-        """``unit``: what ``origins`` number, ``slide`` or ``sheet``."""
+        """``unit``: what ``origins`` number, ``slide`` or ``sheet``. ``web_page``: the whole
+        document is an HTML page, not a Word document."""
+        self.web_page = web_page
         self._origins = origins
         self.whole_document = whole_document
         self.unit = "document" if whole_document else "page" if origins is None else unit

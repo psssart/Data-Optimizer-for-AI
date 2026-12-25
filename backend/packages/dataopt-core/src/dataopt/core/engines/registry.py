@@ -127,9 +127,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             # Presentations are drawn into a PDF (python-pptx and WeasyPrint), a page per
             # slide with the notes after it, then read as one; Word documents through
             # Marker's own route (mammoth and WeasyPrint); workbooks drawn into a PDF
-            # (openpyxl and WeasyPrint), a page per sheet, up to max_cells cells.
+            # (openpyxl and WeasyPrint), a page per sheet, up to max_cells cells; web pages as the
+            # cleaned copy drawn into a PDF, up to max_pages pages.
             capabilities=_DOCUMENT_ENGINE.model_copy(
-                update={"formats": ("pdf", "pptx", "docx", "xlsx")}
+                update={"formats": ("pdf", "pptx", "docx", "xlsx", "html")}
             ),
             settings=MARKER_SETTINGS,
         ),

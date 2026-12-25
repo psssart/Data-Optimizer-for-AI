@@ -449,7 +449,7 @@ class DoclingEngine(ConversionEngine):
                 request.input_path,
                 request.workdir,
                 images=images is not ImageMode.OFF,
-                marks=True,
+                marks="in_items",
             ) as page:
                 # As a stream: given a path, Docling makes relative links absolute paths of
                 # this computer.
@@ -481,11 +481,14 @@ class DoclingEngine(ConversionEngine):
             whole_document=True,
             known_missing=page.images_left_out,
         )
+        warnings += page.marks.missing_from(document.markdown)
         blocks = [
             b.model_copy(update={"text": page.marks.restore(b.text)}) for b in document.blocks
         ]
         markdown = page.marks.restore(document.markdown)
-        return document.model_copy(update={"markdown": markdown, "blocks": blocks})
+        return document.model_copy(
+            update={"markdown": markdown, "blocks": blocks, "warnings": warnings}
+        )
 
     def _office_converter(self, source_format: str) -> DocumentConverter:
         """The converter of an Office format or HTML; it loads no models, so one is kept each."""

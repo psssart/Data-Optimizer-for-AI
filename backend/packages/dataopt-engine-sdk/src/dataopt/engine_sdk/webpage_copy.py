@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from dataopt.engine_sdk import webpage
@@ -83,6 +84,10 @@ _PROBLEM_TEXT = {
 }
 
 
+MarkedCode = Literal["in_items", "all"]
+"""Listings to write marks for: those in list items, or all."""
+
+
 @dataclass(frozen=True)
 class CleanedCopy:
     path: Path
@@ -96,8 +101,8 @@ class CleanedCopy:
 @dataclass(frozen=True)
 class Marks:
     """Words that stand in the copy for what an engine would spoil: TeX, which it would
-    escape as text (``b_1`` becomes ``b\\_1``), and code in list items, whose lines it would
-    join. ``restore`` puts the content back into the engine's Markdown."""
+    escape as text (``b_1`` becomes ``b\\_1``), and code, whose lines it would join.
+    ``restore`` puts the content back into the engine's Markdown."""
 
     word: str
     """How every mark starts; nowhere in the page."""
@@ -120,15 +125,32 @@ class Marks:
                 lines.append(line)
         return "\n".join(lines)
 
+    def missing_from(self, markdown: str) -> list[EngineWarning]:
+        """A warning when the engine left marks out of its Markdown: their content is lost."""
+        lost = [m for m in (*self.formulas, *self.listings) if m not in markdown]
+        if not lost:
+            return []
+        code = sum(mark in self.listings for mark in lost)
+        counts = ((code, "code listing"), (len(lost) - code, "formula"))
+        what = " and ".join(f"{n} {name}{'s' if n > 1 else ''}" for n, name in counts if n)
+        return [
+            EngineWarning(
+                code="content_not_in_markdown",
+                message=f"The engine left {what} of the page out of its Markdown.",
+            )
+        ]
+
     def _with_listings(self, line: str) -> list[str]:
         """The line with its listings as fenced blocks that belong to the same list item."""
         first, *rest = re.split(rf"({self.word}c\d+x)", line)
         if not rest:
             return [line]
-        start = _ITEM_START.match(line)
+        start = _ITEM_START.match(first)
         marker = start.group() if start else ""
         indent = " " * len(marker)
-        lines = [first.rstrip()] if first.strip() != marker.strip() else []
+        # An engine may take a mark for a heading or for bold text.
+        first, *rest = [part if part.strip(" #*") else "" for part in (first, *rest)]
+        lines = [first.rstrip()] if first.strip() != marker.strip() and first else []
         for part in rest:
             if part not in self.listings:
                 if part.strip():
@@ -153,14 +175,14 @@ def cleaned_copy(
     *,
     images: bool = True,
     remote_links: bool = False,
-    marks: bool = False,
+    marks: MarkedCode | None = None,
 ) -> Iterator[CleanedCopy]:
     """The copy, removed again when the block ends.
 
     ``images``: embed local images and report the others. ``remote_links``: keep the address
     of an image on the web, for an engine that links it and never fetches.
-    ``marks``: for an engine that can't read MathML or code in list items, write marks for
-    them (see ``Marks``); a formula without TeX becomes its characters.
+    ``marks``: for an engine that can't read MathML and spoils code, write marks for formulas
+    and for this code (see ``Marks``); a formula without TeX becomes its characters.
     Raises ``OSError`` when the page can't be read."""
     text = webpage.decode(source.read_bytes()).text
     xml = source.suffix.lower() == ".xhtml" or webpage.is_xml(text)
@@ -169,6 +191,7 @@ def cleaned_copy(
     writer = _Writer(
         _Images(source.parent, root, remote_links=remote_links) if images else None,
         Marks(_unused_word(text), {}, {}) if marks else None,
+        mark_all_code=marks == "all",
     )
     markup = writer.page(root)
     has_text = any(block.text.strip() for block in webpage.read_blocks(root))
@@ -188,8 +211,9 @@ def cleaned_copy(
 
 
 class _Writer:
-    def __init__(self, images: _Images | None, marks: Marks | None) -> None:
+    def __init__(self, images: _Images | None, marks: Marks | None, *, mark_all_code: bool) -> None:
         self._images = images
+        self._mark_all_code = mark_all_code
         self.marks = marks
         self._parts: list[str] = []
 
@@ -270,11 +294,11 @@ class _Writer:
         if not code:
             return True
         language = next(filter(None, map(_language, [pre, *pre.elements()])), "")
-        if in_item and self.marks:
+        if self.marks and (in_item or self._mark_all_code):
             mark = f"{self.marks.word}c{len(self.marks.listings)}x"
             name = _LANGUAGE_CLASS.sub("", language)
             self.marks.listings[mark] = (name if _NAME.fullmatch(name) else "", code)
-            self._parts.append(f" {mark} ")
+            self._parts.append(f" {mark} " if in_item else f"<p>{mark}</p>")
             return True
         attribute = f' class="{html.escape(language)}"' if language else ""
         self._parts.append(f"<pre><code{attribute}>{html.escape(code, quote=False)}</code></pre>")

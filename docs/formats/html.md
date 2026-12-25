@@ -5,8 +5,7 @@ source preview. The page is read with `dataopt.engine_sdk.webpage`, which uses t
 only and lives in the SDK because engines can't import the core. No script runs and nothing is
 fetched. The source file is never changed.
 
-Docling and MinerU read HTML, from a [cleaned copy](#the-cleaned-copy). Marker doesn't yet and
-reports `unsupported_format`.
+All three engines read HTML, from a [cleaned copy](#the-cleaned-copy).
 
 ## Reading a page
 
@@ -71,9 +70,11 @@ is in the work directory while the engine runs and removed afterwards:
   `..`, network paths and symbolic links that lead out are refused before the file is touched.
   Nothing is downloaded. What is left out is reported: `images_remote`, `images_outside_folder`,
   `images_not_found`, `images_unsupported`, `images_too_large`.
-- **Marks:** for Docling, a unique word stands for each formula with TeX and each listing in a list
-  item, and the adapter puts the content back into the Markdown (`Marks.restore`). Docling can't
-  read MathML, would escape the TeX, and joins the lines of code in list items.
+- **Marks:** a unique word stands for each formula with TeX and for listings, and the adapter puts
+  the content back into the Markdown (`Marks.restore`). Docling can't read MathML, would escape the
+  TeX, and joins the lines of code in list items, so it gets marks for those listings; Marker gets
+  them for all, as it loses lines and indentation of drawn code. A mark the engine drops gives a
+  `content_not_in_markdown` warning.
 
 ## Engines
 
@@ -81,6 +82,7 @@ is in the work directory while the engine runs and removed afterwards:
 |---|---|---|
 | [Docling](../engines/docling.md#html-pages) | Its HTML backend; no models. | Field values are in the Markdown; a remote image is a placeholder. |
 | [MinerU](../engines/mineru.md#html-pages) | Its own reader; no models. | Fields, buttons and labels are lost, and links from the site's root (`/a`) lose their address; a remote image is a link. |
+| [Marker](../engines/marker.md#html-pages) | The copy drawn into a PDF, which Marker's PDF pipeline reads. | Links lose their address, nested lists their levels; wide or merged tables can come out wrong; needs Pango; slower. |
 
 ## Warnings
 

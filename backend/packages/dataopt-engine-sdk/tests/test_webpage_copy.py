@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,12 +13,12 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
 EMBEDDED = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
 
 
-def _copy(tmp_path: Path, html: str, name: str = "page.html", **options: bool) -> str:
+def _copy(tmp_path: Path, html: str, name: str = "page.html", **options: Any) -> str:
     return _copied(tmp_path, html, name, **options)[1]
 
 
 def _copied(
-    tmp_path: Path, html: str, name: str = "page.html", **options: bool
+    tmp_path: Path, html: str, name: str = "page.html", **options: Any
 ) -> tuple[CleanedCopy, str]:
     """The copy and what is in its body."""
     source = tmp_path / "site" / name
@@ -176,7 +177,7 @@ def test_marks_are_replaced_with_formulas_and_code(tmp_path: Path) -> None:
 <annotation encoding="application/x-tex">x_1</annotation></math></p>
 <ol><li>Run<pre class="lang-sh">a
   b</pre>then</li><li><pre>```</pre></li></ol><pre>top</pre>"""
-    page, body = _copied(tmp_path, html, marks=True)
+    page, body = _copied(tmp_path, html, marks="in_items")
     word = page.marks.word
     assert word not in html
     assert f"dataoptmark y {word}f0x" in body and f"Run {word}c0x then" in body
@@ -189,5 +190,25 @@ def test_marks_are_replaced_with_formulas_and_code(tmp_path: Path) -> None:
 
 
 def test_marks_without_content_change_nothing(tmp_path: Path) -> None:
-    page, _ = _copied(tmp_path, "<p>x</p>", marks=True)
+    page, _ = _copied(tmp_path, "<p>x</p>", marks="in_items")
     assert page.marks.restore("a\n\nb") == "a\n\nb"
+
+
+def test_marks_for_all_code(tmp_path: Path) -> None:
+    page, body = _copied(tmp_path, "<p>x</p><pre>a\n  b</pre>", marks="all")
+    mark = f"{page.marks.word}c0x"
+    assert body == f"<p>x</p><p>{mark}</p>"
+    code = "```\na\n  b\n```"
+    # An engine may read a mark as a heading or as bold text.
+    for line in (mark, f"## {mark}", f"**{mark}**"):
+        assert page.marks.restore(f"x\n\n{line}\n\ny") == f"x\n\n{code}\n\ny"
+
+
+def test_lost_marks_are_reported(tmp_path: Path) -> None:
+    html = """<pre>a</pre><pre>b</pre>
+<math><annotation encoding="application/x-tex">x</annotation></math>"""
+    page, body = _copied(tmp_path, html, marks="all")
+    assert page.marks.missing_from(body) == []
+    [warning] = page.marks.missing_from("nothing")
+    assert warning.code == "content_not_in_markdown"
+    assert "2 code listings and 1 formula of" in warning.message
