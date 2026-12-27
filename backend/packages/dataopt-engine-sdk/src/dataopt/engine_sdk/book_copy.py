@@ -2,7 +2,8 @@
 
 ``convert_book`` gives an engine the copy (``webpage_copy``) of one section after the other and
 joins the results: blocks, pictures and warnings carry the section's number as their page. What
-is content is decided in ``book``, so every engine gets the same. Rules are in
+is content is decided in ``book``, so every engine gets the same. ``BookContent`` gives the
+sections to an engine that reads the book as a whole. Rules are in
 docs/formats/epub.md.
 """
 
@@ -31,12 +32,19 @@ from dataopt.engine_sdk.models import (
 from dataopt.engine_sdk.webpage import Element
 from dataopt.engine_sdk.webpage_copy import (
     CleanedCopy,
+    Content,
     ImageProblem,
     ImageSource,
-    MarkedCode,
+    Marked,
+    Marks,
+    content_markup,
     image_warnings,
+    unused_word,
     written_copy,
 )
+
+MAX_BOOK_IMAGE_BYTES = 128 * 1024 * 1024
+"""Image files in a book that is read as a whole (``BookContent``), together."""
 
 ConvertSection = Callable[[CleanedCopy, int], ConvertedDocument]
 """Converts a section's copy, given the section's number. Files it writes must be named after the
@@ -73,7 +81,7 @@ def section_copy(
     *,
     images: bool = True,
     remote_links: bool = False,
-    marks: MarkedCode | None = None,
+    marks: Marked | None = None,
 ) -> Iterator[CleanedCopy]:
     """The cleaned copy of a section (see ``cleaned_copy``), removed when the block ends. Links
     to other places in the book lose their address, as the Markdown has no targets for them.
@@ -93,16 +101,13 @@ def convert_book(
     engine_id: str,
     engine_version: str,
     remote_links: bool = False,
-    marks: MarkedCode | None = None,
+    marks: Marked | None = None,
 ) -> ConvertedDocument:
     """The book, its requested sections converted one by one. A section without text or images
     (a contents page) is not given to the engine, nor is one that can't be read: the
     application reports those when it inspects the book. An engine error in a section fails the
     book, so that nothing is missing unnoticed."""
-    try:
-        book = Book(request.input_path)
-    except (BookError, OSError) as exc:
-        raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable book: {exc}") from exc
+    book = _open(request)
     empty = ConvertedDocument(
         engine_id=engine_id, engine_version=engine_version, page_count=0, markdown=""
     )
@@ -116,7 +121,7 @@ def _convert(
     context: ConversionContext,
     convert: ConvertSection,
     remote_links: bool,
-    marks: MarkedCode | None,
+    marks: Marked | None,
     empty: ConvertedDocument,
 ) -> ConvertedDocument:
     parts: list[ConvertedDocument] = []
@@ -178,6 +183,67 @@ def _convert(
             "warnings": [*image_warnings(problems, "book"), *warnings],
         }
     )
+
+
+class BookContent:
+    """The requested sections of a book for an engine that reads them together, as one
+    document. They share their marks. Use it as a context manager."""
+
+    def __init__(self, request: ConvertRequest) -> None:
+        """Raises ``EngineError`` when the book can't be read, or not from that section."""
+        self._book = _open(request)
+        try:
+            self._chosen = _chosen(self._book, request)
+        except EngineError:
+            self._book.close()
+            raise
+        self._images = request.options.images is not ImageMode.OFF
+        self.section_count = len(self._book.sections)
+        self.marks = Marks("", {}, {})
+        self.problems: Counter[ImageProblem] = Counter()
+        """Images left out of the sections read so far."""
+
+    def __enter__(self) -> BookContent:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._book.close()
+
+    def sections(self) -> Iterator[tuple[int, Content]]:
+        """Each section with text or images, under its number. Formulas, code and
+        images are marks (``marks``), which are complete once every section was read."""
+        # Marks must be in no section, so all are looked at first.
+        text = " ".join(root.text() for _, root in self._roots())
+        self.marks = Marks(unused_word(text), {}, {})
+        embedded = 0
+        for section, root in self._roots():
+            images = None
+            if self._images:
+                assert section.path is not None
+                images = BookImages(self._book, section.path, root)
+                images.limit, images.total = MAX_BOOK_IMAGE_BYTES, embedded
+            content = content_markup(root, images, self.marks, mark_all=True, local_links=False)
+            if images is not None:
+                embedded = images.total
+                self.problems.update(images.problems)
+            if content.has_text or content.has_images:
+                yield section.number, content
+
+    def _roots(self) -> Iterator[tuple[Section, Element]]:
+        for section in self._chosen:
+            try:
+                yield section, self._book.read_section(section).root
+            except SectionError:
+                continue  # the application reports it when it inspects the book
+
+
+def _open(request: ConvertRequest) -> Book:
+    try:
+        return Book(request.input_path)
+    except FileNotFoundError as exc:
+        raise EngineError(ErrorCode.INVALID_REQUEST, f"File not found: {exc}") from exc
+    except (BookError, OSError) as exc:
+        raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable book: {exc}") from exc
 
 
 def _chosen(book: Book, request: ConvertRequest) -> list[Section]:

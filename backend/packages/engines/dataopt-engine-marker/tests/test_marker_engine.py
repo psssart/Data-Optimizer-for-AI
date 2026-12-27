@@ -61,7 +61,7 @@ def test_info_without_marker() -> None:
     assert info.problems == ["The marker-pdf package is not installed in this environment."]
     assert info.model_licenses == MODEL_LICENSES
     assert info.capabilities.formulas and info.capabilities.page_refs
-    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html", "epub")
 
 
 def test_format_it_cannot_read_fails_first(tmp_path: Path) -> None:

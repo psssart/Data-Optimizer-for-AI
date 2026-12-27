@@ -39,10 +39,12 @@ _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 @dataclass(frozen=True)
 class PageOrigin:
-    """Where a page of a drawn PDF comes from: a slide (or its notes) or a sheet."""
+    """Where a page of a drawn PDF comes from: a slide (or its notes), a sheet or a
+    section of a book."""
 
     unit: int
-    """1-based slide number in the presentation, or sheet number in the workbook."""
+    """1-based slide number in the presentation, sheet number in the workbook or section
+    number in the book."""
     notes: bool = False
     hidden: bool = False
 
@@ -145,7 +147,8 @@ def load_weasyprint() -> Any:
     except OSError as exc:  # its system libraries
         raise EngineError(
             ErrorCode.ENGINE_UNAVAILABLE,
-            "Marker reads presentations, Word documents, workbooks and web pages through "
+            "Marker reads presentations, Word documents, workbooks, web pages and "
+            "books through "
             "WeasyPrint, which needs the Pango library "
             "(https://doc.courtbouillon.org/weasyprint/stable/first_steps.html): "
             f"{exc}",

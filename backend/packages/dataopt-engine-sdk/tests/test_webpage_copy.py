@@ -226,7 +226,7 @@ def test_lost_marks_are_reported(tmp_path: Path) -> None:
     assert page.marks.missing_from(body) == []
     [warning] = page.marks.missing_from("nothing")
     assert warning.code == "content_not_in_markdown"
-    assert "2 code listings and 1 formula of" in warning.message
+    assert "2 code listings and 1 formula out" in warning.message
 
 
 def test_controls_become_plain_elements(tmp_path: Path) -> None:

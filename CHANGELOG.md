@@ -9,10 +9,11 @@ tagged version as the release notes.
 
 ### Added
 
-- **EPUB (`.epub`) input**, read by Docling and MinerU. Books are converted section by section in
+- **EPUB (`.epub`) input**, read by all three engines. Books are converted section by section in
   reading order, with their notes and images. The table of contents, printed page numbers and hidden
   text are left out, and the report tells how much. Copy-protected books are refused; sections that
-  are missing or damaged get a warning that names them.
+  are missing or damaged get a warning that names them. Marker draws the sections into a PDF first
+  and refuses books over 250 drawn pages (`max_pages`).
 - Formulas that web pages and books have only as MathML are written as LaTeX. Docling's Markdown ran
   their characters together before (2/15 became `215`), and the checks did not see it.
 - **HTML (`.html`, `.htm`, `.xhtml`) input**, read by all three engines. They get a cleaned copy of the

@@ -76,7 +76,8 @@ is in the work directory while the engine runs and removed afterwards:
 - **Marks:** a unique word stands for each formula and for listings, and the adapter puts
   the content back into the Markdown (`Marks.restore`). Docling can't read MathML, would escape the
   TeX, and joins the lines of code in list items, so it gets marks for those listings; Marker gets
-  them for all, as it loses lines and indentation of drawn code. A mark the engine drops gives a
+  them for all, as it loses lines and indentation of drawn code, and for images, which it can take
+  for scans. A mark the engine drops gives a
   `content_not_in_markdown` warning.
 - **Formulas** behind marks are the page's own TeX or, without one, LaTeX made from the MathML
   (`dataopt.engine_sdk.mathml`): fractions, roots, scripts, limits, accents, matrices, fences. Symbols

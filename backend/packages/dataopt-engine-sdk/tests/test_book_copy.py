@@ -17,9 +17,10 @@ from dataopt.engine_sdk import (
     EngineError,
     EngineWarning,
     ErrorCode,
+    book_copy,
 )
 from dataopt.engine_sdk.book import Book
-from dataopt.engine_sdk.book_copy import convert_book, section_copy
+from dataopt.engine_sdk.book_copy import BookContent, convert_book, section_copy
 from dataopt.engine_sdk.testing_book import Chapter, build_epub, encryption
 from dataopt.engine_sdk.webpage_copy import CleanedCopy
 
@@ -173,3 +174,51 @@ def test_two_sections_never_write_the_same_file(tmp_path: Path) -> None:
     data = build_epub([body, body], files={"OEBPS/a.png": PNG})
     with pytest.raises(EngineError, match=r"wrote the file images/7.png"):
         _convert(tmp_path, data, lambda copy, _: _engine(copy, 7))
+
+
+def _content(tmp_path: Path, data: bytes, **options: object) -> BookContent:
+    path = tmp_path / "book.epub"
+    path.write_bytes(data)
+    return BookContent(
+        ConvertRequest(
+            input_path=path, workdir=tmp_path, options=ConvertOptions.model_validate(options)
+        )
+    )
+
+
+def test_sections_read_together_share_their_marks(tmp_path: Path) -> None:
+    chapters: list[Chapter | str] = [
+        "<pre>one</pre>",
+        Chapter('<nav epub:type="toc">Contents</nav>'),
+        Chapter("", in_archive=False),
+        "<p>dataoptmark</p><pre>two</pre><math><mi>x</mi></math>",
+    ]
+    with _content(tmp_path, build_epub(chapters)) as book:
+        found = {number: content.body for number, content in book.sections()}
+    assert book.section_count == 4 and list(found) == [1, 4]
+    word = book.marks.word
+    assert word != "dataoptmark"  # it is in a later section's text
+    assert f"{word}c0x" in found[1] and f"{word}c1x" in found[4] and f"{word}f0x" in found[4]
+    assert [code for _, code in book.marks.listings.values()] == ["one", "two"]
+
+
+def test_sections_read_together_share_a_limit_for_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(book_copy, "MAX_BOOK_IMAGE_BYTES", len(PNG) + 1)
+    data = build_epub(['<img src="a.png"/>'] * 2, files={"OEBPS/a.png": PNG})
+    with _content(tmp_path, data) as book:
+        bodies = [content.body for _, content in book.sections()]
+    word = book.marks.word
+    assert [f"{word}i0x" in body for body in bodies] == [True, False]
+    assert len(book.marks.images) == 1
+    assert book.problems.total() == 1
+    with _content(tmp_path, data, images="off") as book:
+        assert list(book.sections()) == []
+
+
+def test_book_content_reports_why_it_cannot_be_read(tmp_path: Path) -> None:
+    with pytest.raises(EngineError, match="Not a readable book"):
+        _content(tmp_path, b"no book")
+    with pytest.raises(EngineError, match="the book has 1 section"):
+        _content(tmp_path, build_epub(["<p>a</p>"]), pages={"first": 2})

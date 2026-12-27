@@ -20,9 +20,9 @@ import textwrap
 import unicodedata
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
@@ -108,8 +108,9 @@ def image_warnings(problems: Counter[ImageProblem], source: str = "page") -> lis
     return found
 
 
-MarkedCode = Literal["in_items", "all"]
-"""Listings to write marks for: those in list items, or all."""
+Marked = Literal["in_items", "all"]
+"""What to write marks for, besides formulas: listings in list items, or all listings and
+images."""
 
 
 @dataclass(frozen=True)
@@ -144,19 +145,29 @@ class Marks:
     """TeX between dollar signs."""
     listings: dict[str, tuple[str, str]]
     """The language (or ``""``) and the code."""
+    images: dict[str, str] = field(default_factory=dict)
+    """The image as a ``data:`` address."""
 
-    def restore(self, markdown: str) -> str:
-        if not self.formulas and not self.listings:
+    def restore(self, markdown: str, images: Mapping[str, str] | None = None) -> str:
+        """The Markdown with the content in place of its marks. ``images``: what to write for
+        each image's mark."""
+        if not self.formulas and not self.listings and not self.images:
             return markdown
         lines = []
         for line in markdown.split("\n"):
             if self.word in line:
                 in_table = line.lstrip().startswith("|")
                 line = re.sub(rf"{self.word}f\d+x", partial(self._formula, in_table=in_table), line)
+                line = self._with_images(line, images or {})
                 lines.extend(self._with_listings(line))
             else:
                 lines.append(line)
         return "\n".join(lines)
+
+    def _with_images(self, line: str, images: Mapping[str, str]) -> str:
+        if (mark := line.strip(" #*")) in self.images:
+            return images.get(mark, "")  # an engine may take it for a heading
+        return re.sub(rf"{self.word}i\d+x", lambda m: images.get(m.group(), ""), line)
 
     def _formula(self, mark: re.Match[str], *, in_table: bool) -> str:
         tex = self.formulas.get(mark.group(), mark.group())
@@ -165,16 +176,20 @@ class Marks:
 
     def missing_from(self, markdown: str) -> list[EngineWarning]:
         """A warning when the engine left marks out of its Markdown: their content is lost."""
-        lost = [m for m in (*self.formulas, *self.listings) if m not in markdown]
+        lost = [m for m in (*self.formulas, *self.listings, *self.images) if m not in markdown]
         if not lost:
             return []
-        code = sum(mark in self.listings for mark in lost)
-        counts = ((code, "code listing"), (len(lost) - code, "formula"))
+        kinds: tuple[tuple[Mapping[str, object], str], ...] = (
+            (self.listings, "code listing"),
+            (self.formulas, "formula"),
+            (self.images, "image"),
+        )
+        counts = [(sum(mark in kind for mark in lost), name) for kind, name in kinds]
         what = " and ".join(f"{n} {name}{'s' if n > 1 else ''}" for n, name in counts if n)
         return [
             EngineWarning(
                 code="content_not_in_markdown",
-                message=f"The engine left {what} of the page out of its Markdown.",
+                message=f"The engine left {what} out of its Markdown.",
             )
         ]
 
@@ -213,21 +228,21 @@ def cleaned_copy(
     *,
     images: bool = True,
     remote_links: bool = False,
-    marks: MarkedCode | None = None,
+    marks: Marked | None = None,
 ) -> Iterator[CleanedCopy]:
     """The copy, removed again when the block ends.
 
     ``images``: embed local images and report the others. ``remote_links``: keep the address
     of an image on the web, for an engine that links it and never fetches.
-    ``marks``: for an engine that can't read MathML and spoils code, write marks for formulas
-    and for this code (see ``Marks``); a formula without TeX is written as LaTeX (``mathml``).
+    ``marks``: for an engine that can't read MathML and spoils code (or images), write marks for
+    formulas and for these (see ``Marks``); a formula without TeX is written as LaTeX (``mathml``).
     Raises ``OSError`` when the page can't be read."""
     text = webpage.decode(source.read_bytes()).text
     xml = source.suffix.lower() == ".xhtml" or webpage.is_xml(text)
     root = webpage.parse(text, xml=xml)
     webpage.mark_left_out(root)
     found = PageImages(source.parent, root, remote_links=remote_links) if images else None
-    with written_copy(root, workdir, found, marks=marks, word=_unused_word(text)) as copy:
+    with written_copy(root, workdir, found, marks=marks, word=unused_word(text)) as copy:
         yield copy
 
 
@@ -237,34 +252,63 @@ def written_copy(
     workdir: Path,
     images: ImageSource | None,
     *,
-    marks: MarkedCode | None,
+    marks: Marked | None,
     word: str | None = None,
     local_links: bool = True,
 ) -> Iterator[CleanedCopy]:
     """The copy of a tree whose left out parts are marked, for ``cleaned_copy`` and a book's
     sections. ``word`` starts the marks (by default one that is not in the text).
     ``local_links``: keep the address of links to other files."""
-    writer = _Writer(
-        images,
-        Marks(word or _unused_word(root.text()), {}, {}) if marks else None,
-        mark_all_code=marks == "all",
-        local_links=local_links,
-    )
-    markup = writer.page(root)
-    has_text = any(block.text.strip() for block in webpage.read_blocks(root))
+    used = Marks(word or unused_word(root.text()), {}, {}) if marks else None
+    content = content_markup(root, images, used, mark_all=marks == "all", local_links=local_links)
     folder = Path(tempfile.mkdtemp(prefix=".page-", dir=workdir))
     try:
         path = folder / "page.html"
-        path.write_text(markup, encoding="utf-8", newline="\n")
+        path.write_text(content.document, encoding="utf-8", newline="\n")
         yield CleanedCopy(
             path,
-            has_text,
-            writer.has_images,
+            content.has_text,
+            content.has_images,
             images.problems if images else Counter(),
-            writer.marks or Marks("", {}, {}),
+            used or Marks("", {}, {}),
         )
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class Content:
+    """What a copy holds, as HTML."""
+
+    body: str
+    lang: str | None
+    has_text: bool
+    has_images: bool
+
+    @property
+    def document(self) -> str:
+        opening = f'<html lang="{html.escape(self.lang)}">' if self.lang else "<html>"
+        head = f'<!DOCTYPE html>\n{opening}<head><meta charset="utf-8"></head>'
+        return f"{head}<body>{self.body}</body></html>\n"
+
+
+def content_markup(
+    root: Element,
+    images: ImageSource | None,
+    marks: Marks | None,
+    *,
+    mark_all: bool,
+    local_links: bool,
+) -> Content:
+    """The content of a tree whose left out parts are marked. New marks are added to ``marks``,
+    which several parts of a document can share."""
+    writer = _Writer(images, marks, mark_all=mark_all, local_links=local_links)
+    return Content(
+        body=writer.body(root),
+        lang=root.attrs.get("lang") or root.attrs.get("xml:lang"),
+        has_text=any(block.text.strip() for block in webpage.read_blocks(root)),
+        has_images=writer.has_images,
+    )
 
 
 class _Writer:
@@ -273,22 +317,18 @@ class _Writer:
         images: ImageSource | None,
         marks: Marks | None,
         *,
-        mark_all_code: bool,
+        mark_all: bool,
         local_links: bool,
     ) -> None:
         self._images = images
-        self._mark_all_code = mark_all_code
+        self._mark_all = mark_all
         self._local_links = local_links
         self.marks = marks
         self.has_images = False
         self._parts: list[str] = []
 
-    def page(self, root: Element) -> str:
-        lang = root.attrs.get("lang") or root.attrs.get("xml:lang")
-        opening = f'<html lang="{html.escape(lang)}">' if lang else "<html>"
-        self._parts = [f'<!DOCTYPE html>\n{opening}<head><meta charset="utf-8"></head><body>']
+    def body(self, root: Element) -> str:
         self._children(root, in_layout=False, in_item=False)
-        self._parts.append("</body></html>\n")
         return "".join(self._parts)
 
     def _children(self, element: Element, *, in_layout: bool, in_item: bool) -> None:
@@ -323,6 +363,15 @@ class _Writer:
         elif "-" in tag and tag not in _FORMULA_SOURCES:
             tag = "div"  # a custom element: a block, as the baseline reads it
 
+        if tag == "img" and self.marks and self._mark_all and self._images is not None:
+            self.has_images = True
+            source = self._images.source(element)
+            if source is not None and source.startswith("data:"):
+                mark = f"{self.marks.word}i{len(self.marks.images)}x"
+                self.marks.images[mark] = source
+                self._parts.append(f" {mark} ")
+            return
+
         attributes = self._attributes(element)
         written = "".join(f' {name}="{html.escape(value)}"' for name, value in attributes.items())
         self._parts.append(f"<{tag}{written}>")
@@ -349,7 +398,7 @@ class _Writer:
         if not code:
             return True
         language = next(filter(None, map(_language, [pre, *pre.elements()])), "")
-        if self.marks and (in_item or self._mark_all_code):
+        if self.marks and (in_item or self._mark_all):
             mark = f"{self.marks.word}c{len(self.marks.listings)}x"
             name = _LANGUAGE_CLASS.sub("", language)
             self.marks.listings[mark] = (name if _NAME.fullmatch(name) else "", code)
@@ -425,7 +474,7 @@ def _language(element: Element) -> str:
     return next((name for name in names if _LANGUAGE_CLASS.match(name)), "")
 
 
-def _unused_word(text: str) -> str:
+def unused_word(text: str) -> str:
     """The start of words that are nowhere in the page."""
     word = "dataoptmark"
     while word in text.lower():
@@ -454,7 +503,9 @@ class ImageSource(ABC):
             _is_remote(e.attrs.get("href", "")) for e in root.elements() if e.tag == "base"
         )
         self._embedded: dict[str, str | ImageProblem] = {}
-        self._total = 0
+        self.limit = MAX_TOTAL_BYTES
+        self.total = 0
+        """Bytes of files embedded so far."""
         self.problems: Counter[ImageProblem] = Counter()
 
     def source(self, image: Element) -> str | None:
@@ -485,7 +536,7 @@ class ImageSource(ABC):
         """The file at a relative address, if it may be shown and ``_fits``."""
 
     def _fits(self, size: int) -> bool:
-        return size <= MAX_IMAGE_BYTES and self._total + size <= MAX_TOTAL_BYTES
+        return size <= MAX_IMAGE_BYTES and self.total + size <= self.limit
 
     def _embed(self, address: str) -> str | ImageProblem:
         data = self._read(address)
@@ -494,7 +545,7 @@ class ImageSource(ABC):
         media_type = _media_type(data)
         if media_type is None:
             return ImageProblem.UNSUPPORTED
-        self._total += len(data)
+        self.total += len(data)
         return f"data:{media_type};base64,{base64.b64encode(data).decode('ascii')}"
 
 

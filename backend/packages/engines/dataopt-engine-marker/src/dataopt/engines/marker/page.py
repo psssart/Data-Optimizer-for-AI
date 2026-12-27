@@ -1,25 +1,36 @@
-"""HTML pages for Marker: the SDK's cleaned copy, drawn into a PDF by the adapter.
+"""HTML pages and books for Marker: the SDK's cleaned copy, drawn into a PDF by the adapter.
 
 Marker's own ``HTMLProvider`` also draws a page with WeasyPrint, but reads every file as UTF-8,
 blocks the images next to the page and draws its menus, and code loses lines on the way. The
 adapter draws the cleaned copy (``dataopt.engine_sdk.webpage_copy``) instead, with Marker's
 font, and Marker's PDF pipeline reads that. Marks stand for code and formulas, whose content
-is put back afterwards. Nothing is fetched.
+is put back afterwards, and for images, whose files the adapter writes: Marker reads a page
+with only a picture as a scan. Nothing is fetched.
 
 The drawn PDF's pages are not the source's: every block belongs to the one unit of the page,
 without a box.
+
+An EPUB book is drawn the same way, its sections one after the other into one PDF: Marker finds
+heading levels by comparing sizes over the whole document. Each section starts a page, so every
+page belongs to one section.
 """
 
 from __future__ import annotations
 
+import base64
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote_to_bytes
 
-from dataopt.engine_sdk import EngineError, ErrorCode
-from dataopt.engine_sdk.webpage_copy import CleanedCopy, cleaned_copy
+from dataopt.engine_sdk import ConversionContext, EngineError, EngineWarning, ErrorCode
+from dataopt.engine_sdk.book_copy import BookContent
+from dataopt.engine_sdk.webpage_copy import Marks, cleaned_copy, image_warnings
 from dataopt.engines.marker import presentation
+from dataopt.engines.marker.presentation import PageOrigin
 
 # Marker reads its own font reliably; from a system's monospace font it lost underscores.
 # Indents make it read terms and definitions, or quotes, as columns, in the wrong order. A
@@ -71,6 +82,7 @@ def furniture_to_text(document: Any) -> None:
                     source="heuristics",
                     top_k=block.top_k,
                     metadata=block.metadata,
+                    html=getattr(block, "html", None),  # its text, if it was recognized
                 )
                 page.replace_block(block, new)
 
@@ -81,17 +93,24 @@ _WRITTEN_TAGS = frozenset({"br", "math", "span", "sub", "sup", "u"})
 
 @dataclass(frozen=True)
 class DrawnPage:
-    copy: CleanedCopy
+    """A web page or a book, drawn."""
+
+    marks: Marks
+    warnings: list[EngineWarning]
+    """Images that are not in it."""
     tag_names: frozenset[str]
     """What stands after a ``<`` in the page's text (``Vec`` in ``<Vec>``)."""
+    pages: list[PageOrigin] | None = None
+    """The section each drawn page belongs to, for a book."""
 
-    def restore(self, markdown: str) -> str:
-        """The Markdown with code and formulas in place of their marks, and with ``<Vec>`` from
-        the page's text escaped: Marker writes it as it is, and Markdown takes it for a tag."""
+    def restore(self, markdown: str, images: Mapping[str, str]) -> str:
+        """The Markdown with code, formulas and ``images`` in place of their marks, and with
+        ``<Vec>`` from the page's text escaped: Marker writes it as it is, and Markdown takes it
+        for a tag."""
         if self.tag_names:
             names = "|".join(map(re.escape, sorted(self.tag_names)))
             markdown = re.sub(rf"<(?=/?(?:{names})(?![\w-]))", "&lt;", markdown)
-        return self.copy.marks.restore(markdown)
+        return self.marks.restore(markdown, images)
 
 
 def text_tag_names(markup: str) -> frozenset[str]:
@@ -100,12 +119,56 @@ def text_tag_names(markup: str) -> frozenset[str]:
     return frozenset(name for name in names if name.lower() not in _WRITTEN_TAGS)
 
 
+def write_images(marks: Marks, workdir: Path) -> dict[str, str]:
+    """Save the images behind the marks, each content once: the path of each mark's file in
+    ``workdir``. The bytes stay as they are, but for formats few programs show."""
+    paths: dict[str, str] = {}
+    written: dict[str, str] = {}
+    for mark, address in marks.images.items():
+        if address not in written:
+            head, _, content = address.partition(",")
+            media_type = head.removeprefix("data:").partition(";")[0].strip().lower()
+            data = (
+                base64.b64decode(content)
+                if head.rstrip().lower().endswith(";base64")
+                else unquote_to_bytes(content)
+            )
+            extension = _EXTENSIONS.get(media_type)
+            if extension is None:
+                extension, data = "png", _as_png(data)
+            path = f"images/picture-{len(written) + 1}.{extension}"
+            target = workdir / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            written[address] = path
+        paths[mark] = written[address]
+    return paths
+
+
+_EXTENSIONS = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+
+
+def _as_png(data: bytes) -> bytes:
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.open(BytesIO(data)).convert("RGBA").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 class TooManyPages(Exception):
     """The drawn page is longer than Marker should read."""
 
     def __init__(self, pages: int, limit: int) -> None:
         super().__init__(f"{pages} pages (limit {limit})")
         self.pages = pages
+        """For a book, those drawn when the limit was reached."""
         self.limit = limit
 
 
@@ -113,10 +176,7 @@ def draw_page(source: Path, target: Path, *, images: bool, max_pages: int) -> Dr
     """Write the page's content to ``target`` as a PDF.
 
     Raises ``TooManyPages`` before any model runs when it takes more than ``max_pages``."""
-    weasyprint = presentation.load_weasyprint()
-    from marker.providers.pdf import PdfProvider
-    from marker.providers.utils import safe_weasyprint_url_fetcher
-
+    draw = _drawer()
     try:
         with cleaned_copy(source, target.parent, images=images, marks="all") as page:
             markup = page.path.read_text(encoding="utf-8")
@@ -124,10 +184,50 @@ def draw_page(source: Path, target: Path, *, images: bool, max_pages: int) -> Dr
         raise EngineError(ErrorCode.INVALID_REQUEST, f"File not found: {exc}") from exc
     except OSError as exc:
         raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable page: {exc}") from exc
-    document = weasyprint.HTML(string=markup, url_fetcher=safe_weasyprint_url_fetcher).render(
-        stylesheets=[weasyprint.CSS(string=_CSS), PdfProvider.get_font_css()]
-    )
+    document = draw(markup)
     if len(document.pages) > max_pages:
         raise TooManyPages(len(document.pages), max_pages)
     document.write_pdf(target)
-    return DrawnPage(page, text_tag_names(markup))
+    return DrawnPage(page.marks, page.warnings, text_tag_names(markup))
+
+
+def draw_book(
+    book: BookContent, target: Path, context: ConversionContext, *, max_pages: int
+) -> DrawnPage:
+    """Write the book's sections to ``target`` as one PDF; none is written when they have no
+    text or images (``DrawnPage.pages`` is empty).
+
+    Raises ``TooManyPages`` as soon as the sections drawn take more than ``max_pages``."""
+    draw = _drawer()
+    documents: list[Any] = []
+    origins: list[PageOrigin] = []
+    tag_names: frozenset[str] = frozenset()
+    for number, content in book.sections():
+        context.raise_if_cancelled()
+        context.report_progress(number - 1, book.section_count, f"drawing section {number}")
+        document = draw(content.document)
+        documents.append(document)
+        origins += [PageOrigin(unit=number)] * len(document.pages)
+        if len(origins) > max_pages:
+            raise TooManyPages(len(origins), max_pages)
+        tag_names |= text_tag_names(content.body)
+    if documents:
+        pages = [page for document in documents for page in document.pages]
+        documents[0].copy(pages).write_pdf(target)
+    return DrawnPage(book.marks, image_warnings(book.problems, "book"), tag_names, origins)
+
+
+def _drawer() -> Callable[[str], Any]:
+    """Lays HTML out as WeasyPrint's document, with Marker's font."""
+    weasyprint = presentation.load_weasyprint()
+    from marker.providers.pdf import PdfProvider
+    from marker.providers.utils import safe_weasyprint_url_fetcher
+
+    stylesheets = [weasyprint.CSS(string=_CSS), PdfProvider.get_font_css()]
+
+    def draw(markup: str) -> Any:
+        return weasyprint.HTML(string=markup, url_fetcher=safe_weasyprint_url_fetcher).render(
+            stylesheets=stylesheets
+        )
+
+    return draw

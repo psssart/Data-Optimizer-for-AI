@@ -50,7 +50,8 @@ class MarkerOptions(BaseModel):
     max_cells: int | None = Field(default=None, ge=1)
     """Most cells with a value a workbook may have; a larger one fails (see ``workbook``)."""
     max_pages: int | None = Field(default=None, ge=1)
-    """Most A4 pages an HTML page may take when drawn; a longer one fails (see ``page``)."""
+    """Most A4 pages an HTML page or a book may take when drawn; a longer one fails (see
+    ``page``)."""
 
 
 class MarkerSettings(BaseModel):

@@ -5,8 +5,7 @@ previewable. The book is read with `dataopt.engine_sdk.book`, which uses the sta
 and lives in the SDK because engines can't import the core. Nothing is extracted to disk or fetched,
 and the source file is never changed.
 
-Docling and MinerU read books, from a [cleaned copy](#the-cleaned-copy) of each section. Marker does
-not yet: with it a book fails with `unsupported_format`.
+All three engines read books, from a [cleaned copy](#the-cleaned-copy) of each section.
 
 ## Reading a book
 
@@ -63,9 +62,10 @@ EPUB readers are not used: they differ in what they take for content. Different 
   (`images_unsupported`).
 - **Covers:** an SVG drawing without text that only shows pictures becomes those pictures.
 - **Links** to other places in the book lose their address, as the Markdown has no targets for them.
-- **Joining:** `convert_book` joins the sections' Markdown with a blank line and gives blocks,
+- **Joining:** for Docling and MinerU, `convert_book` joins the sections' Markdown with a blank line and gives blocks,
   pictures and warnings the section's number as their page. Picture files are named after the
-  section, and two sections writing the same file is an error.
+  section, and two sections writing the same file is an error. Marker gets all sections as one
+  document (`BookContent`).
 - Sections without text and images (contents pages) and unreadable ones are not given to the engine.
 - An engine error in a section fails the book and names the section, so a fallback engine can take
   over.
@@ -76,6 +76,7 @@ EPUB readers are not used: they differ in what they take for content. Different 
 |---|---|---|
 | [Docling](../engines/docling.md#epub-books) | Its HTML backend; no models. | MathML becomes [LaTeX](html.md#the-cleaned-copy) made by the adapter. |
 | [MinerU](../engines/mineru.md#epub-books) | Its HTML reader; no models. | MathML becomes LaTeX by MinerU's own rules. |
+| [Marker](../engines/marker.md#epub-books) | The sections drawn into one PDF, which Marker's PDF pipeline reads. | Refuses books over 250 drawn pages (`max_pages`); links lose their address, nested lists their levels; needs Pango; slower. |
 
 ## Results on real books (2026-12-27)
 
@@ -88,6 +89,9 @@ included.
 All checks passed, with one exception: MinerU on the mathematics book got a warning for 2 of 3,971
 numbers, a false alarm (`{825,826}`, a set of two numbers, reads like 825826). All 2,240 compared
 formulas of that book, which has only MathML, match its text with both engines.
+
+Marker 2.2.1 (fast profile) passed all checks on the technical book (21 s) and the poem (11 s), and
+refused *Moby Dick* and the mathematics book as over 250 pages. *Pride and Prejudice* was not tried.
 
 ## Warnings
 
