@@ -132,6 +132,31 @@ def test_empty_markdown() -> None:
     assert mapping.unlocated_blocks == 1
 
 
+def test_segments_are_not_thrown_off_by_the_same_words_far_ahead() -> None:
+    """A block the Markdown writes differently must not match its words in a later chapter."""
+    texts = [[f"Chapter {page} has its own line {i} here." for i in range(80)] for page in (1, 2)]
+    blocks = [_block(1, "An example of the Media_Overlay document")]
+    blocks += [_block(page, text) for page in (1, 2) for text in texts[page - 1]]
+    markdown = "\n\n".join(
+        [
+            r"An example of the Media\_Overlay document",
+            *texts[0],
+            *texts[1],
+            "An example of the Media_Overlay document",
+        ]
+    )
+    segments, mapping = segment_markdown(markdown, blocks)
+    assert (mapping.located_blocks, mapping.unlocated_blocks) == (160, 1)
+    assert [s.page for s in segments] == [None, 1, 2]
+
+
+def test_segments_follow_a_long_passage_no_block_has() -> None:
+    blocks = [_block(1, "The first paragraph of all."), _block(2, "The paragraph after it all.")]
+    markdown = f"The first paragraph of all.\n\n{'filler ' * 2000}\n\nThe paragraph after it all."
+    segments, mapping = segment_markdown(markdown, blocks)
+    assert mapping.unlocated_blocks == 0 and [s.page for s in segments] == [1, 2]
+
+
 @pytest.mark.parametrize(
     "path",
     [

@@ -36,6 +36,9 @@ layout, listings (`<pre>`) as monospace lines. Different from a web page:
 - **Notes** are content and stay where they stand, hidden ones too (reading systems show them as
   pop-ups). A note is an element of type `footnote`, `endnote` or `rearnote` (`epub:type` or `role`),
   or one a `noteref` link in the same file points to.
+- **Initials:** a chapter's first letter that is a picture is written into the text when the
+  picture's alternative text is that one letter and the text goes on with a capital (`T`, `HEY were
+  indeed`). The picture is then not in the Markdown.
 - **Auxiliary sections** (`linear="no"`) are content, listed in `BookInfo.auxiliary`.
 
 ## What is not content
@@ -94,18 +97,29 @@ rules of [web pages](html.md#preview) and shown in the same locked-down frame, o
 
 ## Results on real books (2026-12-27)
 
-Docling 2.156.0 and MinerU 4.3.0 on two Project Gutenberg novels (8 and 28 sections) and three of the
-IDPF's EPUB 3 samples: a technical book with 102 listings (22), a poem with endnotes and obfuscated
-fonts (1) and a mathematics book (94). On the 11th Gen Intel(R) Core(TM) i7-11700KF, CPU only, a
-book took 1 to 12 s with Docling and MinerU, 24 s for the mathematics book with MinerU, start
-included.
+Sixteen books with Docling 2.156.0, MinerU 4.3.0 and Marker 2.2.1 (fast profile), on the 11th Gen
+Intel(R) Core(TM) i7-11700KF, CPU only: six from Project Gutenberg (English, French, Russian; EPUB 2
+and 3; one illustrated) and ten of the IDPF's EPUB 3 samples (specifications with listings and tables,
+a mathematics book, Japanese and Arabic, comics).
 
-All checks passed, with one exception: MinerU on the mathematics book got a warning for 2 of 3,971
-numbers, a false alarm (`{825,826}`, a set of two numbers, reads like 825826). All 2,240 compared
-formulas of that book, which has only MathML, match its text with both engines.
+| Engine | Time per book | Checks |
+|---|---|---|
+| Docling | 3–16 s | 15 passed; a warning for tables of one book. |
+| MinerU | 1–24 s | 13 passed; 3 warnings: two for a few numbers, one for the indentation of 1 of 77 listings. |
+| Marker | 7–60 s | 6 of 11 passed; it refused the other 5 (below). |
 
-Marker 2.2.1 (fast profile) passed all checks on the technical book (21 s) and the poem (11 s), and
-refused *Moby Dick* and the mathematics book as over 250 pages. *Pride and Prejudice* was not tried.
+Where Marker did not pass: tables that lost rows (the specification and *Alice*, which also lost 1 of
+30 pictures, with a warning), misread digits (7 of 317 in Russian verse), 9 % of the words of an
+Arabic book, and Japanese text in a comic. It refused *Moby Dick*, Gibbon's first
+volume, the mathematics book and a layout specification for their length, and a Japanese novel because
+the computer had no Japanese font (`letters_not_drawn` is the [warning](../engines/marker.md#html-pages)
+for fewer letters).
+
+What is left:
+
+- A section is not always a chapter: some books have a few files of 100,000 characters.
+- The set `{825,826}` reads like the number 825826 to the numbers check.
+- Text in pictures and in SVG files is not read.
 
 ## Warnings
 
@@ -114,7 +128,7 @@ refused *Moby Dick* and the mathematics book as over 250 pages. *Pride and Preju
 | `unreadable_sections` | Sections can't be read; the first five are named. |
 | `hidden_text` | The book has hidden text other than notes. |
 | `encoding_uncertain` | In some sections, bytes did not fit the encoding. |
-| `picture_book` | Under 200 characters of text, but pictures or a fixed layout. |
+| `picture_book` | Under 200 characters of text, but pictures or a fixed layout; or at least 3 sections, and half of all, have only pictures. |
 
 ## Tests
 

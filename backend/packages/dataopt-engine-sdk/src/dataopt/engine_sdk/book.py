@@ -357,12 +357,15 @@ class Book:
 
     # Sections
 
-    def read_section(self, section: Section) -> SectionPage:
-        """The section's tree with what is not content marked. Raises ``SectionError``."""
+    def read_section(self, section: Section, *, as_drawn: bool = False) -> SectionPage:
+        """The section's tree with what is not content marked. Raises ``SectionError``.
+
+        ``as_drawn``: to look at, with initials that are pictures and readings above the
+        characters as they are, not written into the text."""
         if section.path is None:
             raise SectionError(section.problem or "it can't be read")
         try:
-            return self._page(section.path)
+            return self._page(section.path, as_drawn=as_drawn)
         except BookError as exc:
             raise SectionError(str(exc)) from exc
 
@@ -389,8 +392,11 @@ class Book:
             raise BookError(f"{path} holds binary data")
         return webpage.parse(decoded.text, xml=True), decoded
 
-    def _page(self, path: str) -> SectionPage:
+    def _page(self, path: str, *, as_drawn: bool) -> SectionPage:
         root, decoded = self._parse(path)
+        if not as_drawn:
+            _write_out_initials(root)
+            webpage.write_out_ruby(root)
         _unwrap_drawn_images(root)
         if (path in self._contents_paths or "toc" in _types(root)) and _is_contents(root):
             root.children = [Element("div", {"epub:type": "toc"}, root.children)]
@@ -460,6 +466,37 @@ def _unwrap_drawn_images(root: Element) -> None:
             pictures: list[Element | str] = [Element("img", {"src": a}) for a in addresses if a]
             if pictures:
                 parent.children[index] = Element("div", children=pictures)
+
+
+def _write_out_initials(root: Element) -> None:
+    """Put a chapter's first letter into its text where the book has it as a picture. Its
+    alternative text is the letter, and the text goes on in the middle of the word: ``T``,
+    ``HEY were indeed``."""
+    initial: tuple[Element, str] | None = None
+    stack: list[tuple[Element, int]] = [(root, 0)]
+    while stack:
+        parent, index = stack.pop()
+        if index >= len(parent.children):
+            continue
+        stack.append((parent, index + 1))
+        child = parent.children[index]
+        if isinstance(child, str):
+            text = child.lstrip()
+            if not text:
+                continue
+            if initial is not None and text[0].isupper():
+                image, letter = initial
+                parent.children[index] = letter + child
+                image.tag, image.attrs = "span", {}
+            initial = None
+        elif child.tag == "img":
+            match = _INITIAL.fullmatch(child.attrs.get("alt", "").strip())
+            initial = (child, match.group()) if match else None
+        elif child.tag not in webpage.NOT_SHOWN:
+            stack.append((child, 0))
+
+
+_INITIAL = re.compile(r"[\"'\u201c\u2018\u00ab\u201e]?[^\W\d_]")
 
 
 def _types(element: Element) -> frozenset[str]:

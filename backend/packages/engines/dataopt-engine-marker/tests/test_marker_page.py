@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import os
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,20 @@ def test_page_footers_become_text() -> None:
     furniture_to_text(document)
     [block] = page.structure_blocks(page)
     assert block.block_type == BlockTypes.Text and block.raw_text(document) == "Its text"
+
+
+def test_letters_missing_from_the_drawn_page(tmp_path: Path) -> None:
+    pytest.importorskip("marker")
+    from dataopt.engines.marker.page import LettersNotDrawn, check_letters, letters
+
+    source, pdf = tmp_path / "page.html", tmp_path / "page.pdf"
+    source.write_text("<p>Office ﬁnds Москва</p>", encoding="utf-8")
+    assert draw_page(source, pdf, images=True, max_pages=2).warnings == []
+    few = letters("Office ﬁnds Москва") + Counter("字")
+    [warning] = check_letters(few, pdf)
+    assert warning.code == "letters_not_drawn" and "1 of 18 letters (such as 字)" in warning.message
+    with pytest.raises(LettersNotDrawn, match="字"):
+        check_letters(few + Counter({"字": 9}), pdf)
 
 
 def test_effective_options_name_the_cleaned_copy() -> None:

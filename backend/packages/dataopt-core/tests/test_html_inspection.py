@@ -47,6 +47,12 @@ def test_page_is_one_unit_with_exact_text(tmp_path: Path) -> None:
     assert props.pages[0].char_count == 15
 
 
+def test_readings_are_put_in_brackets(tmp_path: Path) -> None:
+    result = _inspect(tmp_path, "<p><ruby>山<rt>やま</ruby>を</p>")
+    assert result.baseline_text is not None
+    assert result.baseline_text[0].text == "山(やま)を"
+
+
 def test_listings_are_monospace_with_their_indentation(tmp_path: Path) -> None:
     html = "<p>Use <code>x</code> so:</p><pre>if x:\n    y()</pre><p><code>npm i</code></p>"
     result = _inspect(tmp_path, html)

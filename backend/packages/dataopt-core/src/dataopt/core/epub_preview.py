@@ -73,7 +73,7 @@ def section_preview(path: Path, number: int) -> PagePreview:
             if not 1 <= number <= len(book.sections):
                 raise NoSuchSection(f"The book has {len(book.sections)} sections, not {number}.")
             section = book.sections[number - 1]
-            page = book.read_section(section)
+            page = book.read_section(section, as_drawn=True)
             assert section.path is not None
             for element in page.root.elements():
                 if element.left_out is None and webpage.is_hidden(element):

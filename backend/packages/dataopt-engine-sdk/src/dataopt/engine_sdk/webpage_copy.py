@@ -240,6 +240,7 @@ def cleaned_copy(
     text = webpage.decode(source.read_bytes()).text
     xml = source.suffix.lower() == ".xhtml" or webpage.is_xml(text)
     root = webpage.parse(text, xml=xml)
+    webpage.write_out_ruby(root)
     webpage.mark_left_out(root)
     found = PageImages(source.parent, root, remote_links=remote_links) if images else None
     with written_copy(root, workdir, found, marks=marks, word=unused_word(text)) as copy:

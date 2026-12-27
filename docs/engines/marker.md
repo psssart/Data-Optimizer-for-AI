@@ -140,6 +140,10 @@ is on the one unit, page 1, without a bbox, and page ranges are ignored.
 - **No page furniture:** a page drawn here has no headers, footers, line numbers or margin notes, but
   Marker took first and last paragraphs and marks for them and left them out. The adapter turns
   such blocks into text and skips the processors that look for them (`SKIPPED_PROCESSORS`).
+- **Letters without a font:** a script no font on the computer has (often Chinese or Japanese) is not
+  drawn at all. The adapter compares the letters of the drawn PDF with the page's: if more than 20 %
+  are missing, it fails with `unsupported_document` before any model runs, and fewer give a
+  `letters_not_drawn` warning. Arabic gets it too, as its joined shapes are not all read back.
 - **Tag-like text** such as `<Vec>` is escaped (`&lt;Vec>`), as Markdown would take it for a tag. Names
   of tags Marker writes itself, such as `<br>`, stay as they are.
 - **Lost:** link addresses, inline code and bold formatting, the levels of nested lists. Marker reads

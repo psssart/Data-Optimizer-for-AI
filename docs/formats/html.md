@@ -29,6 +29,7 @@ The text a browser shows, in reading order, as one unit. It is exact and has no 
 | `<pre>` | Its lines, with their spaces, as monospace, so code can be checked. Inline `code` is ordinary text. |
 | `<details>`, `hidden="until-found"` | Kept: collapsed text is content. |
 | MathML, SVG | The formula's characters without annotations, with a space between parts its layout sets apart (a fraction's, scripts, matrix cells): 2/15 is `2 15`; the text of a drawing. A formula saved twice, as MathML and as drawn (KaTeX, MathJax, Wikipedia), is read once. |
+| Readings above characters (`<ruby>`) | In brackets after them, as browsers without ruby show them: `山路(やまみち)`. The cleaned copy has the same. |
 | Labels and buttons | Kept. Values of fields and lists to choose from are left out. |
 | Never shown: `<title>`, scripts, styles, `<noscript>`, `<template>`, fallbacks of frames and media | Left out. The title and the author, description, keywords and generator `<meta>` tags become metadata. |
 | Image `alt` text | Left out; engines may write it. |

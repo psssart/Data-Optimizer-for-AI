@@ -214,7 +214,7 @@ class BookInfo(BaseModel):
     """Not in the baseline, by kind: ``contents`` (the table of contents and other lists of
     places in the book) and ``page_number`` (where the printed book's pages began)."""
     picture_book: bool = False
-    """Almost no text, but pictures: the pages may be images."""
+    """Little text, but pictures: the pages may be images."""
 
 
 class PageInfo(BaseModel):

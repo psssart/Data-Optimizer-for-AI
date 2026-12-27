@@ -34,6 +34,9 @@ from dataopt.engine_sdk.book import Book, BookError, ProtectedBook, SectionError
 
 PICTURE_BOOK_MAX_CHARS = 200
 """A book with pictures and fewer characters of text may have pictures for pages."""
+PICTURE_BOOK_MIN_SECTIONS = 3
+"""So may one where at least this many sections, and half of all, have only pictures (a comic
+with a page of text)."""
 
 
 def inspect_epub(
@@ -75,6 +78,7 @@ def _read(book: Book, size: int, sha256: str, *, extract_text: bool) -> Inspecti
     texts: list[PageText] = []
     unreadable: list[UnreadableSection] = []
     uncertain: list[int] = []
+    pictures = 0
     left_out: Counter[webpage.LeftOut] = Counter(book.navigation_outside())
     for section in book.sections:
         number = section.number
@@ -88,6 +92,9 @@ def _read(book: Book, size: int, sha256: str, *, extract_text: bool) -> Inspecti
             if not page.encoding_certain:
                 uncertain.append(number)
             text = page_text(number, text_lines(webpage.read_blocks(page.root)))
+            pictures += not text.text.strip() and any(
+                element.tag == "img" for element in page.root.elements()
+            )
         count = webpage.visible_chars(text.text)
         pages.append(
             PageInfo(
@@ -116,8 +123,11 @@ def _read(book: Book, size: int, sha256: str, *, extract_text: bool) -> Inspecti
             left_out_chars={
                 kind.value: left_out[kind] for kind in webpage.LeftOut if left_out[kind]
             },
-            picture_book=sum(p.char_count for p in pages) < PICTURE_BOOK_MAX_CHARS
-            and (book.fixed_layout or book.has_images()),
+            picture_book=pictures >= max(PICTURE_BOOK_MIN_SECTIONS, len(pages) / 2)
+            or (
+                sum(p.char_count for p in pages) < PICTURE_BOOK_MAX_CHARS
+                and (book.fixed_layout or book.has_images())
+            ),
         ),
     )
     return InspectionResult(

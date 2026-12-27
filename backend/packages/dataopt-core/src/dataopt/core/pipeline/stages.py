@@ -494,7 +494,7 @@ def book_warnings(props: DocumentProperties) -> list[PipelineWarning]:
         warnings.append(
             PipelineWarning(
                 code="picture_book",
-                message="The book has almost no text but has pictures, so its pages may be "
+                message="Much of the book is pictures without text, so its pages may be "
                 "images. Text in images is not read from books.",
             )
         )

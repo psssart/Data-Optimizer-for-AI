@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import base64
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
-from dataopt.engine_sdk import ConversionContext, EngineError, EngineWarning, ErrorCode
+from dataopt.engine_sdk import ConversionContext, EngineError, EngineWarning, ErrorCode, webpage
 from dataopt.engine_sdk.book_copy import BookContent
 from dataopt.engine_sdk.webpage_copy import Marks, cleaned_copy, image_warnings
 from dataopt.engines.marker import presentation
@@ -97,7 +99,7 @@ class DrawnPage:
 
     marks: Marks
     warnings: list[EngineWarning]
-    """Images that are not in it."""
+    """Images that are not in it, and letters that could not be drawn."""
     tag_names: frozenset[str]
     """What stands after a ``<`` in the page's text (``Vec`` in ``<Vec>``)."""
     pages: list[PageOrigin] | None = None
@@ -172,6 +174,54 @@ class TooManyPages(Exception):
         self.limit = limit
 
 
+class LettersNotDrawn(Exception):
+    """So many letters are missing from the drawn page that reading it makes no sense."""
+
+    def __init__(self, share: float, examples: str) -> None:
+        super().__init__(f"{share:.0%} of the letters, such as {examples}")
+        self.share = share
+        self.examples = examples
+
+
+MAX_LETTERS_LOST = 0.2
+"""Above this share of letters missing from the drawn page, it is not read."""
+
+
+def check_letters(markup_text: Counter[str], pdf: Path) -> list[EngineWarning]:
+    """Compare the letters of the drawn PDF with those that went in. A computer without a font
+    for a script (often Chinese or Japanese) draws nothing for it, and Marker would read empty
+    pages. Raises ``LettersNotDrawn`` when many are missing, warns about fewer."""
+    import pypdfium2
+
+    drawn: Counter[str] = Counter()
+    document = pypdfium2.PdfDocument(pdf)
+    try:
+        for page in document:
+            drawn.update(letters(page.get_textpage().get_text_range()))
+    finally:
+        document.close()
+    lost = markup_text - drawn
+    if not lost:
+        return []
+    share = lost.total() / markup_text.total()
+    examples = ", ".join(letter for letter, _ in lost.most_common(5))
+    if share > MAX_LETTERS_LOST:
+        raise LettersNotDrawn(share, examples)
+    return [
+        EngineWarning(
+            code="letters_not_drawn",
+            message=f"{lost.total():,} of {markup_text.total():,} letters (such as {examples}) "
+            "could not be read back from the PDF Marker reads: this computer has no font with "
+            "them, or their script is written in joined shapes. Words with them can be missing or "
+            "wrong. Docling and MinerU read the text directly.",
+        )
+    ]
+
+
+def letters(text: str) -> Counter[str]:
+    return Counter(ch for ch in unicodedata.normalize("NFKC", text) if ch.isalpha())
+
+
 def draw_page(source: Path, target: Path, *, images: bool, max_pages: int) -> DrawnPage:
     """Write the page's content to ``target`` as a PDF.
 
@@ -188,7 +238,8 @@ def draw_page(source: Path, target: Path, *, images: bool, max_pages: int) -> Dr
     if len(document.pages) > max_pages:
         raise TooManyPages(len(document.pages), max_pages)
     document.write_pdf(target)
-    return DrawnPage(page.marks, page.warnings, text_tag_names(markup))
+    undrawn = check_letters(letters(webpage.parse(markup).text()), target)
+    return DrawnPage(page.marks, [*page.warnings, *undrawn], text_tag_names(markup))
 
 
 def draw_book(
@@ -202,6 +253,7 @@ def draw_book(
     documents: list[Any] = []
     origins: list[PageOrigin] = []
     tag_names: frozenset[str] = frozenset()
+    text: Counter[str] = Counter()
     for number, content in book.sections():
         context.raise_if_cancelled()
         context.report_progress(number - 1, book.section_count, f"drawing section {number}")
@@ -211,10 +263,13 @@ def draw_book(
         if len(origins) > max_pages:
             raise TooManyPages(len(origins), max_pages)
         tag_names |= text_tag_names(content.body)
+        text.update(letters(webpage.parse(content.body).text()))
+    warnings = image_warnings(book.problems, "book")
     if documents:
         pages = [page for document in documents for page in document.pages]
         documents[0].copy(pages).write_pdf(target)
-    return DrawnPage(book.marks, image_warnings(book.problems, "book"), tag_names, origins)
+        warnings += check_letters(text, target)
+    return DrawnPage(book.marks, warnings, tag_names, origins)
 
 
 def _drawer() -> Callable[[str], Any]:

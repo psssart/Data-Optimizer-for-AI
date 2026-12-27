@@ -80,6 +80,7 @@ def inspect_html(
         )
     xml = path.suffix.lower() == ".xhtml" or webpage.is_xml(decoded.text)
     root = webpage.parse(decoded.text, xml=xml)
+    webpage.write_out_ruby(root)
     left_out = webpage.mark_left_out(root)
     text = page_text(1, text_lines(webpage.read_blocks(root)))
     char_count = webpage.visible_chars(text.text)

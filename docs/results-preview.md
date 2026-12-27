@@ -26,7 +26,8 @@ the full report.
 
 - Segments (`dataopt.core.segments`, also used by quality checks) split `raw.md` at line starts where a block of a new page begins (blocks from
   `document.json` matched by their text). Joined in order they are `raw.md` exactly; text before
-  the first located block has `page: null`. Hidden blocks (left out by the engine) are counted.
+  the first located block has `page: null`. A match far ahead counts only if the blocks after it are
+  not found before it, so a repeated phrase does not skip pages. Hidden blocks (left out by the engine) are counted.
 - Preview screen (`src/screens/PreviewScreen.tsx`, lazily loaded so pdf.js stays out of the main
   bundle): `PdfView` draws only pages near the viewport, `MarkdownView` renders each segment
   (GFM, KaTeX math, engine HTML through `rehype-sanitize`; links never navigate) or shows the

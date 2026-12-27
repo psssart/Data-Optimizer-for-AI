@@ -264,6 +264,7 @@ def _open_html(request: ConvertRequest) -> PageReader:
     path = request.input_path
     text = webpage.decode(path.read_bytes()).text
     root = webpage.parse(text, xml=path.suffix.lower() == ".xhtml" or webpage.is_xml(text))
+    webpage.write_out_ruby(root)
     webpage.mark_left_out(root)
     blocks = webpage.read_blocks(root)
     return 1, lambda number, start: _webpage_blocks(blocks, number, start), _noop

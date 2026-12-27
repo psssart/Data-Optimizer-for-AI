@@ -6,6 +6,7 @@ import pytest
 
 from dataopt.core.qa.coverage import markdown_text
 from dataopt.core.qa.latex import math_spans, outside_code
+from dataopt.core.qa.markdown import HTML_TAG
 from dataopt.core.qa.numbers import markdown_number_text
 
 
@@ -23,7 +24,7 @@ def test_code_is_text_as_it_is(markdown: str, text: str) -> None:
 
 
 def test_numbers_in_code_are_kept() -> None:
-    text = markdown_number_text("`<Response [200]>` <i 300> `&#127462;`")
+    text = markdown_number_text("`<Response [200]>` <i id=300> `&#127462;`")
     assert "200" in text and "127462" in text and "300" not in text
 
 
@@ -59,3 +60,10 @@ def test_addresses_are_no_text(markdown: str) -> None:
 )
 def test_escaped_brackets_are_not_math(markdown: str, count: int) -> None:
     assert len(math_spans(markdown)) == count
+
+
+def test_a_number_or_symbol_in_angle_brackets_is_no_tag() -> None:
+    tags = "<br><br/></b><!-- x --><https://e.org>"
+    tags += "<td colspan=2 class=\"a > b\" id='1' hidden>"
+    text = " <1776> <31F7, 309A> <LETTER KA, COMBINING> 1 < 2 > 1"
+    assert HTML_TAG.sub("", tags + text) == text

@@ -327,6 +327,15 @@ def parse(text: str, *, xml: bool = False) -> Element:
     return builder.root
 
 
+def write_out_ruby(root: Element) -> None:
+    """Put the readings above East Asian characters (``<ruby>``) in brackets after them, as
+    browsers without ruby do. In a line of text they would run into the word."""
+    for element in root.elements():
+        if element.tag == "rt":
+            reading = " ".join(element.text().split())
+            element.tag, element.children = "span", [f"({reading})"] if reading else []
+
+
 def is_xml(text: str) -> bool:
     return text.lstrip("\ufeff \t\n")[:5].lower() == "<?xml"
 

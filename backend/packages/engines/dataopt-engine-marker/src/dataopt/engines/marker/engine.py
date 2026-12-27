@@ -717,6 +717,18 @@ def _draw_page(
             "very long for a large one. Convert it with Docling or MinerU, which read HTML "
             "directly, or raise the max_pages engine option.",
         ) from exc
+    except webpage.LettersNotDrawn as exc:
+        raise _no_font(exc) from exc
+
+
+def _no_font(exc: webpage.LettersNotDrawn) -> EngineError:
+    return EngineError(
+        ErrorCode.UNSUPPORTED_DOCUMENT,
+        f"{exc.share:.0%} of the letters (such as {exc.examples}) could not be drawn, most likely "
+        "because this computer has no font with them. Marker reads this format from a drawn PDF. "
+        "Convert it with Docling or MinerU, which read its text directly, or install a font for "
+        "the script, such as Noto Sans CJK.",
+    )
 
 
 def _draw_book(
@@ -733,6 +745,8 @@ def _draw_book(
             "for a large one. Convert it with Docling or MinerU, which read its text directly, "
             "convert a range of sections, or raise the max_pages engine option.",
         ) from exc
+    except webpage.LettersNotDrawn as exc:
+        raise _no_font(exc) from exc
 
 
 def _empty_book(

@@ -270,3 +270,26 @@ def test_hidden_notes_are_kept(tmp_path: Path, note: str) -> None:
     )
     assert text == "Text1\nNote"
     assert left_out == {LeftOut.HIDDEN: 4}
+
+
+@pytest.mark.parametrize(
+    "body, text",
+    [
+        ('<div><img alt="T" src="t.png"/></div><div>HEY were</div>', "THEY were"),
+        ('<p><img alt="“U"/><b>RIOUSER</b> and</p>', "“URIOUSER and"),
+        ('<p><img alt="A"/> CAT sat</p>', "A CAT sat"),
+        ('<img alt="Cat"/><p>Cats</p>', "Cats"),
+        ('<img alt="x"/><p>close</p>', "close"),
+        ('<p>One <img alt="T"/></p>', "One"),
+        ("<p><ruby>山<rp>(</rp><rt>やま</rt><rp>)</rp></ruby>を</p>", "山(やま)を"),
+    ],
+)
+def test_initials_and_readings_are_written_out(tmp_path: Path, body: str, text: str) -> None:
+    assert _section(tmp_path, body) == (text, {})
+
+
+def test_a_section_as_drawn_keeps_them(tmp_path: Path) -> None:
+    body = '<img alt="T"/><p>HEY</p><ruby>山<rt>やま</rt></ruby>'
+    with Book(_write(tmp_path, build_epub([body]))) as book:
+        tags = [e.tag for e in book.read_section(book.sections[0], as_drawn=True).root.elements()]
+    assert "img" in tags and "rt" in tags

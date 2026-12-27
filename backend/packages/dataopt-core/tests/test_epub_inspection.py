@@ -100,6 +100,12 @@ def test_uncertain_encoding_and_picture_books_are_flagged(tmp_path: Path) -> Non
     ]
 
 
+def test_a_comic_with_a_page_of_text_is_a_picture_book(tmp_path: Path) -> None:
+    picture = '<img src="1.jpg"/>'
+    assert _info(_inspect(tmp_path, build_epub([picture] * 3 + [LONG]))).picture_book
+    assert not _info(_inspect(tmp_path, build_epub([picture, LONG]))).picture_book
+
+
 @pytest.mark.parametrize(
     "data, status, message",
     [
