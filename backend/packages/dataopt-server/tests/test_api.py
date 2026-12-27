@@ -189,6 +189,8 @@ def test_formats(client: TestClient) -> None:
     assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", True)
     assert by_id["html"]["extensions"] == [".html", ".htm", ".xhtml"]
     assert (by_id["html"]["unit"], by_id["html"]["previewable"]) == ("document", True)
+    assert by_id["epub"]["extensions"] == [".epub"]
+    assert (by_id["epub"]["unit"], by_id["epub"]["previewable"]) == ("section", False)
     assert by_id["xlsx"]["extensions"] == [".xlsx", ".xlsm"]
     assert by_id["xlsx"]["media_type"] == XLSX_TYPE
     assert (by_id["xlsx"]["unit"], by_id["xlsx"]["previewable"]) == ("sheet", True)

@@ -3,14 +3,14 @@
 The formats the app converts are registered in `dataopt.core.formats`, and nowhere else in the
 core or the desktop app names one. One format's own rules (what its baseline holds, how it is
 inspected) are in its own file here: [pptx.md](pptx.md), [docx.md](docx.md),
-[xlsx.md](xlsx.md), [html.md](html.md).
+[xlsx.md](xlsx.md), [html.md](html.md), [epub.md](epub.md).
 
 ## The registry
 
 A `SourceFormat` has:
 
 - `id`: stable, e.g. `pdf`. Engines list the ids they read in `Capabilities.formats`.
-- `name`, shown to people (`PDF`, `PowerPoint`, `Word`, `Excel`, `HTML`).
+- `name`, shown to people (`PDF`, `PowerPoint`, `Word`, `Excel`, `HTML`, `EPUB`).
 - `extensions`: lower case with the dot; matched in any letter case.
 - `media_type`.
 - `unit`: what its numbered units are called (see below).
@@ -53,6 +53,7 @@ counts:
 | `page` | A page of a laid-out document (PDF). |
 | `slide` | A slide of a presentation. |
 | `sheet` | A worksheet of a spreadsheet workbook, hidden ones included. |
+| `section` | A file of a book's reading order (EPUB), usually a chapter. |
 | `document` | The whole file is one unit (`page` 1): a format with no stored pages, such as a word-processor document, whose page breaks only exist once an application lays it out, or a web page. |
 
 A `document` unit is not numbered (`PageUnit.numbered`). Findings name it as "the document"
@@ -60,6 +61,6 @@ instead of "Page 1". The quality report and the desktop app leave out its count,
 and page links.
 
 Totals over many files (a job's summary, the folder quality report, the history stats behind the
-Dashboard) count pages, slides and sheets apart (`pages`, `slides` and `sheets`, `UnitTotals` in
+Dashboard) count pages, slides, sheets and sections apart (`pages`, `slides`, `sheets` and `sections`, `UnitTotals` in
 `dataopt.core.formats`), so they read "12 pages, 30 slides, 4 sheets". A `document` unit adds to
 none of them: the file is already counted as a file.

@@ -25,7 +25,7 @@ describe("source formats", () => {
   });
 
   it("names the formats for sentences", () => {
-    expect(formatNames(FORMATS)).toBe("PDF, PowerPoint, Word, Excel or HTML");
+    expect(formatNames(FORMATS)).toBe("PDF, PowerPoint, Word, Excel, HTML or EPUB");
     expect(formatNames(FORMATS.slice(0, 1))).toBe("PDF");
     expect(formatNames(FORMATS.slice(0, 2), "and")).toBe("PDF and PowerPoint");
     expect(formatNames(null)).toBe("document");
@@ -39,7 +39,7 @@ describe("source formats", () => {
   it("builds a file dialog filter from the list", () => {
     expect(pickerFilters(FORMATS)).toEqual([
       {
-        name: "PDF, PowerPoint, Word, Excel and HTML",
+        name: "PDF, PowerPoint, Word, Excel, HTML and EPUB",
         extensions: FORMATS.flatMap((f) => f.extensions).flatMap((ext) => [
           ext.slice(1),
           ext.slice(1).toUpperCase(),

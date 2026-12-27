@@ -26,10 +26,12 @@ from dataopt.core.pipeline import (
     Stage,
     run_job,
 )
+from dataopt.core.qa.framework import read_report
 from dataopt.core.results import list_results, load_result
 from dataopt.core.scanner import ScanOptions, scan_directory
 from dataopt.core.testing import (
     Cell,
+    Chapter,
     PageSpec,
     Para,
     Raw,
@@ -37,12 +39,14 @@ from dataopt.core.testing import (
     Slide,
     Table,
     build_docx,
+    build_epub,
     build_pdf,
     build_pptx,
     build_xlsx,
 )
 from dataopt.core.workspace import output_key, workspace_for
 from dataopt.engine_sdk import ConvertOptions, ImageMode, PageRange
+from dataopt.engine_sdk.testing_book import encryption
 
 SPECS = {
     spec.id: spec
@@ -594,6 +598,48 @@ def test_workbook_is_converted_sheet_by_sheet(tmp_path: Path, manager: EngineMan
     assert result.quality is not None
     checks = result.quality.checks
     assert (checks["text_coverage"], checks["numbers"]) == ("pass", "pass"), checks
+
+
+def test_book_is_converted_section_by_section(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Books"
+    root.mkdir()
+    nav = '<nav epub:type="toc"><a href="a.xhtml">One</a></nav>'
+    chapters = [
+        Chapter(nav, name="nav.xhtml", properties="nav"),
+        Chapter("<h1>One</h1><p>" + "It began in 1984 with a long story. " * 10 + "</p>"),
+        Chapter("", name="lost.xhtml", in_archive=False),
+        Chapter("<h1>Two</h1><p>It ended.</p>"),
+    ]
+    (root / "Novel.epub").write_bytes(build_epub(chapters))
+    report = run_job(
+        scan_directory(root, tmp_path / "Books_MD", ScanOptions()), _options(), manager
+    )
+    result = report.files[0]
+    assert result.status is FileStatus.CONVERTED and result.raw_dir is not None
+    assert (result.page_count, report.summary.sections, report.summary.pages) == (4, 4, 0)
+    baseline = json.loads((Path(result.raw_dir) / "baseline.json").read_text(encoding="utf-8"))
+    assert (baseline["source"], baseline["left_out"]) == ("epub_text", {"contents": 3})
+    text = (tmp_path / "Books_MD" / "Novel.md").read_text(encoding="utf-8")
+    assert text.startswith("# One\n\nIt began") and text.endswith("# Two\n\nIt ended.\n")
+    assert "unreadable_sections" in [w.code for w in result.warnings]
+    quality = read_report(Path(result.raw_dir))
+    assert quality is not None
+    coverage = next(c for c in quality.checks if c.id == "text_coverage")
+    assert [f.message for f in coverage.findings] == [
+        "3 characters around the book's content do not count as content, so they are not looked "
+        "for in the Markdown (table of contents 3).",
+        "Section 3 can't be read in the book, so the text there cannot be compared.",
+    ]
+
+
+def test_copy_protected_book_fails(tmp_path: Path, manager: EngineManager) -> None:
+    root = tmp_path / "Books"
+    root.mkdir()
+    files = {"META-INF/encryption.xml": encryption({"OEBPS/ch1.xhtml": "aes"})}
+    (root / "Novel.epub").write_bytes(build_epub(["<p>x</p>"], files=files))
+    report = run_job(scan_directory(root, tmp_path / "out", ScanOptions()), _options(), manager)
+    error = report.files[0].error
+    assert error is not None and error.code == "copy_protected"
 
 
 def test_page_range_is_dropped_for_a_word_document(tmp_path: Path, manager: EngineManager) -> None:

@@ -57,7 +57,7 @@ The data directory is the platform user-data dir; `DATAOPT_DATA_DIR` overrides i
 Registered engines: `fake` (testing only; copies the PDF text layer, the text of a presentation's
 slides and notes, a Word document's text with its tables as Markdown tables, and a workbook's
 sheets as Markdown tables of displayed text (`numfmt`), one page per sheet, and a web page's text
-as the SDK's `webpage` reads it; `untidy=true`
+as the SDK's `webpage` reads it, and a book's sections as its `book` does; `untidy=true`
 adds the trailing whitespace and blank-line runs real engines leave; `fake-alt` reads PDF only),
 `docling`, `mineru`, `marker`.
 

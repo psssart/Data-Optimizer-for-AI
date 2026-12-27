@@ -47,6 +47,7 @@ from dataopt.core.pipeline.models import (
     Stage,
 )
 from dataopt.core.qa import QaInputError, QualitySummary, check_raw_dir
+from dataopt.core.qa.framework import page_list_text
 from dataopt.core.scanner import output_relative_path
 from dataopt.core.tokens import TokenCounts, TokenInputError, Tokenizer, count_tokens
 from dataopt.core.workspace import Workspace, valid_variant
@@ -411,6 +412,10 @@ def formulas_without_value_warning(props: DocumentProperties) -> PipelineWarning
     )
 
 
+_LISTED_SECTIONS = 5
+"""Unreadable sections a warning names; the inspection lists all."""
+
+
 def html_warnings(props: DocumentProperties) -> list[PipelineWarning]:
     """What a reader should know about an HTML page's text: hidden text left out, an
     uncertain encoding, content a script may build."""
@@ -442,6 +447,55 @@ def html_warnings(props: DocumentProperties) -> list[PipelineWarning]:
                 message="The page has almost no text but runs scripts, so its content may only "
                 "appear in a browser. Open it there, wait until it has loaded, save it as a "
                 "complete web page and convert that file.",
+            )
+        )
+    return warnings
+
+
+def book_warnings(props: DocumentProperties) -> list[PipelineWarning]:
+    """What a reader should know about a book's text: sections that can't be read, hidden text
+    left out, an uncertain encoding, pages that may be pictures."""
+    book = props.book
+    if book is None:
+        return []
+    warnings = []
+    if book.unreadable:
+        listed = "; ".join(
+            f"section {s.number} ({s.name}): {s.problem}"
+            for s in book.unreadable[:_LISTED_SECTIONS]
+        )
+        if (more := len(book.unreadable) - _LISTED_SECTIONS) > 0:
+            listed += f"; and {more} more"
+        warnings.append(
+            PipelineWarning(
+                code="unreadable_sections",
+                message=f"{len(book.unreadable)} of the book's {props.page_count} sections can't "
+                f"be read and are missing from the Markdown: {listed}.",
+            )
+        )
+    if book.hidden_chars:
+        warnings.append(
+            PipelineWarning(
+                code="hidden_text",
+                message=f"The book has hidden text other than notes ({book.hidden_chars:,} "
+                "characters). It does not count as content.",
+            )
+        )
+    if book.encoding_uncertain:
+        numbers = page_list_text(book.encoding_uncertain, "section")
+        warnings.append(
+            PipelineWarning(
+                code="encoding_uncertain",
+                message=f"{numbers}: the text does not fit its character encoding, so some "
+                "characters may be wrong.",
+            )
+        )
+    if book.picture_book:
+        warnings.append(
+            PipelineWarning(
+                code="picture_book",
+                message="The book has almost no text but has pictures, so its pages may be "
+                "images. Text in images is not read from books.",
             )
         )
     return warnings
@@ -532,6 +586,8 @@ def save_raw(
     }
     if inspection.properties.html is not None:
         baseline["left_out"] = inspection.properties.html.left_out_chars
+    if inspection.properties.book is not None:
+        baseline["left_out"] = inspection.properties.book.left_out_chars
     (workdir / BASELINE_JSON).write_text(
         json.dumps(baseline, ensure_ascii=False, indent=2), encoding="utf-8"
     )

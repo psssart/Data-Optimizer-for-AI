@@ -64,7 +64,7 @@ class QaInput:
     (``MonospaceLine.starts``)."""
     left_out: dict[str, int] = field(default_factory=dict)
     """Characters of a web page's menus, sidebars, header and footer, by kind: text of the
-    source that is not in the baseline (``HtmlInfo.left_out_chars``)."""
+    source that is not in the baseline (``left_out_chars`` of ``HtmlInfo`` and ``BookInfo``)."""
     hidden_blocks: list[Block] = field(init=False)
     """Blocks the engine left out of the Markdown on purpose (``in_markdown: false``)."""
 
@@ -214,6 +214,15 @@ def read_report(raw_dir: Path) -> QualityReport | None:
         return QualityReport.model_validate_json((raw_dir / QUALITY_JSON).read_bytes())
     except (OSError, ValueError):
         return None
+
+
+def unknown_text(pages: list[int], source: BaselineSource) -> tuple[str, str]:
+    """The finding code and the reason that these pages have no text to compare with."""
+    where, one = page_list_text(pages, source.unit), len(pages) == 1
+    if source.exact:
+        return "source_unreadable", f"{where} can't be read in the {source.document}"
+    verb = "has" if one else "have"
+    return "no_text_layer", f"{where} {verb} no text layer (scanned or image-only)"
 
 
 def page_list_text(pages: list[int], unit: str = "page") -> str:

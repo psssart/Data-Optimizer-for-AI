@@ -42,4 +42,12 @@ export const FORMATS: FormatInfo[] = [
     unit: "document",
     previewable: true,
   },
+  {
+    id: "epub",
+    name: "EPUB",
+    extensions: [".epub"],
+    media_type: "application/epub+zip",
+    unit: "section",
+    previewable: false,
+  },
 ];

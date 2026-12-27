@@ -36,7 +36,13 @@ from dataopt.core.engines import (
 )
 from dataopt.core.formats import FORMATS, UnitTotals, format_of, inspect_document
 from dataopt.core.fsutil import atomic_write_text
-from dataopt.core.inspection import DocumentProperties, HtmlInfo, InspectionStatus, TextLayer
+from dataopt.core.inspection import (
+    BookInfo,
+    DocumentProperties,
+    HtmlInfo,
+    InspectionStatus,
+    TextLayer,
+)
 from dataopt.core.manifest import EntryIssue, Manifest, ManifestEntry, UnknownEntriesError
 from dataopt.core.optimize import OptimizationMode, VerificationStatus
 from dataopt.core.pipeline import (
@@ -633,7 +639,7 @@ def _describe_properties(props: DocumentProperties) -> str:
     formulas = sum(p.sheet.formulas_without_value for p in props.pages if p.sheet)
     if formulas:
         layer += f", {formulas} formula{'s' if formulas != 1 else ''} without a value"
-    return f"{pages}, {layer}"
+    return f"{pages}, {layer}" + (_describe_book(props.book) if props.book else "")
 
 
 def _describe_html(page: HtmlInfo) -> str:
@@ -646,6 +652,23 @@ def _describe_html(page: HtmlInfo) -> str:
         notes.append(f"encoding uncertain (read as {page.encoding})")
     if page.script_built:
         notes.append("content may need a browser")
+    return "".join(f", {note}" for note in notes)
+
+
+def _describe_book(book: BookInfo) -> str:
+    notes = []
+    if book.unreadable:
+        notes.append(f"unreadable sections {_page_ranges([s.number for s in book.unreadable])}")
+    if book.auxiliary:
+        notes.append(f"auxiliary sections {_page_ranges(book.auxiliary)}")
+    if around := sum(book.left_out_chars.values()):
+        notes.append(f"{around:,} characters of contents and page numbers left out")
+    if book.hidden_chars:
+        notes.append(f"{book.hidden_chars:,} hidden characters left out")
+    if book.encoding_uncertain:
+        notes.append(f"encoding uncertain in sections {_page_ranges(book.encoding_uncertain)}")
+    if book.picture_book:
+        notes.append("pages may be pictures")
     return "".join(f", {note}" for note in notes)
 
 
@@ -1109,7 +1132,7 @@ class _ProgressPrinter:
             print(
                 f"\nDone{' (cancelled)' if event.cancelled else ''}: {s.converted} converted, "
                 f"{s.skipped} skipped, {s.failed} failed, {s.cancelled} cancelled; "
-                f"{UnitTotals(s.pages, s.slides, s.sheets).describe()}; "
+                f"{UnitTotals(s.pages, s.slides, s.sheets, s.sections).describe()}; "
                 f"{s.fallbacks} with fallback engine",
                 file=self.out,
             )

@@ -12,11 +12,13 @@ import pytest
 
 from dataopt.core.testing import (
     Cell,
+    Chapter,
     PageSpec,
     Raw,
     Sheet,
     Slide,
     build_docx,
+    build_epub,
     build_pdf,
     build_pptx,
     build_xlsx,
@@ -105,6 +107,26 @@ def test_scan_inspect_counts_sheets_of_workbooks(tmp_path: Path) -> None:
     assert (
         "3 sheets, partial text, no text on sheets 3, hidden sheets 2, "
         "1 formula without a value" in output
+    )
+
+
+def test_scan_inspect_describes_books(tmp_path: Path) -> None:
+    root = tmp_path / "Books"
+    root.mkdir()
+    chapters = [
+        Chapter("<p>" + "Many words of a story. " * 12 + '</p><p hidden="">Gone</p>'),
+        Chapter("", in_archive=False),
+        Chapter('<p>Key</p><nav><a href="ch1.xhtml">Back</a></nav>', linear=False),
+    ]
+    (root / "novel.epub").write_bytes(build_epub(chapters))
+    code, output = run(
+        "scan", str(root), str(tmp_path / "out"), "--inspect", settings=tmp_path / "s.json"
+    )
+    assert code == EXIT_OK
+    assert (
+        "3 sections, partial text, no text on sections 2, unreadable sections 2, "
+        "auxiliary sections 3, 4 characters of contents and page numbers left out, "
+        "4 hidden characters left out" in output
     )
 
 

@@ -32,6 +32,7 @@ describe("format helpers", () => {
     expect(unitTotals(0, 0)).toBe("0 pages");
     expect(unitTotals(2, 0, 5)).toBe("2 pages, 5 sheets");
     expect(unitTotals(0, 3, 1)).toBe("3 slides, 1 sheet");
+    expect(unitTotals(0, 0, 1, 24)).toBe("1 sheet, 24 sections");
   });
 
   it("formats sizes", () => {

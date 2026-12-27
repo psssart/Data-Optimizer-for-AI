@@ -81,7 +81,7 @@ def inspect_html(
     xml = path.suffix.lower() == ".xhtml" or webpage.is_xml(decoded.text)
     root = webpage.parse(decoded.text, xml=xml)
     left_out = webpage.mark_left_out(root)
-    text = page_text(1, _lines(webpage.read_blocks(root)))
+    text = page_text(1, text_lines(webpage.read_blocks(root)))
     char_count = webpage.visible_chars(text.text)
 
     pages = [
@@ -113,7 +113,8 @@ def inspect_html(
     )
 
 
-def _lines(blocks: list[webpage.TextBlock]) -> list[Line]:
+def text_lines(blocks: list[webpage.TextBlock]) -> list[Line]:
+    """The baseline lines of a page's blocks; those of listings are monospace."""
     lines = []
     for block in blocks:
         code = block.kind is webpage.TextKind.CODE

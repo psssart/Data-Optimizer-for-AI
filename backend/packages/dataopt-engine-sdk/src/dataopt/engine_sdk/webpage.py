@@ -15,7 +15,7 @@ from __future__ import annotations
 import codecs
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from html.parser import HTMLParser
@@ -128,6 +128,10 @@ class LeftOut(StrEnum):
     HIDDEN = "hidden"
     DUPLICATE = "duplicate"
     """The picture of a formula whose MathML is next to it (KaTeX, MathJax, Wikipedia)."""
+    CONTENTS = "contents"
+    """A book's table of contents and other lists of places in it (``book``)."""
+    PAGE_NUMBER = "page_number"
+    """Where a page of the printed book began (``book``)."""
 
 
 @dataclass(eq=False)
@@ -223,7 +227,8 @@ class _TreeBuilder(HTMLParser):
         if name in ("html", "body"):
             self._leave_head()
             for key, value in values.items():
-                if name == "html":
+                # Of <body>, only what says which part of a book the file is.
+                if name == "html" or key in ("epub:type", "role"):
                     self.root.attrs.setdefault(key, value)
             return
         if name != "head" and name not in _HEAD and self.stack[-1].tag == "head":
@@ -364,13 +369,30 @@ _BY_ROLE = {
 }
 
 
-def mark_left_out(root: Element) -> dict[LeftOut, int]:
+@dataclass(frozen=True)
+class Place:
+    """What a ``Judge`` is told about an element besides the element itself."""
+
+    in_section: bool
+    """It is in an ``article``, ``main`` or ``section``."""
+    holds_title: bool
+    """It holds the page's title, an ``h1`` with text."""
+
+
+Judge = Callable[[Element, Place], LeftOut | None]
+"""Says why an element is not content, or ``None`` when it is."""
+
+
+def mark_left_out(root: Element, judge: Judge | None = None) -> dict[LeftOut, int]:
     """Mark the elements that are not the page's content (``Element.left_out``) and count
     their non-whitespace characters.
 
-    When nothing would be left (a page that is one big menu), only hidden text is left out."""
-    _mark(root, in_section=False)
+    When nothing would be left (a page that is one big menu), only hidden text is left out.
+    With a ``judge`` of its own (a book's sections), the caller's rules hold as they are."""
+    _mark(root, judge or _judge_page, in_section=False)
     counts = _left_out_chars(root)
+    if judge is not None:
+        return counts
     if any(kind is not LeftOut.HIDDEN for kind in counts) and not _has_content(root):
         for element in root.elements():
             if element.left_out not in (LeftOut.HIDDEN, LeftOut.DUPLICATE):
@@ -389,7 +411,7 @@ class _Holds:
     math: bool = False
 
 
-def _mark(element: Element, *, in_section: bool) -> _Holds:
+def _mark(element: Element, judge: Judge, *, in_section: bool) -> _Holds:
     text = title = math = False
     with_math: list[Element] = []
     drawn: list[Element] = []
@@ -399,15 +421,14 @@ def _mark(element: Element, *, in_section: bool) -> _Holds:
             continue
         role = role_of(child)
         inside = in_section or child.tag in _SECTIONS or role in _SECTIONS
-        holds = _mark(child, in_section=inside)
+        holds = _mark(child, judge, in_section=inside)
         if holds.math:
             with_math.append(child)
         elif child.attrs.get("aria-hidden", "").strip().lower() == "true":
             drawn.append(child)
-        if _hidden(child):
-            child.left_out = LeftOut.HIDDEN
+        child.left_out = judge(child, Place(in_section, holds.title))
+        if child.left_out is LeftOut.HIDDEN:
             continue
-        child.left_out = _clutter(child, role, in_section=in_section, holds_title=holds.title)
         if child.tag not in _SKIPPED:
             text = text or holds.text
             title = title or (holds.title and child.tag != "nav")
@@ -426,7 +447,12 @@ def role_of(element: Element) -> str:
     return next(iter(element.attrs.get("role", "").lower().split()), "")
 
 
-def _hidden(element: Element) -> bool:
+def _judge_page(element: Element, place: Place) -> LeftOut | None:
+    return LeftOut.HIDDEN if is_hidden(element) else _clutter(element, place)
+
+
+def is_hidden(element: Element) -> bool:
+    """The page itself hides it: the ``hidden`` attribute, an inline style, a closed dialog."""
     hidden = element.attrs.get("hidden")
     # "until-found" is collapsed text the browser's search opens, like <details>.
     if hidden is not None and hidden.strip().lower() != "until-found":
@@ -440,15 +466,16 @@ def _hidden(element: Element) -> bool:
     return style.get("display") == "none" or style.get("visibility") in ("hidden", "collapse")
 
 
-def _clutter(element: Element, role: str, *, in_section: bool, holds_title: bool) -> LeftOut | None:
+def _clutter(element: Element, place: Place) -> LeftOut | None:
+    role = role_of(element)
     kind = _BY_ROLE.get(role) or _BY_TAG.get(element.tag)
     if kind is None or kind is LeftOut.NAVIGATION:
         return kind
-    if in_section:
+    if place.in_section:
         return None
     if kind is LeftOut.SIDEBAR and role and role not in _BY_ROLE:
         return None  # <aside role="note"> is a remark, not a sidebar
-    if kind is LeftOut.HEADER and holds_title:
+    if kind is LeftOut.HEADER and place.holds_title:
         return None
     return kind
 

@@ -323,7 +323,7 @@ export function QualityScreen({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">
               {plural(report.files.length, "converted file")},{" "}
-              {unitTotals(report.pages, report.slides, report.sheets)},{" "}
+              {unitTotals(report.pages, report.slides, report.sheets, report.sections)},{" "}
               {plural(report.findings, "finding")}
             </span>
             <div className="ml-auto flex flex-wrap gap-2">

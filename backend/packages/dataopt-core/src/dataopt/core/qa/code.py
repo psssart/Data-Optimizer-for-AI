@@ -687,7 +687,8 @@ def _summary(pages: list[_Page], listings: list[_Listing], source: BaselineSourc
             f"block{'' if blocks == 1 else 's'} in the Markdown not compared."
         )
         if unverifiable:
-            text += f" {page_list_text(unverifiable, source.unit)} without a text layer."
+            reason = "can't be read" if source.exact else "without a text layer"
+            text += f" {page_list_text(unverifiable, source.unit)} {reason}."
         return text
     lines = sum(len(item.lines) for item in listings)
     count = len(listings)

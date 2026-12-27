@@ -248,6 +248,7 @@ class JobStore:
             pages_converted=units.pages,
             slides_converted=units.slides,
             sheets_converted=units.sheets,
+            sections_converted=units.sections,
             tokens=[
                 TokenTotals(
                     tokenizer=tokenizer,

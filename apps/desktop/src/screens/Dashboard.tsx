@@ -27,11 +27,12 @@ function tokensCard(totals: TokenTotals | null): Stat {
   return { label, value: compactTokens(totals.saved), note };
 }
 
-/** The note under "Total pages": the slides and sheets converted besides. */
-function otherUnits(slides: number, sheets: number): string {
+/** The note under "Total pages": the slides, sheets and sections converted besides. */
+function otherUnits(slides: number, sheets: number, sections: number): string {
   const others = [
     slides > 0 ? plural(slides, "slide") : null,
     sheets > 0 ? plural(sheets, "sheet") : null,
+    sections > 0 ? plural(sections, "section") : null,
   ].filter((part) => part !== null);
   return others.length > 0 ? `and ${others.join(", ")} in converted files` : "in converted files";
 }
@@ -86,7 +87,11 @@ export function Dashboard() {
     {
       label: "Total pages",
       value: value(stats?.pages_converted),
-      note: otherUnits(stats?.slides_converted ?? 0, stats?.sheets_converted ?? 0),
+      note: otherUnits(
+        stats?.slides_converted ?? 0,
+        stats?.sheets_converted ?? 0,
+        stats?.sections_converted ?? 0,
+      ),
     },
     tokensCard(stats ? pickTotals(stats.tokens, tokenizer) : null),
   ];

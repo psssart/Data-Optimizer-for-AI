@@ -1027,7 +1027,46 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text" | "epub_text";
+        /**
+         * BookInfo
+         * @description What an EPUB book holds beyond its baseline text. Counts are of non-whitespace
+         *     characters.
+         */
+        BookInfo: {
+            /**
+             * Auxiliary
+             * @default []
+             */
+            auxiliary: number[];
+            /**
+             * Encoding Uncertain
+             * @default []
+             */
+            encoding_uncertain: number[];
+            /**
+             * Hidden Chars
+             * @default 0
+             */
+            hidden_chars: number;
+            /**
+             * Left Out Chars
+             * @default {}
+             */
+            left_out_chars: {
+                [key: string]: number;
+            };
+            /**
+             * Picture Book
+             * @default false
+             */
+            picture_book: boolean;
+            /**
+             * Unreadable
+             * @default []
+             */
+            unreadable: components["schemas"]["UnreadableSection"][];
+        };
         /** Capabilities */
         Capabilities: {
             /**
@@ -1262,6 +1301,7 @@ export interface components {
         };
         /** DocumentProperties */
         DocumentProperties: {
+            book?: components["schemas"]["BookInfo"] | null;
             /**
              * Encrypted
              * @default false
@@ -1735,6 +1775,11 @@ export interface components {
             /** Qa Version */
             qa_version: number;
             /**
+             * Sections
+             * @default 0
+             */
+            sections: number;
+            /**
              * Sheets
              * @default 0
              */
@@ -1922,7 +1967,7 @@ export interface components {
          * InspectionStatus
          * @enum {string}
          */
-        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable" | "unsupported";
+        InspectionStatus: "ok" | "password_protected" | "copy_protected" | "invalid" | "unreadable" | "unsupported";
         /**
          * InstallAction
          * @enum {string}
@@ -2132,6 +2177,11 @@ export interface components {
              */
             pages_converted: number;
             /**
+             * Sections Converted
+             * @default 0
+             */
+            sections_converted: number;
+            /**
              * Sheets Converted
              * @default 0
              */
@@ -2185,6 +2235,11 @@ export interface components {
              * @default 0
              */
             pages: number;
+            /**
+             * Sections
+             * @default 0
+             */
+            sections: number;
             /**
              * Sheets
              * @default 0
@@ -2463,7 +2518,7 @@ export interface components {
          * @description What a format's numbered units are called. Blocks' ``page`` counts them.
          * @enum {string}
          */
-        PageUnit: "page" | "slide" | "sheet" | "document";
+        PageUnit: "page" | "slide" | "sheet" | "section" | "document";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */
@@ -3050,6 +3105,15 @@ export interface components {
             /** Source Url */
             source_url: string | null;
             state: components["schemas"]["TokenizerState"];
+        };
+        /** UnreadableSection */
+        UnreadableSection: {
+            /** Name */
+            name: string;
+            /** Number */
+            number: number;
+            /** Problem */
+            problem: string;
         };
         /**
          * Usage
@@ -5488,6 +5552,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;

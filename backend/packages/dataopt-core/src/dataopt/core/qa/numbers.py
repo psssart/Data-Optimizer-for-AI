@@ -53,7 +53,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from dataopt.core.formats import PageUnit
 from dataopt.core.inspection import BaselineSource
-from dataopt.core.qa.framework import QaInput, page_list_text
+from dataopt.core.qa.framework import QaInput, page_list_text, unknown_text
 from dataopt.core.qa.latex import MATH, outside_code
 from dataopt.core.qa.markdown import HTML_TAG, IMAGE, LINK
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -569,13 +569,12 @@ def _context(text: str, number: _Number) -> str:
 
 def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bool) -> Finding:
     if not has_baseline:
+        code = "no_text_layer"
         message = f"The {source.text} was not stored, so numbers cannot be compared."
     else:
-        message = (
-            f"{page_list_text(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
-            "(scanned or image-only), so numbers there cannot be compared."
-        )
-    return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
+        code, reason = unknown_text(pages, source)
+        message = f"{reason}, so numbers there cannot be compared."
+    return Finding(code=code, status=CheckStatus.UNVERIFIABLE, message=message)
 
 
 def _summary(

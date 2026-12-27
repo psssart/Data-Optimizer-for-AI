@@ -48,6 +48,8 @@ does not set FixedPitch. TeX's typewriter fonts are ``CMTT10``, ``SFTT1000``, ``
 class InspectionStatus(StrEnum):
     OK = "ok"
     PASSWORD_PROTECTED = "password_protected"
+    COPY_PROTECTED = "copy_protected"
+    """The text is encrypted by a shop or library (DRM), so no password opens it."""
     INVALID = "invalid"
     """Not a PDF, or damaged beyond what PDFium can open."""
     UNREADABLE = "unreadable"
@@ -92,6 +94,10 @@ class BaselineSource(StrEnum):
     HTML_TEXT = "html_text"
     """The text a browser shows of an HTML page, as one unit, without its menus, sidebars,
     page header and footer, and hidden text. It is exact, but has no layout."""
+    EPUB_TEXT = "epub_text"
+    """The text of a book's sections in reading order, with its notes, without its table of
+    contents, printed page numbers and hidden text. It is exact, but has no layout. Only a
+    section that can't be read has unknown text."""
 
     @property
     def exact(self) -> bool:
@@ -112,6 +118,7 @@ class BaselineSource(StrEnum):
             BaselineSource.DOCX_TEXT: "document text",
             BaselineSource.XLSX_TEXT: "sheet text",
             BaselineSource.HTML_TEXT: "page text",
+            BaselineSource.EPUB_TEXT: "book text",
         }[self]
 
     @property
@@ -123,6 +130,7 @@ class BaselineSource(StrEnum):
             BaselineSource.DOCX_TEXT: "document",
             BaselineSource.XLSX_TEXT: "workbook",
             BaselineSource.HTML_TEXT: "page",
+            BaselineSource.EPUB_TEXT: "book",
         }[self]
 
     @property
@@ -134,6 +142,7 @@ class BaselineSource(StrEnum):
             BaselineSource.DOCX_TEXT: "document",
             BaselineSource.XLSX_TEXT: "sheet",
             BaselineSource.HTML_TEXT: "document",
+            BaselineSource.EPUB_TEXT: "section",
         }[self]
 
 
@@ -176,6 +185,36 @@ class HtmlInfo(BaseModel):
     ``footer``): not in the baseline."""
     script_built: bool = False
     """Almost no text, but scripts: a browser may build the page's content."""
+
+
+class UnreadableSection(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    name: str
+    """Its file, as the book names it."""
+    problem: str
+
+
+class BookInfo(BaseModel):
+    """What an EPUB book holds beyond its baseline text. Counts are of non-whitespace
+    characters."""
+
+    model_config = ConfigDict(frozen=True)
+
+    unreadable: list[UnreadableSection] = []
+    """Sections that are missing or damaged: their text is unknown."""
+    auxiliary: list[int] = []
+    """Sections outside the main reading order (``linear="no"``): content, in the baseline."""
+    encoding_uncertain: list[int] = []
+    """Sections whose encoding is a guess, or where some bytes did not fit it."""
+    hidden_chars: int = 0
+    """Hidden text other than notes: not in the baseline."""
+    left_out_chars: dict[str, int] = {}
+    """Not in the baseline, by kind: ``contents`` (the table of contents and other lists of
+    places in the book) and ``page_number`` (where the printed book's pages began)."""
+    picture_book: bool = False
+    """Almost no text, but pictures: the pages may be images."""
 
 
 class PageInfo(BaseModel):
@@ -239,6 +278,8 @@ class DocumentProperties(BaseModel):
     baseline is the text as if all of them were accepted."""
     html: HtmlInfo | None = None
     """Details of an HTML page; ``None`` for other formats."""
+    book: BookInfo | None = None
+    """Details of an EPUB book; ``None`` for other formats."""
     text_layer: TextLayer | None = None
     pages: list[PageInfo] = []
     metadata: dict[str, str] = {}
@@ -259,7 +300,9 @@ class InspectionResult(BaseModel):
     @property
     def pages_text_unknown(self) -> list[int]:
         """Pages whose text the baseline cannot give: pages without text, unless the
-        baseline is exact (then such a page is empty)."""
+        baseline is exact (then such a page is empty, unless it can't be read)."""
+        if self.properties.book is not None:
+            return [section.number for section in self.properties.book.unreadable]
         if self.baseline_source is not None and self.baseline_source.exact:
             return []
         return self.properties.pages_without_text
