@@ -155,7 +155,7 @@ class TableCheck:
                 for line in text.split("\n")
                 if "\t" in line
             }
-            if data.source is BaselineSource.HTML_TEXT
+            if data.source in (BaselineSource.HTML_TEXT, BaselineSource.EPUB_TEXT)
             else set()
         ) - {""}
         hidden = {key(b.text) for b in data.hidden_blocks}

@@ -12,4 +12,10 @@ _DESTINATION = r"(?:<[^<>\n]*>|[^()]*(?:\([^()]*\)[^()]*)*)"
 IMAGE = re.compile(rf"!\[{_LABEL}\]\({_DESTINATION}\)")
 LINK = re.compile(rf"\[({_LABEL})\]\({_DESTINATION}\)")
 """Group 1 is the link's text."""
-HTML_TAG = re.compile(r"<[^>\n]+>")
+_ATTRIBUTE = r"""\s+[A-Za-z_:][\w:.-]*(?:\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'=<>`]+))?"""
+HTML_TAG = re.compile(
+    rf"<[A-Za-z][\w:-]*(?:{_ATTRIBUTE})*\s*/?>|</[A-Za-z][\w:-]*\s*>"
+    r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>|<[!?][^>\n]*>"
+)
+"""A tag, a link in angle brackets or a comment, as Markdown reads them. ``<1776>`` and
+``<LETTER KA, COMBINING MARK>`` are text."""

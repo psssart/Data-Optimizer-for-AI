@@ -104,3 +104,10 @@ The adapter turns off its rule that everything before the first heading is page 
 Docling turns relative links into absolute paths of this computer. It percent-encodes addresses
 again, so the adapter writes their letters back. The page is one unit, every block
 on page 1.
+
+## EPUB books
+
+Each section goes through the HTML backend as a page of its own, from the
+[cleaned copy](../formats/epub.md#the-cleaned-copy); its number is the page. Pictures are named
+`images/section-3-picture-1.png`. Docling's own EPUB backend is not used: it reads sections only as
+UTF-8 or UTF-16 and keeps the contents page.

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   call,
   describeError,
+  type BookSection,
   type PagePreview,
   type ResultDetail,
   type SheetGrid,
@@ -29,6 +30,7 @@ import { isNumbered, plural } from "@/lib/format";
 import { sourceViewer } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import { AIPanel } from "@/preview/AIPanel";
+import { BookView } from "@/preview/BookView";
 import { DocxView } from "@/preview/DocxView";
 import { MarkdownView } from "@/preview/MarkdownView";
 import { ModeSwitch, type ViewMode } from "@/preview/ModeSwitch";
@@ -53,8 +55,8 @@ type Pane = "source" | "markdown";
 
 /**
  * Original document next to the raw Markdown of one converted file: a PDF aligned by source
- * page, a workbook's sheets by sheet, a Word document or web page side by side. A source the app cannot
- * draw (a presentation) leaves the Markdown on its own.
+ * page, a workbook by sheet and a book by section, a Word document or web page side by side. A
+ * source the app cannot draw (a presentation) leaves the Markdown on its own.
  */
 export function PreviewScreen({
   target,
@@ -78,9 +80,11 @@ export function PreviewScreen({
   const [sheets, setSheets] = useState<SheetGrid[] | null>(null);
   // A web page is drawn from the safe version the backend makes of it.
   const [webPage, setWebPage] = useState<PagePreview | null>(null);
+  // So are a book's sections, one by one as they are shown.
+  const [sections, setSections] = useState<BookSection[] | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("rendered");
-  // The same choice for a web page's own pane.
+  // The same choice for the pane of a web page or book.
   const [pageMode, setPageMode] = useState<ViewMode>("rendered");
   // An optimized result shows what was exported unless the raw conversion is asked for.
   const [showRaw, setShowRaw] = useState(false);
@@ -128,6 +132,7 @@ export function PreviewScreen({
     setSource(null);
     setSheets(null);
     setWebPage(null);
+    setSections(null);
     setSourceError(null);
     setCheckError(null);
     if (!client || !output || !file) return;
@@ -147,8 +152,9 @@ export function PreviewScreen({
   // rechecked report replaces `detail` but not its source).
   const viewer = sourceViewer(detail?.source_format, formats);
   const previewable = viewer !== null;
-  // A PDF has pages to follow and a workbook sheets: a Word document or web page is one unit.
-  const paged = viewer === "pdf" || viewer === "xlsx";
+  // A PDF has pages to follow, a workbook sheets and a book sections: a Word document or web page
+  // is one unit.
+  const paged = viewer === "pdf" || viewer === "xlsx" || viewer === "epub";
   const sourceState = detail?.source_state;
   const sourceKey = detail
     ? `${detail.relative_path}\0${detail.variant ?? ""}\0${detail.converted_at}`
@@ -170,6 +176,15 @@ export function PreviewScreen({
     if (viewer === "html") {
       call(client.GET("/api/v1/results/source/page", { params: { query } })).then(
         (next) => !cancelled && setWebPage(next),
+        (exc: unknown) => !cancelled && setSourceError(describeError(exc)),
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (viewer === "epub") {
+      call(client.GET("/api/v1/results/source/sections", { params: { query } })).then(
+        (next) => !cancelled && setSections(next),
         (exc: unknown) => !cancelled && setSourceError(describeError(exc)),
       );
       return () => {
@@ -363,6 +378,33 @@ export function PreviewScreen({
                 ) : viewer === "html" ? (
                   webPage ? (
                     <PageView page={webPage} mode={pageMode} onModeChange={setPageMode} />
+                  ) : (
+                    <SourceUnavailable detail={detail} error={sourceError} />
+                  )
+                ) : viewer === "epub" ? (
+                  sections ? (
+                    <BookView
+                      ref={sourceRef}
+                      sections={sections}
+                      load={(section) =>
+                        call(
+                          client.GET("/api/v1/results/source/section", {
+                            params: {
+                              query: {
+                                output,
+                                file: detail.relative_path,
+                                variant: detail.variant,
+                                section,
+                              },
+                            },
+                          }),
+                        )
+                      }
+                      initialSection={startPage}
+                      onSectionChange={(section) => follow("source", section)}
+                      mode={pageMode}
+                      onModeChange={setPageMode}
+                    />
                   ) : (
                     <SourceUnavailable detail={detail} error={sourceError} />
                   )

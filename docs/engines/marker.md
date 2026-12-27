@@ -14,7 +14,7 @@ Runtime (Indra), the Surya OCR 2.5 VLM (GGUF) in a local `llama-server`.
 
 `--option` overrides `mode` (also `vllm`: VLM OCR of every page, ignoring the text layer),
 `llama_server` (binary path), `pdftext_workers`, `max_cells` (workbooks, below) and `max_pages`
-(HTML pages, below). `--ocr off` means `no_ocr`, `--ocr force`
+(HTML pages and books, below). `--ocr off` means `no_ocr`, `--ocr force`
 Marker's `force_ocr`. `languages` are ignored and reported. LLM-aided processing (`use_llm`,
 remote APIs) is never enabled. Encrypted PDFs fail with `password_required` before Marker
 runs (Marker takes no password).
@@ -130,13 +130,20 @@ its menus. The adapter draws the [cleaned copy](../formats/html.md#the-cleaned-c
 itself (`page.py`, WeasyPrint, so Pango is needed), and Marker's PDF pipeline reads it. Every block
 is on the one unit, page 1, without a bbox, and page ranges are ignored.
 
-- **Code and formulas** are marks on the drawn page, and their content is put back afterwards. Drawn
-  code lost lines, indentation and numbers in our tests.
+- **Code, formulas and images** are marks on the drawn page, and their content is put back
+  afterwards. Drawn code lost lines, indentation and numbers in our tests. Marker takes a page with
+  only a picture (a book's cover) for a scan and writes what it recognizes in it instead of the
+  picture, so the adapter saves the page's own image files (`images/picture-1.png`, the same picture
+  once; BMP and TIFF as PNG).
 - **Style:** Marker's font for everything (with a system's monospace font it lost underscores), no
   indents (it read terms and definitions as columns, in the wrong order) and dashes as bullets.
 - **No page furniture:** a page drawn here has no headers, footers, line numbers or margin notes, but
   Marker took first and last paragraphs and marks for them and left them out. The adapter turns
   such blocks into text and skips the processors that look for them (`SKIPPED_PROCESSORS`).
+- **Letters without a font:** a script no font on the computer has (often Chinese or Japanese) is not
+  drawn at all. The adapter compares the letters of the drawn PDF with the page's: if more than 20 %
+  are missing, it fails with `unsupported_document` before any model runs, and fewer give a
+  `letters_not_drawn` warning. Arabic gets it too, as its joined shapes are not all read back.
 - **Tag-like text** such as `<Vec>` is escaped (`&lt;Vec>`), as Markdown would take it for a tag. Names
   of tags Marker writes itself, such as `<br>`, stay as they are.
 - **Lost:** link addresses, inline code and bold formatting, the levels of nested lists. Marker reads
@@ -146,5 +153,19 @@ is on the one unit, page 1, without a bbox, and page ranges are ignored.
   `unsupported_document` before any model runs, naming Docling and MinerU; a configured fallback
   engine then takes over. On the 11th Gen Intel(R) Core(TM) i7-11700KF @ 3.60GHz (fast profile), a 539 kB page of 66
   drawn pages took 23 s, 6 s of it drawing.
+
+## EPUB books
+
+The [cleaned copies](../formats/epub.md#the-cleaned-copy) of all sections are drawn into one PDF as
+web pages are, with the same marks and limits, since Marker finds heading levels by comparing sizes
+over the whole document. Each section is laid out by itself and starts a page, so every drawn page
+belongs to one section. Page ranges select sections, and only those are drawn.
+
+- **Size cap:** `max_pages` holds for the sections of the book together. Drawing stops as soon as they
+  take more, before any model runs: after 13 s for *Moby Dick* and 33 s for a
+  mathematics book, start included, on the i7-11700KF. A technical book of 22 sections took 21 s with
+  the fast profile.
+- **Images** embedded from a book are limited to 128 MiB together; the rest get an
+  `images_too_large` warning.
 
 Tests: `tests/test_marker_page.py` (drawing needs Marker's environment, conversion needs models).

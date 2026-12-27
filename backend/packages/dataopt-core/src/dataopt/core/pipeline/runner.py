@@ -41,6 +41,7 @@ from dataopt.core.pipeline.stages import (
     TRACKED_CHANGES_WARNING,
     EnginePlan,
     UnsafeOutputPathError,
+    book_warnings,
     check_assets,
     check_quality,
     choose_output,
@@ -347,6 +348,7 @@ def _process(
         if formulas_note := formulas_without_value_warning(props):
             warnings.append(formulas_note)
         warnings.extend(html_warnings(props))
+        warnings.extend(book_warnings(props))
         if pages_note is not None:
             warnings.append(pages_note)
         if fallback_used:

@@ -122,9 +122,11 @@ def openai_stub(answer: Callable[[str], str]) -> Iterator[str]:
 from dataopt.core.testing_docx import Para, Raw, Table, TextBox, build_docx  # noqa: E402
 from dataopt.core.testing_pptx import Slide, build_pptx  # noqa: E402
 from dataopt.core.testing_xlsx import Cell, Sheet, build_xlsx  # noqa: E402
+from dataopt.engine_sdk.testing_book import Chapter, build_epub  # noqa: E402
 
 __all__ = [
     "Cell",
+    "Chapter",
     "Code",
     "PageSpec",
     "Para",
@@ -134,6 +136,7 @@ __all__ = [
     "Table",
     "TextBox",
     "build_docx",
+    "build_epub",
     "build_pdf",
     "build_pptx",
     "build_xlsx",

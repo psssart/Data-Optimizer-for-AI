@@ -31,7 +31,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from dataopt.core.inspection import BaselineSource
-from dataopt.core.qa.framework import QaInput, page_list_text
+from dataopt.core.qa.framework import QaInput, unknown_text
 from dataopt.core.qa.latex import MATH, outside_code
 from dataopt.core.qa.markdown import HTML_TAG, IMAGE, LINK
 from dataopt.core.qa.models import CheckResult, CheckStatus, Finding, PageCheck, worst
@@ -222,7 +222,7 @@ class TextCoverageCheck:
                 0, _no_text_layer(unverifiable, data.source, has_baseline=bool(data.baseline))
             )
         if data.left_out:
-            findings.insert(0, _left_out_note(data.left_out))
+            findings.insert(0, _left_out_note(data.left_out, data.source))
         truncated = max(0, len(findings) - MAX_FINDINGS)
 
         total = sum(p.total for p in pages)
@@ -379,13 +379,12 @@ def _excerpt(text: str) -> str:
 
 def _no_text_layer(pages: list[int], source: BaselineSource, *, has_baseline: bool) -> Finding:
     if not has_baseline:
+        code = "no_text_layer"
         message = f"The {source.text} was not stored, so the text cannot be compared."
     else:
-        message = (
-            f"{page_list_text(pages)} {'has' if len(pages) == 1 else 'have'} no text layer "
-            "(scanned or image-only), so the text there cannot be compared."
-        )
-    return Finding(code="no_text_layer", status=CheckStatus.UNVERIFIABLE, message=message)
+        code, reason = unknown_text(pages, source)
+        message = f"{reason}, so the text there cannot be compared."
+    return Finding(code=code, status=CheckStatus.UNVERIFIABLE, message=message)
 
 
 _LEFT_OUT_NAMES = {
@@ -393,16 +392,18 @@ _LEFT_OUT_NAMES = {
     "sidebar": "sidebars",
     "header": "page header",
     "footer": "page footer",
+    "contents": "table of contents",
+    "page_number": "printed page numbers",
 }
 
 
-def _left_out_note(left_out: dict[str, int]) -> Finding:
+def _left_out_note(left_out: dict[str, int], source: BaselineSource) -> Finding:
     parts = ", ".join(f"{_LEFT_OUT_NAMES.get(k, k)} {n:,}" for k, n in left_out.items())
     return Finding(
         code="page_clutter_left_out",
         status=CheckStatus.PASS,
-        message=f"{sum(left_out.values()):,} characters around the page's content do not count "
-        f"as content, so they are not looked for in the Markdown ({parts}).",
+        message=f"{sum(left_out.values()):,} characters around the {source.document}'s content do "
+        f"not count as content, so they are not looked for in the Markdown ({parts}).",
     )
 
 
@@ -417,5 +418,6 @@ def _summary(
     if missing:
         text += f" ({missing} words missing)"
     if unverifiable:
-        text += f"; {len(unverifiable)} page(s) without a text layer not checked"
+        reason = "that can't be read" if source.exact else "without a text layer"
+        text += f"; {len(unverifiable)} {source.unit}(s) {reason} not checked"
     return text + "."

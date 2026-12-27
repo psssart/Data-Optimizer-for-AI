@@ -29,6 +29,7 @@ digit leaves every word in place, so text coverage cannot see it.
 - Per page: `fail` with 5+ missing numbers that are over 20% of the page's numbers, `warn` with
   any. Findings: `missing_number` with an excerpt (`[140]` marks it), `number_changed` when the
   page's Markdown has an unexpected number one digit, swap or insertion away (a likely misread),
-  at most 5 per page plus `more_missing_numbers`, and `no_text_layer`.
+  at most 5 per page plus `more_missing_numbers`, and `no_text_layer` (`source_unreadable` for a
+  section of a book that can't be read).
 - Limits: numbers in scans and pictures are not seen; a changed copy of a value that also occurs
   correctly elsewhere can go unnoticed; lost signs and decimal comma/point swaps are not detected.

@@ -35,6 +35,9 @@ HTML pages: the adapter draws the SDK's cleaned copy of the page into a PDF itse
 ``page``). Every block belongs to the one unit, without a box. A page that takes more than
 ``max_pages`` drawn pages fails before any model runs.
 
+EPUB books: the adapter draws the cleaned copies of all sections into one PDF, each starting a
+page, and maps pages back to sections. The same limit holds for the whole book.
+
 Progress and cancellation: the adapter runs Marker's build steps itself, reports
 each as a stage and checks for cancellation between them. Inside a step the
 application kills the worker (and the server with it) after its grace period.
@@ -84,6 +87,7 @@ from dataopt.engine_sdk import (
     replace_image_links,
     source_format_of,
 )
+from dataopt.engine_sdk.book_copy import BookContent
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engines.marker import page as webpage
 from dataopt.engines.marker import presentation, word, workbook
@@ -104,7 +108,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 HF_DIR = "hf"
 CACHE_DIR = "cache"
 SURYA_SERVER_DIR = "surya-server"
-FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html", "epub")
 
 ENGINE_LICENSE = "Apache-2.0 (Marker, Surya and Indra code)"
 # From the model cards and the MODEL_LICENSE files of the downloaded repositories.
@@ -320,7 +324,7 @@ class MarkerEngine(ConversionEngine):
 
         slides: list[int] | None = None
         page_range: list[int] | None = None
-        book: Any = None
+        workbook_file: Any = None
         if source_format == "pptx":
             page_count = presentation.slide_count(request.input_path)
             selected = _page_range(request, page_count, unit="slide")
@@ -330,14 +334,17 @@ class MarkerEngine(ConversionEngine):
             word.check(request.input_path)
             page_count = 1  # the drawn PDF's pages are not the document's
         elif source_format == "xlsx":
-            book = workbook.open_workbook(request.input_path)
-            page_count = len(book.sheetnames)
+            workbook_file = workbook.open_workbook(request.input_path)
+            page_count = len(workbook_file.sheetnames)
             selected = _page_range(request, page_count, unit="sheet")
             slides = None if selected is None else [index + 1 for index in selected]
             # only the selected sheets are drawn
         elif source_format == "html":
             presentation.load_weasyprint()
             page_count = 1  # the drawn PDF's pages are not the source's
+        elif source_format == "epub":
+            presentation.load_weasyprint()
+            page_count = 0  # the sections, once the book is open
         else:
             page_count = _check_pdf(request)
             page_range = _page_range(request, page_count)
@@ -360,14 +367,24 @@ class MarkerEngine(ConversionEngine):
                 elif source_format == "xlsx":
                     context.report_progress(0, None, "drawing sheets")
                     path, origins = _draw_sheets(
-                        book, Path(scratch) / "sheets.pdf", slides, settings
+                        workbook_file, Path(scratch) / "sheets.pdf", slides, settings
                     )
                     context.raise_if_cancelled()
                 elif source_format == "html":
                     context.report_progress(0, None, "drawing the page")
                     path = Path(scratch) / "page.pdf"
                     web_page = _draw_page(request, path, settings)
-                    warnings += web_page.copy.warnings
+                    warnings += web_page.warnings
+                    context.raise_if_cancelled()
+                elif source_format == "epub":
+                    path = Path(scratch) / "book.pdf"
+                    with BookContent(request) as book:
+                        page_count = book.section_count
+                        web_page = _draw_book(book, path, settings, context)
+                    warnings += web_page.warnings
+                    origins = web_page.pages
+                    if not origins:
+                        return _empty_book(request, settings, page_count, warnings)
                     context.raise_if_cancelled()
                 models = self._load_models()
                 if server is not None:
@@ -386,13 +403,13 @@ class MarkerEngine(ConversionEngine):
                 pages = _Pages(
                     origins,
                     whole_document=source_format in ("docx", "html"),
-                    unit="sheet" if source_format == "xlsx" else "slide",
-                    web_page=source_format == "html",
+                    unit={"xlsx": "sheet", "epub": "section"}.get(source_format, "slide"),
+                    web_page=web_page is not None,
                 )
                 result = _to_document(
                     document, converter, request, settings, page_count, warnings, pages
                 )
-                return result if web_page is None else _restore(result, web_page)
+                return result if web_page is None else _restore(result, web_page, request)
             except (ConversionCancelled, EngineError):
                 raise
             except FileNotFoundError as exc:
@@ -420,7 +437,8 @@ class MarkerEngine(ConversionEngine):
         """``PdfConverter.build_document`` step by step, with progress and cancellation.
 
         ``docx``: the source is a Word document, which Marker's ``DocumentProvider`` draws
-        into a PDF when it opens it. ``web_page``: the PDF was drawn from an HTML page.
+        into a PDF when it opens it. ``web_page``: the PDF was drawn from an HTML page or
+        a book.
         """
         from marker.builders.document import DocumentBuilder
         from marker.builders.line import LineBuilder
@@ -699,21 +717,89 @@ def _draw_page(
             "very long for a large one. Convert it with Docling or MinerU, which read HTML "
             "directly, or raise the max_pages engine option.",
         ) from exc
+    except webpage.LettersNotDrawn as exc:
+        raise _no_font(exc) from exc
 
 
-def _restore(document: ConvertedDocument, page: webpage.DrawnPage) -> ConvertedDocument:
-    """The document with its formulas and code in place of their marks."""
+def _no_font(exc: webpage.LettersNotDrawn) -> EngineError:
+    return EngineError(
+        ErrorCode.UNSUPPORTED_DOCUMENT,
+        f"{exc.share:.0%} of the letters (such as {exc.examples}) could not be drawn, most likely "
+        "because this computer has no font with them. Marker reads this format from a drawn PDF. "
+        "Convert it with Docling or MinerU, which read its text directly, or install a font for "
+        "the script, such as Noto Sans CJK.",
+    )
+
+
+def _draw_book(
+    book: BookContent, target: Path, settings: MarkerSettings, context: ConversionContext
+) -> webpage.DrawnPage:
+    """The book's sections as a PDF, or an error when they are too long for Marker."""
+    try:
+        return webpage.draw_book(book, target, context, max_pages=settings.max_pages)
+    except webpage.TooManyPages as exc:
+        raise EngineError(
+            ErrorCode.UNSUPPORTED_DOCUMENT,
+            f"The book takes more than {exc.limit:,} pages when drawn, Marker's limit. Marker "
+            "draws a book into a PDF and reads every page with its models, which takes very long "
+            "for a large one. Convert it with Docling or MinerU, which read its text directly, "
+            "convert a range of sections, or raise the max_pages engine option.",
+        ) from exc
+    except webpage.LettersNotDrawn as exc:
+        raise _no_font(exc) from exc
+
+
+def _empty_book(
+    request: ConvertRequest,
+    settings: MarkerSettings,
+    section_count: int,
+    warnings: list[EngineWarning],
+) -> ConvertedDocument:
+    """The result for sections without text or images: there is nothing to draw."""
+    note = EngineWarning(code="empty_document", message="The sections have no text or images.")
+    return ConvertedDocument(
+        engine_id=ENGINE_ID,
+        engine_version=_marker_version(),
+        page_count=section_count,
+        markdown="\n",
+        warnings=[*warnings, note],
+        effective_options={
+            **settings.model_dump(mode="json"),
+            "images": request.options.images.value,
+        },
+    )
+
+
+def _restore(
+    document: ConvertedDocument, page: webpage.DrawnPage, request: ConvertRequest
+) -> ConvertedDocument:
+    """The document with its formulas, code and images in place of their marks."""
+    marks = page.marks
+    paths: dict[str, str] = {}
+    if request.options.images is ImageMode.FILES:
+        paths = webpage.write_images(marks, request.workdir)
+        images = {mark: f"![]({path})" for mark, path in paths.items()}
+    else:
+        images = dict.fromkeys(marks.images, IMAGE_PLACEHOLDER)  # none when images are off
+    assets = {asset.path: asset for asset in document.assets}
     blocks = []
     for block in document.blocks:
-        update: dict[str, Any] = {"text": page.restore(block.text)}
-        if block.text.strip(" #*") in page.copy.marks.listings:
+        update: dict[str, Any] = {"text": page.restore(block.text, images)}
+        alone = block.text.strip(" #*")
+        if alone in marks.listings:
             update |= {"type": BlockType.CODE, "level": None}
+        elif alone in marks.images:
+            update |= {"type": BlockType.IMAGE, "level": None}
         blocks.append(block.model_copy(update=update))
+        for mark, path in paths.items():
+            if mark in block.text and path not in assets:
+                assets[path] = Asset(path=path, kind="image", page=block.page)
     return document.model_copy(
         update={
-            "markdown": page.restore(document.markdown),
+            "markdown": page.restore(document.markdown, images),
             "blocks": blocks,
-            "warnings": [*document.warnings, *page.copy.marks.missing_from(document.markdown)],
+            "assets": list(assets.values()),
+            "warnings": [*document.warnings, *marks.missing_from(document.markdown)],
         }
     )
 
@@ -908,7 +994,7 @@ def _source_options(pages: _Pages) -> dict[str, Any]:
 
 class _Pages:
     """Numbers and content layers of Marker's pages: PDF pages, slides of a presentation,
-    sheets of a workbook, or the one unit of a Word document."""
+    sheets of a workbook, sections of a book, or the one unit of a Word document."""
 
     def __init__(
         self,
@@ -918,8 +1004,8 @@ class _Pages:
         unit: str = "slide",
         web_page: bool = False,
     ) -> None:
-        """``unit``: what ``origins`` number, ``slide`` or ``sheet``. ``web_page``: the whole
-        document is an HTML page, not a Word document."""
+        """``unit``: what ``origins`` number: ``slide``, ``sheet`` or ``section``.
+        ``web_page``: drawn from an HTML page or a book."""
         self.web_page = web_page
         self._origins = origins
         self.whole_document = whole_document

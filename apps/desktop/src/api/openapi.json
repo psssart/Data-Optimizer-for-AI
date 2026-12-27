@@ -407,10 +407,101 @@
           "pptx_text",
           "docx_text",
           "xlsx_text",
-          "html_text"
+          "html_text",
+          "epub_text"
         ],
         "title": "BaselineSource",
         "type": "string"
+      },
+      "BookInfo": {
+        "description": "What an EPUB book holds beyond its baseline text. Counts are of non-whitespace\ncharacters.",
+        "properties": {
+          "auxiliary": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Auxiliary",
+            "type": "array"
+          },
+          "encoding_uncertain": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Encoding Uncertain",
+            "type": "array"
+          },
+          "hidden_chars": {
+            "default": 0,
+            "title": "Hidden Chars",
+            "type": "integer"
+          },
+          "left_out_chars": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Left Out Chars",
+            "type": "object"
+          },
+          "picture_book": {
+            "default": false,
+            "title": "Picture Book",
+            "type": "boolean"
+          },
+          "unreadable": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnreadableSection"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "title": "BookInfo",
+        "type": "object"
+      },
+      "BookSection": {
+        "description": "A section to choose in the preview.",
+        "properties": {
+          "auxiliary": {
+            "default": false,
+            "title": "Auxiliary",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "BookSection",
+        "type": "object"
       },
       "Capabilities": {
         "properties": {
@@ -857,6 +948,16 @@
       },
       "DocumentProperties": {
         "properties": {
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "encrypted": {
             "default": false,
             "title": "Encrypted",
@@ -2132,6 +2233,11 @@
             "title": "Qa Version",
             "type": "integer"
           },
+          "sections": {
+            "default": 0,
+            "title": "Sections",
+            "type": "integer"
+          },
           "sheets": {
             "default": 0,
             "title": "Sheets",
@@ -2525,6 +2631,7 @@
         "enum": [
           "ok",
           "password_protected",
+          "copy_protected",
           "invalid",
           "unreadable",
           "unsupported"
@@ -2973,6 +3080,11 @@
             "title": "Pages Converted",
             "type": "integer"
           },
+          "sections_converted": {
+            "default": 0,
+            "title": "Sections Converted",
+            "type": "integer"
+          },
           "sheets_converted": {
             "default": 0,
             "title": "Sheets Converted",
@@ -3062,6 +3174,11 @@
           "pages": {
             "default": 0,
             "title": "Pages",
+            "type": "integer"
+          },
+          "sections": {
+            "default": 0,
+            "title": "Sections",
             "type": "integer"
           },
           "sheets": {
@@ -3545,7 +3662,7 @@
         "type": "object"
       },
       "PagePreview": {
-        "description": "An HTML page to show in a sandboxed frame.",
+        "description": "An HTML page, or a section of a book, to show in a sandboxed frame.",
         "properties": {
           "html": {
             "title": "Html",
@@ -3635,6 +3752,7 @@
           "page",
           "slide",
           "sheet",
+          "section",
           "document"
         ],
         "title": "PageUnit",
@@ -5029,6 +5147,29 @@
           "path"
         ],
         "title": "TokenizerStatus",
+        "type": "object"
+      },
+      "UnreadableSection": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "problem"
+        ],
+        "title": "UnreadableSection",
         "type": "object"
       },
       "Usage": {
@@ -8539,6 +8680,12 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
                   "format": "binary",
@@ -8756,6 +8903,262 @@
           }
         ],
         "summary": "Result Source Page",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source/section": {
+      "get": {
+        "description": "A section of a converted book's source, without scripts and addresses, for a\nsandboxed frame in the preview.",
+        "operationId": "result_source_section_api_v1_results_source_section_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "section",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Section",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source Section",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/results/source/sections": {
+      "get": {
+        "description": "The sections of a converted book's source, in reading order.",
+        "operationId": "result_source_sections_api_v1_results_source_sections_get",
+        "parameters": [
+          {
+            "description": "Output folder of a conversion.",
+            "in": "query",
+            "name": "output",
+            "required": true,
+            "schema": {
+              "description": "Output folder of a conversion.",
+              "format": "path",
+              "title": "Output",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source PDF relative to the input folder (POSIX).",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "Source PDF relative to the input folder (POSIX).",
+              "minLength": 1,
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``.",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BookSection"
+                  },
+                  "title": "Response Result Source Sections Api V1 Results Source Sections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Result Source Sections",
         "tags": [
           "results"
         ]

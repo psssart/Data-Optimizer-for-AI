@@ -7,7 +7,8 @@ the slide number is the page. A Word document (.docx) is one page: its paragraph
 headings, tables (as Markdown tables), text boxes and notes, see ``docx``. A workbook
 (.xlsx, .xlsm) gives a page per sheet: its name as a heading and its cells as a Markdown
 table, shown as Excel shows them, see ``xlsx``. An HTML page is one page of the text the
-SDK's ``webpage`` reads, without menus and hidden text. ``fake-alt``
+SDK's ``webpage`` reads, without menus and hidden text; an EPUB book has a page per section,
+read with the SDK's ``book``. ``fake-alt``
 reads PDF only, so tests can exercise engines that cannot read a file's format.
 ``engine_options`` switch on failure modes the application must handle: slow pages,
 errors, crashes, stray stdout output, ignored cancellation.
@@ -50,6 +51,7 @@ from dataopt.engine_sdk import (
     source_format_of,
     webpage,
 )
+from dataopt.engine_sdk.book import Book, BookError, SectionError
 from dataopt.engines.fake.docx import TextBlock, read_document
 from dataopt.engines.fake.ooxml import PackageError
 from dataopt.engines.fake.pptx import SlideText, read_slides
@@ -91,7 +93,7 @@ def _version() -> str:
 class FakeEngine(ConversionEngine):
     id = ENGINE_ID
     name = "Fake (testing only)"
-    formats: tuple[str, ...] = ("pdf", "pptx", "docx", "xlsx", "html")
+    formats: tuple[str, ...] = ("pdf", "pptx", "docx", "xlsx", "html", "epub")
 
     def get_info(self) -> EngineInfo:
         return EngineInfo(
@@ -262,9 +264,26 @@ def _open_html(request: ConvertRequest) -> PageReader:
     path = request.input_path
     text = webpage.decode(path.read_bytes()).text
     root = webpage.parse(text, xml=path.suffix.lower() == ".xhtml" or webpage.is_xml(text))
+    webpage.write_out_ruby(root)
     webpage.mark_left_out(root)
     blocks = webpage.read_blocks(root)
     return 1, lambda number, start: _webpage_blocks(blocks, number, start), _noop
+
+
+def _open_epub(request: ConvertRequest) -> PageReader:
+    try:
+        book = Book(request.input_path)
+    except BookError as exc:
+        raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable book: {exc}") from exc
+
+    def read(number: int, start: int) -> list[Block]:
+        try:
+            page = book.read_section(book.sections[number - 1])
+        except SectionError:
+            return []
+        return _webpage_blocks(webpage.read_blocks(page.root), number, start)
+
+    return len(book.sections), read, book.close
 
 
 _OPENERS: dict[str, Callable[[ConvertRequest], PageReader]] = {
@@ -273,6 +292,7 @@ _OPENERS: dict[str, Callable[[ConvertRequest], PageReader]] = {
     "docx": _open_docx,
     "xlsx": _open_xlsx,
     "html": _open_html,
+    "epub": _open_epub,
 }
 _EMPTY_PAGE = {
     "pdf": EngineWarning(
@@ -282,6 +302,7 @@ _EMPTY_PAGE = {
     "docx": EngineWarning(code="empty_document", message="Document has no text."),
     "xlsx": EngineWarning(code="empty_sheet", message="Sheet has no values."),
     "html": EngineWarning(code="empty_document", message="Page has no text."),
+    "epub": EngineWarning(code="empty_section", message="Section has no text."),
 }
 
 

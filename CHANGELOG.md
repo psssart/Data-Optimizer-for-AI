@@ -9,11 +9,23 @@ tagged version as the release notes.
 
 ### Added
 
+- **EPUB (`.epub`) input**, read by all three engines. Books are converted section by section in
+  reading order, with their notes and images. The table of contents, printed page numbers and hidden
+  text are left out, and the report tells how much. Copy-protected books are refused; sections that
+  are missing or damaged get a warning that names them. Marker draws the sections into a PDF first
+  and refuses books over 250 drawn pages (`max_pages`).
+- Formulas that web pages and books have only as MathML are written as LaTeX. Docling's Markdown ran
+  their characters together before (2/15 became `215`), and the checks did not see it.
 - **HTML (`.html`, `.htm`, `.xhtml`) input**, read by all three engines. They get a cleaned copy of the
   page: menus, sidebars, page headers and footers and hidden text are left out, and the report
   tells how much. Images in the page or in its folder are kept; nothing is downloaded. Hidden text,
   an uncertain character encoding, pages a script may build and images left out get warnings.
   Marker draws the copy into a PDF first and refuses pages over 250 drawn pages (`max_pages`).
+- Readings above Japanese characters (ruby) in web pages and books are written in brackets after them.
+  Marker warns when a page or book has letters this computer has no font for, and refuses it when
+  they are many.
+- Preview shows books next to their Markdown, one section at a time, in the same locked-down frame as
+  web pages. The section follows the Markdown.
 - Preview shows web pages next to their Markdown, in a frame without scripts, links or network
   access, or as their HTML source. Images in the page or its folder are shown.
 - **Excel (`.xlsx`, `.xlsm`) input**, read by all three engines. Each sheet becomes a page of the
@@ -43,6 +55,9 @@ tagged version as the release notes.
 
 ### Fixed
 
+- In long documents, a phrase that comes up again much later no longer throws off which page the text
+  after it belongs to, in Preview and in the checks that report per page.
+- Quality checks no longer take text such as `<1776>` for an HTML tag and report it as missing.
 - Quality checks read code as it is: `<table>`, `&amp;` or `$x` in code no longer count as a tag, an
   entity or math, and table cells with code are no longer taken for empty. Escaped brackets (`\[18\]`)
   are not math, and links with brackets in their text or address are recognized.

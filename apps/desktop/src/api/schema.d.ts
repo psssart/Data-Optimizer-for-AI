@@ -690,6 +690,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/source/section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Source Section
+         * @description A section of a converted book's source, without scripts and addresses, for a
+         *     sandboxed frame in the preview.
+         */
+        get: operations["result_source_section_api_v1_results_source_section_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/source/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Source Sections
+         * @description The sections of a converted book's source, in reading order.
+         */
+        get: operations["result_source_sections_api_v1_results_source_sections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/source/sheets": {
         parameters: {
             query?: never;
@@ -1027,7 +1068,63 @@ export interface components {
          *     one whose text is unknown.
          * @enum {string}
          */
-        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text";
+        BaselineSource: "pdf_text_layer" | "pptx_text" | "docx_text" | "xlsx_text" | "html_text" | "epub_text";
+        /**
+         * BookInfo
+         * @description What an EPUB book holds beyond its baseline text. Counts are of non-whitespace
+         *     characters.
+         */
+        BookInfo: {
+            /**
+             * Auxiliary
+             * @default []
+             */
+            auxiliary: number[];
+            /**
+             * Encoding Uncertain
+             * @default []
+             */
+            encoding_uncertain: number[];
+            /**
+             * Hidden Chars
+             * @default 0
+             */
+            hidden_chars: number;
+            /**
+             * Left Out Chars
+             * @default {}
+             */
+            left_out_chars: {
+                [key: string]: number;
+            };
+            /**
+             * Picture Book
+             * @default false
+             */
+            picture_book: boolean;
+            /**
+             * Unreadable
+             * @default []
+             */
+            unreadable: components["schemas"]["UnreadableSection"][];
+        };
+        /**
+         * BookSection
+         * @description A section to choose in the preview.
+         */
+        BookSection: {
+            /**
+             * Auxiliary
+             * @default false
+             */
+            auxiliary: boolean;
+            /** Number */
+            number: number;
+            /** Problem */
+            problem?: string | null;
+            /** Title */
+            title?: string | null;
+        };
         /** Capabilities */
         Capabilities: {
             /**
@@ -1262,6 +1359,7 @@ export interface components {
         };
         /** DocumentProperties */
         DocumentProperties: {
+            book?: components["schemas"]["BookInfo"] | null;
             /**
              * Encrypted
              * @default false
@@ -1735,6 +1833,11 @@ export interface components {
             /** Qa Version */
             qa_version: number;
             /**
+             * Sections
+             * @default 0
+             */
+            sections: number;
+            /**
              * Sheets
              * @default 0
              */
@@ -1922,7 +2025,7 @@ export interface components {
          * InspectionStatus
          * @enum {string}
          */
-        InspectionStatus: "ok" | "password_protected" | "invalid" | "unreadable" | "unsupported";
+        InspectionStatus: "ok" | "password_protected" | "copy_protected" | "invalid" | "unreadable" | "unsupported";
         /**
          * InstallAction
          * @enum {string}
@@ -2132,6 +2235,11 @@ export interface components {
              */
             pages_converted: number;
             /**
+             * Sections Converted
+             * @default 0
+             */
+            sections_converted: number;
+            /**
              * Sheets Converted
              * @default 0
              */
@@ -2185,6 +2293,11 @@ export interface components {
              * @default 0
              */
             pages: number;
+            /**
+             * Sections
+             * @default 0
+             */
+            sections: number;
             /**
              * Sheets
              * @default 0
@@ -2424,7 +2537,7 @@ export interface components {
         };
         /**
          * PagePreview
-         * @description An HTML page to show in a sandboxed frame.
+         * @description An HTML page, or a section of a book, to show in a sandboxed frame.
          */
         PagePreview: {
             /** Html */
@@ -2463,7 +2576,7 @@ export interface components {
          * @description What a format's numbered units are called. Blocks' ``page`` counts them.
          * @enum {string}
          */
-        PageUnit: "page" | "slide" | "sheet" | "document";
+        PageUnit: "page" | "slide" | "sheet" | "section" | "document";
         /** ParagraphRecord */
         ParagraphRecord: {
             /** After */
@@ -3050,6 +3163,15 @@ export interface components {
             /** Source Url */
             source_url: string | null;
             state: components["schemas"]["TokenizerState"];
+        };
+        /** UnreadableSection */
+        UnreadableSection: {
+            /** Name */
+            name: string;
+            /** Number */
+            number: number;
+            /** Problem */
+            problem: string;
         };
         /**
          * Usage
@@ -5488,6 +5610,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
@@ -5566,6 +5689,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagePreview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_source_section_api_v1_results_source_section_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                section: number;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagePreview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    result_source_sections_api_v1_results_source_sections_get: {
+        parameters: {
+            query: {
+                /** @description Output folder of a conversion. */
+                output: string;
+                /** @description Source PDF relative to the input folder (POSIX). */
+                file: string;
+                /** @description Engine id of a ``Name (engine).md`` result, a conversion kept next to another engine's; omitted for ``Name.md``. */
+                variant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSection"][];
                 };
             };
             /** @description Bad Request */

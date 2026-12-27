@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ManifestEntry, MarkdownSegment, ResultSummary } from "@/api/client";
 
-import { assetPath, columnLetters, freshness, segmentForPage } from "./preview";
+import { assetPath, columnLetters, freshness, sectionLabel, segmentForPage } from "./preview";
 
 describe("assetPath", () => {
   it("keeps relative paths inside the result", () => {
@@ -73,5 +73,17 @@ describe("columnLetters", () => {
       "AAA",
       "XFD",
     ]);
+  });
+});
+
+describe("sectionLabel", () => {
+  it("names a book's section by its number and heading", () => {
+    const section = { number: 3, title: "The Trial", auxiliary: false, problem: null };
+    expect(sectionLabel(section)).toBe("3. The Trial");
+    expect(sectionLabel({ ...section, title: null })).toBe("Section 3");
+    expect(sectionLabel({ ...section, auxiliary: true })).toBe("3. The Trial (auxiliary)");
+    expect(sectionLabel({ ...section, title: null, problem: "missing" })).toBe(
+      "Section 3 (can't be read)",
+    );
   });
 });

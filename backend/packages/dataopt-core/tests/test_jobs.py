@@ -133,13 +133,19 @@ def test_store_round_trip(tmp_path: Path) -> None:
 
 def test_stats_count_pages_slides_and_sheets_apart(tmp_path: Path) -> None:
     store = JobStore(tmp_path / "jobs.sqlite3")
-    names = ["Lecture.pdf", "Talk.PPTX", "Report.docx", "Budget.xlsx"]
+    names = ["Lecture.pdf", "Talk.PPTX", "Report.docx", "Budget.xlsx", "Novel.epub"]
     files = [
         JobFile(index=i, relative_path=name, output_relative_path=f"{i}.md")
         for i, name in enumerate(names)
     ]
     store.create(_job("j1"), files)
-    counts = {"Lecture.pdf": 3, "Talk.PPTX": 12, "Report.docx": 1, "Budget.xlsx": 4}
+    counts = {
+        "Lecture.pdf": 3,
+        "Talk.PPTX": 12,
+        "Report.docx": 1,
+        "Budget.xlsx": 4,
+        "Novel.epub": 9,
+    }
     store.update_files(
         "j1",
         [
@@ -158,10 +164,10 @@ def test_stats_count_pages_slides_and_sheets_apart(tmp_path: Path) -> None:
         ],
     )
     stats = store.stats()
-    assert (stats.converted, stats.pages_converted, stats.slides_converted) == (4, 3, 12)
-    assert stats.sheets_converted == 4
+    assert (stats.converted, stats.pages_converted, stats.slides_converted) == (5, 3, 12)
+    assert (stats.sheets_converted, stats.sections_converted) == (4, 9)
     summary = summary_of(store.files("j1"))
-    assert (summary.pages, summary.slides, summary.sheets) == (3, 12, 4)
+    assert (summary.pages, summary.slides, summary.sheets, summary.sections) == (3, 12, 4, 9)
     store.close()
 
 

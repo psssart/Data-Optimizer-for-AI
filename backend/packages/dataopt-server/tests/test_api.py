@@ -16,7 +16,15 @@ from fastapi.testclient import TestClient
 
 from dataopt.core.ai import CompressTask, ScriptedProvider, run_ai_task
 from dataopt.core.results import result_dir
-from dataopt.core.testing import Sheet, Slide, build_pdf, build_pptx, build_xlsx, openai_stub
+from dataopt.core.testing import (
+    Sheet,
+    Slide,
+    build_epub,
+    build_pdf,
+    build_pptx,
+    build_xlsx,
+    openai_stub,
+)
 from dataopt.core.tokens import TOKENIZERS, TokenizerManager
 from dataopt.server.api import (
     API_PREFIX,
@@ -189,6 +197,8 @@ def test_formats(client: TestClient) -> None:
     assert (by_id["docx"]["unit"], by_id["docx"]["previewable"]) == ("document", True)
     assert by_id["html"]["extensions"] == [".html", ".htm", ".xhtml"]
     assert (by_id["html"]["unit"], by_id["html"]["previewable"]) == ("document", True)
+    assert by_id["epub"]["extensions"] == [".epub"]
+    assert (by_id["epub"]["unit"], by_id["epub"]["previewable"]) == ("section", True)
     assert by_id["xlsx"]["extensions"] == [".xlsx", ".xlsm"]
     assert by_id["xlsx"]["media_type"] == XLSX_TYPE
     assert (by_id["xlsx"]["unit"], by_id["xlsx"]["previewable"]) == ("sheet", True)
@@ -603,6 +613,8 @@ def test_presentation_results(client: TestClient, tmp_path: Path) -> None:
     assert sheets.status_code == 422 and sheets.json()["error"]["code"] == "not_a_workbook"
     page = client.get(f"{API_PREFIX}/results/source/page", params=query)
     assert page.status_code == 422 and page.json()["error"]["code"] == "not_a_web_page"
+    book = client.get(f"{API_PREFIX}/results/source/sections", params=query)
+    assert book.status_code == 422 and book.json()["error"]["code"] == "not_a_book"
 
 
 def test_web_page_source(client: TestClient, tmp_path: Path) -> None:
@@ -623,6 +635,30 @@ def test_web_page_source(client: TestClient, tmp_path: Path) -> None:
 
     (source / "Page.html").write_bytes(b"\0\1\2")
     broken = client.get(f"{API_PREFIX}/results/source/page", params=query)
+    assert broken.status_code == 422 and broken.json()["error"]["code"] == "source_invalid"
+
+
+def test_book_source_sections(client: TestClient, tmp_path: Path) -> None:
+    source = tmp_path / "books"
+    source.mkdir()
+    chapters = ["<h1>One</h1><p onclick='x()'>Text</p>", "<h1>Two</h1>"]
+    (source / "Novel.epub").write_bytes(build_epub(chapters))
+    assert _wait(client, _submit(client, source).json()["id"])["status"] == "completed"
+    query: dict[str, str | int] = {"output": str(tmp_path / "out"), "file": "Novel.epub"}
+    listed = client.get(f"{API_PREFIX}/results/source/sections", params=query)
+    assert listed.status_code == 200, listed.text
+    assert [(s["number"], s["title"]) for s in listed.json()] == [(1, "One"), (2, "Two")]
+
+    url = f"{API_PREFIX}/results/source/section"
+    shown = client.get(url, params={**query, "section": 1})
+    assert shown.status_code == 200, shown.text
+    assert "<h1>One</h1><p>Text</p></body>" in shown.json()["html"]
+    beyond = client.get(url, params={**query, "section": 3})
+    assert beyond.status_code == 404 and beyond.json()["error"]["code"] == "section_not_found"
+    assert client.get(url, params={**query, "section": 0}).status_code == 422
+
+    (source / "Novel.epub").write_bytes(b"not a zip")
+    broken = client.get(f"{API_PREFIX}/results/source/sections", params=query)
     assert broken.status_code == 422 and broken.json()["error"]["code"] == "source_invalid"
 
 

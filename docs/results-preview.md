@@ -12,6 +12,8 @@ converted by the CLI preview the same way. Every path from the client is relativ
 | `GET /results/source?output&file` | The source document named by the job report, as its format's media type (404 `source_unknown` or `source_missing`). |
 | `GET /results/source/sheets?output&file` | A workbook source's sheets as grids of displayed cells, capped in rows and columns (see [formats/xlsx.md](formats/xlsx.md#preview)); 422 `not_a_workbook` or `source_invalid`, and the 404s of `/results/source`. |
 | `GET /results/source/page?output&file` | A web page source as one safe document for a sandboxed frame, with the number of images left out, and its HTML as text (see [formats/html.md](formats/html.md#preview)); 422 `not_a_web_page` or `source_invalid`, and the 404s of `/results/source`. |
+| `GET /results/source/sections?output&file` | A book source's sections: number, first heading, whether auxiliary, why unreadable (see [formats/epub.md](formats/epub.md#preview)); 422 `not_a_book` or `source_invalid`, and the 404s of `/results/source`. |
+| `GET /results/source/section?output&file&section` | One section of a book, as `/results/source/page` gives a web page; also 404 `section_not_found`. |
 | `GET /results/asset?output&file&path` | An image linked from raw Markdown (png, jpg, gif, webp; no SVG), only from inside that file's raw directory. |
 | `GET /results/quality?output&file` | The stored quality report of one file (404 `not_checked` when it has none). |
 | `POST /results/quality?output&file` | Runs the quality checks again on the stored raw output, stores and returns the new `quality.json`. |
@@ -24,13 +26,15 @@ the full report.
 
 - Segments (`dataopt.core.segments`, also used by quality checks) split `raw.md` at line starts where a block of a new page begins (blocks from
   `document.json` matched by their text). Joined in order they are `raw.md` exactly; text before
-  the first located block has `page: null`. Hidden blocks (left out by the engine) are counted.
+  the first located block has `page: null`. A match far ahead counts only if the blocks after it are
+  not found before it, so a repeated phrase does not skip pages. Hidden blocks (left out by the engine) are counted.
 - Preview screen (`src/screens/PreviewScreen.tsx`, lazily loaded so pdf.js stays out of the main
   bundle): `PdfView` draws only pages near the viewport, `MarkdownView` renders each segment
   (GFM, KaTeX math, engine HTML through `rehype-sanitize`; links never navigate) or shows the
   source. The pane the user scrolls drives the other one; page markers jump the PDF to a page.
   A workbook is drawn by `SheetView` from `/results/source/sheets`, its sheet tabs synced with
-  the Markdown like pages (see [formats/xlsx.md](formats/xlsx.md#preview)). A Word document is
+  the Markdown like pages (see [formats/xlsx.md](formats/xlsx.md#preview)), and a book section by
+  section by `BookView` (see [formats/epub.md](formats/epub.md#preview)). A Word document is
   drawn by `DocxView` (see [formats/docx.md](formats/docx.md#preview)), without synced scrolling, and so is a
   web page, by `PageView` (see [formats/html.md](formats/html.md#preview)). The viewer is picked by the format's media type, for formats the
   backend marks `previewable`; others show the Markdown alone.

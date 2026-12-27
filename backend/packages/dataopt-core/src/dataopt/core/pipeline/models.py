@@ -159,6 +159,8 @@ class JobSummary(BaseModel):
     """Slides of converted presentations. Word documents have no numbered units."""
     sheets: int = 0
     """Sheets of converted workbooks."""
+    sections: int = 0
+    """Sections of converted books."""
 
     @classmethod
     def of(cls, files: list[FileResult]) -> JobSummary:
@@ -176,11 +178,12 @@ class JobSummary(BaseModel):
             pages=units.pages,
             slides=units.slides,
             sheets=units.sheets,
+            sections=units.sections,
         )
 
 
 def converted_units(results: list[FileResult]) -> UnitTotals:
-    """Pages, slides and sheets of the converted files."""
+    """Pages, slides, sheets and sections of the converted files."""
     return UnitTotals.of(
         (unit_of(r.relative_path), r.page_count)
         for r in results

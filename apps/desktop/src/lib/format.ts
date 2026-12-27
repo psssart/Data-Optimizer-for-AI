@@ -32,15 +32,16 @@ export function unitCount(count: number, unit: PageUnit): string | null {
 }
 
 /**
- * Pages, slides and sheets of many files: `12 pages, 30 slides, 4 sheets`, leaving out a
+ * Pages, slides, sheets and sections of many files: `12 pages, 30 slides`, leaving out a
  * kind there is none of (`0 pages` when there is none of any). Word documents have no
  * numbered units.
  */
-export function unitTotals(pages: number, slides: number, sheets = 0): string {
+export function unitTotals(pages: number, slides: number, sheets = 0, sections = 0): string {
   const counts: [number, string][] = [
     [pages, "page"],
     [slides, "slide"],
     [sheets, "sheet"],
+    [sections, "section"],
   ];
   const parts = counts.filter(([count]) => count > 0).map(([count, noun]) => plural(count, noun));
   return parts.length > 0 ? parts.join(", ") : plural(0, "page");

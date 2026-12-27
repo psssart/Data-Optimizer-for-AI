@@ -28,7 +28,8 @@ The text a browser shows, in reading order, as one unit. It is exact and has no 
 | Tables | A line per row, cells separated by a tab. A spanning cell is read once. A table that only arranges the page (`role="presentation"`, one cell, or holding headings, `<pre>` or other tables) is read as blocks. |
 | `<pre>` | Its lines, with their spaces, as monospace, so code can be checked. Inline `code` is ordinary text. |
 | `<details>`, `hidden="until-found"` | Kept: collapsed text is content. |
-| MathML, SVG | The formula's characters without annotations; the text of a drawing. A formula saved twice, as MathML and as drawn (KaTeX, MathJax, Wikipedia), is read once. |
+| MathML, SVG | The formula's characters without annotations, with a space between parts its layout sets apart (a fraction's, scripts, matrix cells): 2/15 is `2 15`; the text of a drawing. A formula saved twice, as MathML and as drawn (KaTeX, MathJax, Wikipedia), is read once. |
+| Readings above characters (`<ruby>`) | In brackets after them, as browsers without ruby show them: `山路(やまみち)`. The cleaned copy has the same. |
 | Labels and buttons | Kept. Values of fields and lists to choose from are left out. |
 | Never shown: `<title>`, scripts, styles, `<noscript>`, `<template>`, fallbacks of frames and media | Left out. The title and the author, description, keywords and generator `<meta>` tags become metadata. |
 | Image `alt` text | Left out; engines may write it. |
@@ -73,11 +74,17 @@ is in the work directory while the engine runs and removed afterwards:
   `..`, network paths and symbolic links that lead out are refused before the file is touched.
   Nothing is downloaded. What is left out is reported: `images_remote`, `images_outside_folder`,
   `images_not_found`, `images_unsupported`, `images_too_large`.
-- **Marks:** a unique word stands for each formula with TeX and for listings, and the adapter puts
+- **Marks:** a unique word stands for each formula and for listings, and the adapter puts
   the content back into the Markdown (`Marks.restore`). Docling can't read MathML, would escape the
   TeX, and joins the lines of code in list items, so it gets marks for those listings; Marker gets
-  them for all, as it loses lines and indentation of drawn code. A mark the engine drops gives a
+  them for all, as it loses lines and indentation of drawn code, and for images, which it can take
+  for scans. A mark the engine drops gives a
   `content_not_in_markdown` warning.
+- **Formulas** behind marks are the page's own TeX or, without one, LaTeX made from the MathML
+  (`dataopt.engine_sdk.mathml`): fractions, roots, scripts, limits, accents, matrices, fences. Symbols
+  and Greek letters stay the characters they are, an unknown element is written as its content, and
+  spacing is dropped. In a row of a Markdown table, `|` becomes `\vert`. MinerU gets the MathML and
+  writes LaTeX itself.
 
 ## Engines
 

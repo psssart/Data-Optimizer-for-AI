@@ -39,6 +39,7 @@ function job(id: string, status: JobStatus = "queued"): Job {
       pages: 0,
       slides: 0,
       sheets: 0,
+      sections: 0,
     },
   };
 }

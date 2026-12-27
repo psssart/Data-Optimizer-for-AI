@@ -7,6 +7,7 @@ import pytest
 
 from dataopt.core.testing import (
     Cell,
+    Chapter,
     Para,
     Raw,
     Sheet,
@@ -14,6 +15,7 @@ from dataopt.core.testing import (
     Table,
     TextBox,
     build_docx,
+    build_epub,
     build_pdf,
     build_pptx,
     build_xlsx,
@@ -177,6 +179,21 @@ def test_not_a_presentation(tmp_path: Path) -> None:
     with pytest.raises(EngineError) as failed:
         FakeEngine().convert(request, ConversionContext(workdir=request.workdir))
     assert failed.value.code == ErrorCode.UNSUPPORTED_DOCUMENT
+
+
+def test_converts_a_book_section_by_section(tmp_path: Path) -> None:
+    path = tmp_path / "book.epub"
+    path.write_bytes(
+        build_epub(["<h1>One</h1><p>a</p>", Chapter("", in_archive=False), "<p>b</p>"])
+    )
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    request = ConvertRequest(input_path=path, workdir=workdir, source_format="epub")
+    context = ConversionContext(workdir=workdir, report_progress=lambda c, t, m: None)
+    document = FakeEngine().convert(request, context)
+    assert document.page_count == 3
+    assert [(b.page, b.text) for b in document.blocks] == [(1, "# One"), (1, "a"), (3, "b")]
+    assert [(w.code, w.page) for w in document.warnings] == [("empty_section", 2)]
 
 
 def test_converts_a_web_page_as_one_page(tmp_path: Path) -> None:
@@ -350,7 +367,7 @@ def test_not_a_workbook(tmp_path: Path, data: bytes) -> None:
 def test_info() -> None:
     info = FakeEngine().get_info()
     assert info.id == "fake" and info.available
-    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html")
+    assert info.capabilities.formats == ("pdf", "pptx", "docx", "xlsx", "html", "epub")
     alt = AltFakeEngine().get_info()
     assert alt.id == "fake-alt" and alt.capabilities.formats == ("pdf",)
 

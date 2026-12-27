@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from dataopt.core.html_inspection import MAX_BYTES
 from dataopt.engine_sdk import webpage
 from dataopt.engine_sdk.webpage import Element
-from dataopt.engine_sdk.webpage_copy import PageImages
+from dataopt.engine_sdk.webpage_copy import ImageSource, PageImages
 
 MAX_SOURCE_CHARS = 2_000_000
 """More would only slow the preview down: it is mostly pictures written into the page."""
@@ -86,7 +86,7 @@ _ATTRIBUTE = re.compile(r"[a-z_][a-z0-9_:.-]*")
 
 
 class PagePreview(BaseModel):
-    """An HTML page to show in a sandboxed frame."""
+    """An HTML page, or a section of a book, to show in a sandboxed frame."""
 
     html: str
     """The whole document, for the frame's ``srcdoc``. It fetches nothing."""
@@ -113,7 +113,12 @@ def page_preview(path: Path) -> PagePreview:
         raise PageUnreadable("Not an HTML page: the file holds binary data.")
     xml = path.suffix.lower() == ".xhtml" or webpage.is_xml(text)
     root = webpage.parse(text, xml=xml)
-    images = PageImages(path.parent, root)
+    return safe_page(root, PageImages(path.parent, root), text)
+
+
+def safe_page(root: Element, images: ImageSource, source: str) -> PagePreview:
+    """The page of a tree, written anew without what runs, loads or leads away. ``source``: the
+    text it was read from."""
     parts = [
         '<!DOCTYPE html><html><head><meta charset="utf-8">'
         f'<meta http-equiv="Content-Security-Policy" content="{html.escape(POLICY)}">'
@@ -124,12 +129,12 @@ def page_preview(path: Path) -> PagePreview:
     return PagePreview(
         html="".join(parts),
         images_left_out=images.problems.total(),
-        source=text[:MAX_SOURCE_CHARS],
-        source_truncated=len(text) > MAX_SOURCE_CHARS,
+        source=source[:MAX_SOURCE_CHARS],
+        source_truncated=len(source) > MAX_SOURCE_CHARS,
     )
 
 
-def _write(element: Element, images: PageImages, parts: list[str]) -> None:
+def _write(element: Element, images: ImageSource, parts: list[str]) -> None:
     for child in element.children:
         if isinstance(child, str):
             parts.append(html.escape(child, quote=False))
@@ -149,7 +154,7 @@ def _write(element: Element, images: PageImages, parts: list[str]) -> None:
             _write(child, images, parts)  # broken markup: its text is still shown
 
 
-def _attributes(element: Element, images: PageImages) -> str:
+def _attributes(element: Element, images: ImageSource) -> str:
     kept = {
         name: value
         for name, value in element.attrs.items()

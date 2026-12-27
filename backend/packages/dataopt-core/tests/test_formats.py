@@ -6,6 +6,7 @@ import pytest
 
 from dataopt.core.formats import (
     DOCX,
+    EPUB,
     FORMATS,
     HTML,
     PDF,
@@ -29,6 +30,7 @@ def test_registry_is_consistent() -> None:
     assert FORMATS["docx"] is DOCX
     assert FORMATS["xlsx"] is XLSX
     assert FORMATS["html"] is HTML
+    assert FORMATS["epub"] is EPUB
     seen: set[str] = set()
     for fmt in FORMATS.values():
         assert fmt.extensions, fmt.id
@@ -46,6 +48,8 @@ def test_registry_is_consistent() -> None:
     assert XLSX.previewable
     assert HTML.unit is PageUnit.DOCUMENT
     assert HTML.previewable
+    assert EPUB.unit is PageUnit.SECTION
+    assert EPUB.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:
@@ -73,6 +77,8 @@ def test_only_a_whole_document_unit_is_not_numbered() -> None:
         ("index.html", "html"),
         ("ch1.xhtml", "html"),
         ("page.mhtml", None),
+        ("Novel.EPUB", "epub"),
+        ("novel.mobi", None),
     ],
 )
 def test_format_of(name: str, expected: str | None) -> None:
@@ -178,3 +184,5 @@ def test_unit_totals_count_sheets_apart() -> None:
     assert totals == UnitTotals(pages=2, sheets=5)
     assert totals.describe() == "2 pages, 5 sheets"
     assert UnitTotals(slides=3, sheets=1).describe() == "3 slides, 1 sheet"
+    books = UnitTotals.of([(PageUnit.SECTION, 24), (PageUnit.SECTION, 1)])
+    assert books == UnitTotals(sections=25) and books.describe() == "25 sections"

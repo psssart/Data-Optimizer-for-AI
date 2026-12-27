@@ -118,6 +118,8 @@ class JobStats(BaseModel):
     """Slides of converted presentations. Word documents have no numbered units."""
     sheets_converted: int = 0
     """Sheets of converted workbooks."""
+    sections_converted: int = 0
+    """Sections of converted books."""
     tokens: list[TokenTotals] = []
     """Converted files with token estimates, per tokenizer (counts by different
     tokenizers cannot be added up). Most files first."""
@@ -141,6 +143,7 @@ def summary_of(files: list[JobFile]) -> JobSummary:
         pages=units.pages,
         slides=units.slides,
         sheets=units.sheets,
+        sections=units.sections,
     )
 
 

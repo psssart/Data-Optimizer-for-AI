@@ -33,14 +33,16 @@ no API key, no uploads.
 **Conversion**
 - Converts a whole folder tree at once and mirrors its structure: `Math/Calculus.pdf` becomes
   `Math/Calculus.md`.
-- Reads **PDF**, **PowerPoint (`.pptx`)**, **Word (`.docx`)**, **Excel (`.xlsx`, `.xlsm`)**
-  and **web pages (`.html`, `.htm`, `.xhtml`)**.
+- Reads **PDF**, **PowerPoint (`.pptx`)**, **Word (`.docx`)**, **Excel (`.xlsx`, `.xlsm`)**,
+  **web pages (`.html`, `.htm`, `.xhtml`)** and **e-books (`.epub`)**.
   Presentations come out slide by slide, with speaker notes and hidden slides included. A Word
   document is read as a whole, footnotes and endnotes included; tracked changes are read as
   accepted and flagged. A workbook comes out sheet by sheet, cells as Excel shows them; hidden
   sheets, rows and columns are included and flagged.
   Web pages come out without their menus and hidden text, and nothing is downloaded: images are
   kept if they are in the page or its folder.
+  Books come out section by section, with their notes and images and without the table of contents.
+  Copy-protected (DRM) books can't be converted.
 - Three interchangeable engines, installed from inside the app only when you need them. Run the
   same file through two engines and keep both results side by side as `Name.md` and
   `Name (marker).md`.
@@ -54,11 +56,12 @@ no API key, no uploads.
 
 **Quality assurance**
 - Every conversion is checked against the source's own text (a PDF's text layer, a slide's
-  text and notes, a Word document's text and notes) for text coverage, numbers, formulas, tables and code listings.
-- Each finding links to its source page or slide. Uncertain results are flagged for you to review, never
+  text and notes, a Word document's text and notes, a book's sections) for text coverage, numbers, formulas, tables and code listings.
+- Each finding links to its source page, slide or section. Uncertain results are flagged for you to review, never
   silently "fixed".
 - A side-by-side preview shows the PDF and the Markdown, scrolled in sync by page, a workbook's
-  sheets as cell grids in sync by sheet, and a Word document laid out next to its Markdown.
+  sheets as cell grids in sync by sheet, a book section by section, and a Word document or web page
+  laid out next to its Markdown.
   Presentations are previewed as Markdown, split by slide.
 - Quality reports for a whole output folder, exportable as Markdown or JSON.
 
@@ -109,16 +112,17 @@ separately, from **Conversion Settings** in the app, when you first need them.
 - **GPU (optional):** an NVIDIA GPU with CUDA makes conversion much faster. Docling is usable on a
   CPU; MinerU and Marker are slow without a GPU.
 - **Internet:** only to download engines, models and tokenizers. Conversion itself works offline.
-- **PowerPoint and Word with Marker:** Marker reads presentations and Word documents by laying
-  them out with WeasyPrint, which needs the [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
+- **Every format but PDF with Marker:** Marker reads presentations, Word documents, workbooks, web
+  pages and books by laying them out with WeasyPrint, which needs the [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
   library. Linux has it; on macOS run `brew install pango`, and on Windows install it through
-  MSYS2 or the GTK runtime. Docling and MinerU read both without it, and without models.
+  MSYS2 or the GTK runtime. It also needs a font for the script of the text, such as Noto Sans CJK
+  for Japanese, and refuses long books and web pages. Docling and MinerU read all of these without it, and without models.
 
 ## Quick start
 
 1. Open the app, go to **Conversion Settings** and install an engine. **Docling** is a good first
    choice if you don't have a GPU.
-2. On the **Convert** screen, pick (or drag in) a folder of PDFs, presentations or Word documents and an output folder.
+2. On the **Convert** screen, pick (or drag in) a folder of documents and an output folder.
 3. Choose a profile and, if you like, an optimization mode, then start the conversion.
 4. Open any finished file in **Preview** to compare it with the source, or check the
    **Quality Report** to see which files need a closer look.
@@ -196,9 +200,8 @@ packaging/      release build scripts
 ## Roadmap
 
 Version 0.1 focused on **PDF → Markdown**; PowerPoint (`.pptx`), Word (`.docx`), Excel
-(`.xlsx`) and HTML have been added since. Planned next:
+(`.xlsx`), HTML and EPUB have been added since. Planned next:
 
-- More input formats: EPUB
 - Drawing presentations next to their Markdown in Preview
 - Signed installers, Intel macOS and Linux ARM builds
 - More AI-assisted tasks, such as semantic deduplication

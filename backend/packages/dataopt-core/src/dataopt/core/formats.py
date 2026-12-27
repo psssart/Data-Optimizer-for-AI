@@ -18,6 +18,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from dataopt.core.docx_inspection import inspect_docx
+from dataopt.core.epub_inspection import inspect_epub
 from dataopt.core.html_inspection import inspect_html
 from dataopt.core.inspection import (
     DEFAULT_MIN_CHARS_PER_PAGE,
@@ -37,6 +38,8 @@ class PageUnit(StrEnum):
     SLIDE = "slide"
     SHEET = "sheet"
     """A worksheet of a spreadsheet workbook."""
+    SECTION = "section"
+    """A file of a book's reading order, usually a chapter."""
     DOCUMENT = "document"
     """The whole file is one unit (page 1): a format without stored pages, such as a
     word-processor document, whose page breaks exist only once an application lays it out."""
@@ -92,7 +95,8 @@ class FormatInfo(BaseModel):
     """Lower-case, with the dot; the first one the usual."""
     media_type: str
     unit: PageUnit
-    """What the format's units are called: ``page``, ``slide`` or ``document``."""
+    """What the format's units are called: ``page``, ``slide``, ``sheet``, ``section`` or
+    ``document``."""
     previewable: bool
     """The desktop app can draw the source next to its Markdown."""
 
@@ -147,7 +151,17 @@ HTML = SourceFormat(
     inspect=inspect_html,
 )
 
-FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX, XLSX, HTML]}
+EPUB = SourceFormat(
+    id="epub",
+    name="EPUB",
+    extensions=(".epub",),
+    media_type="application/epub+zip",
+    unit=PageUnit.SECTION,
+    previewable=True,
+    inspect=inspect_epub,
+)
+
+FORMATS: dict[str, SourceFormat] = {fmt.id: fmt for fmt in [PDF, PPTX, DOCX, XLSX, HTML, EPUB]}
 
 
 def supported_extensions(formats: Iterable[SourceFormat] | None = None) -> frozenset[str]:
@@ -179,6 +193,7 @@ class UnitTotals:
     pages: int = 0
     slides: int = 0
     sheets: int = 0
+    sections: int = 0
 
     @classmethod
     def of(cls, counts: Iterable[tuple[PageUnit, int | None]]) -> UnitTotals:
@@ -190,17 +205,23 @@ class UnitTotals:
             pages=totals[PageUnit.PAGE],
             slides=totals[PageUnit.SLIDE],
             sheets=totals[PageUnit.SHEET],
+            sections=totals[PageUnit.SECTION],
         )
 
     def describe(self) -> str:
         """``12 pages, 30 slides, 4 sheets``, leaving out a kind there is none of
         (``0 pages`` when there is none of any)."""
-        counts = ((self.pages, "page"), (self.slides, "slide"), (self.sheets, "sheet"))
+        counts = (
+            (self.pages, "page"),
+            (self.slides, "slide"),
+            (self.sheets, "sheet"),
+            (self.sections, "section"),
+        )
         parts = [_plural(number, noun) for number, noun in counts if number]
         return ", ".join(parts) or _plural(0, "page")
 
 
-_TOTALED = (PageUnit.PAGE, PageUnit.SLIDE, PageUnit.SHEET)
+_TOTALED = (PageUnit.PAGE, PageUnit.SLIDE, PageUnit.SHEET, PageUnit.SECTION)
 
 
 def _plural(number: int, noun: str) -> str:

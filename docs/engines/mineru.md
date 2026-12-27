@@ -112,3 +112,10 @@ models. The adapter hooks its choice of the main content (`select_auto_content`)
 is read; a MinerU without that function fails with `engine_unavailable`. The `<a id>` line MinerU
 writes before each heading is left out, since nothing links to it. The page is one unit, every block
 on page 1. MinerU never fetches images; remote ones stay links when images are files.
+
+## EPUB books
+
+Each section goes through the HTML reader as a page of its own, from the
+[cleaned copy](../formats/epub.md#the-cleaned-copy). The adapter gives MinerU's page the section's
+number, which MinerU also names pictures after. MinerU's own EPUB reader is not used, so that what is
+content is decided in one place.

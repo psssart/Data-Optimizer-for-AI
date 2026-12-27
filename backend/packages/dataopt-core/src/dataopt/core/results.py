@@ -22,7 +22,14 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from dataopt.core.formats import HTML, XLSX, PageUnit, format_of
+from dataopt.core.epub_preview import (
+    BookSection,
+    BookUnreadable,
+    NoSuchSection,
+    book_sections,
+    section_preview,
+)
+from dataopt.core.formats import EPUB, HTML, XLSX, PageUnit, format_of
 from dataopt.core.html_preview import PagePreview, PageUnreadable, page_preview
 from dataopt.core.inspection import file_sha256
 from dataopt.core.optimize import (
@@ -84,7 +91,7 @@ class ResultSummary(BaseModel):
     """The id of the source's format (``GET /formats``), from its extension; ``None`` when
     no registered format has that extension any more."""
     unit: PageUnit = PageUnit.PAGE
-    """What ``page_count`` and the blocks' ``page`` count: pages, slides or sheets."""
+    """What ``page_count`` and the blocks' ``page`` count: pages, slides, sheets or sections."""
     variant: str | None = None
     """The engine id of ``Name (engine).md``, a conversion kept next to another engine's;
     ``None`` for ``Name.md``. A result is named by its source path and variant."""
@@ -417,6 +424,44 @@ def source_page(
         return page_preview(source)
     except PageUnreadable as exc:
         raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
+
+
+def source_sections(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None = None
+) -> list[BookSection]:
+    """The sections of a converted book's source, to choose from in the preview."""
+    source = _source_book(data_dir, output_root, relative_path, variant)
+    try:
+        return book_sections(source)
+    except BookUnreadable as exc:
+        raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
+
+
+def source_section(
+    data_dir: Path,
+    output_root: Path,
+    relative_path: str,
+    section: int,
+    variant: str | None = None,
+) -> PagePreview:
+    """A section of a converted book's source, made safe to show (``section_preview``)."""
+    source = _source_book(data_dir, output_root, relative_path, variant)
+    try:
+        return section_preview(source, section)
+    except NoSuchSection as exc:
+        raise ResultError("section_not_found", f"{source.name}: {exc}") from exc
+    except BookUnreadable as exc:
+        raise ResultError("source_invalid", f"{source.name}: {exc}") from exc
+
+
+def _source_book(
+    data_dir: Path, output_root: Path, relative_path: str, variant: str | None
+) -> Path:
+    source, _ = source_document(data_dir, output_root, relative_path, variant)
+    fmt = format_of(source.name)
+    if fmt is None or fmt.id != EPUB.id:
+        raise ResultError("not_a_book", f"{source.name} is not an EPUB book.")
+    return source
 
 
 IMAGE_TYPES: dict[str, str] = {

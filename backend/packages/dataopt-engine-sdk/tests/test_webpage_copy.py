@@ -185,13 +185,23 @@ def test_marks_are_replaced_with_formulas_and_code(tmp_path: Path) -> None:
     page, body = _copied(tmp_path, html, marks="in_items")
     word = page.marks.word
     assert word not in html
-    assert f"dataoptmark y {word}f0x" in body and f"Run {word}c0x then" in body
+    assert f"dataoptmark {word}f0x {word}f1x" in body and f"Run {word}c0x then" in body
     assert "<pre><code>top</code></pre>" in body
-    markdown = f"y {word}f0x\n\n1. Run {word}c0x then\n    - {word}c1x"
+    markdown = f"{word}f0x {word}f1x\n\n1. Run {word}c0x then\n    - {word}c1x"
     assert page.marks.restore(markdown) == (
-        "y $$x_1$$\n\n1. Run\n\n   ```sh\n   a\n     b\n   ```\n\n   then\n"
+        "$y$ $$x_1$$\n\n1. Run\n\n   ```sh\n   a\n     b\n   ```\n\n   then\n"
         "    - ````\n      ```\n      ````"
     )
+
+
+def test_formulas_without_tex_are_written_as_latex(tmp_path: Path) -> None:
+    html = "<p><math><mfrac><mn>2</mn><mn>15</mn></mfrac></math></p>"
+    html += "<table><tr><td>n<td>v<tr><td>1<td><math><mo>|</mo><mi>x</mi><mo>|</mo></math></table>"
+    page, _ = _copied(tmp_path, html, marks="in_items")
+    word = page.marks.word
+    assert page.marks.restore(f"{word}f0x {word}f1x") == r"$\frac{2}{15}$ $|x|$"
+    # A "|" would end the cell.
+    assert page.marks.restore(f"| 1 | {word}f1x |") == r"| 1 | $\vert x\vert $ |"
 
 
 def test_marks_without_content_change_nothing(tmp_path: Path) -> None:
@@ -216,7 +226,7 @@ def test_lost_marks_are_reported(tmp_path: Path) -> None:
     assert page.marks.missing_from(body) == []
     [warning] = page.marks.missing_from("nothing")
     assert warning.code == "content_not_in_markdown"
-    assert "2 code listings and 1 formula of" in warning.message
+    assert "2 code listings and 1 formula out" in warning.message
 
 
 def test_controls_become_plain_elements(tmp_path: Path) -> None:
