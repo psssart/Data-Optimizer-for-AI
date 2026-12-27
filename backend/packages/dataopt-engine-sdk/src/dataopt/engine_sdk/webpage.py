@@ -164,24 +164,25 @@ class Element:
         return "".join(parts)
 
 
-def _tags(names: str) -> frozenset[str]:
+def tags(names: str) -> frozenset[str]:
+    """The names in a string, separated by spaces."""
     return frozenset(names.split())
 
 
-VOID = _tags(
+VOID = tags(
     "area base basefont bgsound br col embed frame hr img input keygen link meta param "
     "source track wbr"
 )
-_HEAD = _tags("base basefont bgsound link meta noframes noscript script style template title")
+_HEAD = tags("base basefont bgsound link meta noframes noscript script style template title")
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-BLOCKS = _HEADINGS | _tags(
+BLOCKS = _HEADINGS | tags(
     "address article aside blockquote caption center dd details dialog dir div dl dt "
     "fieldset figcaption figure footer form header hgroup hr legend li listing main menu "
     "nav ol p plaintext pre search section summary table tbody td text tfoot th thead tr "
     "ul xmp"
 )
 """Elements browsers set on lines of their own (``text`` is SVG's)."""
-_CLOSES_P = BLOCKS - _tags("caption tbody td text tfoot th thead tr legend")
+_CLOSES_P = BLOCKS - tags("caption tbody td text tfoot th thead tr legend")
 _CELL = frozenset({"td", "th", "caption"})
 _TABLE_PARTS = frozenset({"thead", "tbody", "tfoot"})
 _IN_TABLE = _CELL | _TABLE_PARTS | {"tr", "table"}
@@ -344,7 +345,7 @@ def title(root: Element) -> str | None:
 
 # --- what is not content -----------------------------------------------------------
 
-NOT_SHOWN = _tags(
+NOT_SHOWN = tags(
     "annotation annotation-xml audio canvas datalist defs desc head iframe metadata "
     "noembed noframes noscript object rp script style symbol template title video"
 )
@@ -683,17 +684,57 @@ def arranges_page(table: Element) -> bool:
 
 
 def math_text(math: Element) -> str:
-    """A formula's characters as written, without its layout."""
-    parts = []
-    stack = [math]
+    """A formula's characters as written. Parts its layout sets apart (a fraction's, scripts,
+    a table's cells, words) have a space between them, so ``2/15`` is not ``215``."""
+    parts: list[str] = []
+    stack: list[Element | str] = [math]
     while stack:
-        element = stack.pop()
-        if element.tag in _MATH_TOKENS:
-            parts.append(_SPACES.sub(" ", element.text()).strip(" "))
-        else:
-            stack.extend(
-                c
-                for c in reversed(element.children)
-                if isinstance(c, Element) and c.tag not in NOT_SHOWN
-            )
-    return "".join(parts)
+        node = stack.pop()
+        if isinstance(node, str):
+            parts.append(node)
+        elif node.tag in _MATH_TOKENS:
+            text = _SPACES.sub(" ", node.text()).strip(" ")
+            word = node.tag in ("ms", "mtext") or (len(text) > 1 and text.isalpha())
+            parts.append(f" {text} " if word else text)
+        elif node.tag == "mspace":
+            parts.append(" " if wide_space(node) else "")
+        elif node.tag != "mphantom":
+            children: list[Element | str] = [
+                c for c in node.children if isinstance(c, Element) and c.tag not in NOT_SHOWN
+            ]
+            if node.tag == "mfenced":
+                opening, closing, separators = fence(node)
+                spaced: list[Element | str] = []
+                for index, child in enumerate(children):
+                    if index:
+                        last = min(index, len(separators)) - 1
+                        spaced.append(f"{separators[last]} " if separators else " ")
+                    spaced.append(child)
+                children = [opening, *spaced, closing]
+            elif node.tag == "msqrt":
+                children = [" ", *children, " "]
+            elif node.tag in _SET_APART:
+                children = [" ", *(part for child in children for part in (child, " "))]
+            stack.extend(reversed(children))
+    return _SPACES.sub(" ", "".join(parts)).strip(" ")
+
+
+_SET_APART = tags(
+    "mfrac mlabeledtr mmultiscripts mover mroot msub msubsup msup mtable mtr munder munderover"
+)
+"""Elements of a formula whose parts don't stand in a line."""
+_WIDTH = re.compile(r"\s*(\d*\.?\d+)\s*em\s*")
+
+
+def wide_space(space: Element) -> bool:
+    """An ``mspace`` that separates, not one that only adjusts a formula's look."""
+    width = _WIDTH.fullmatch(space.attrs.get("width", ""))
+    return width is not None and float(width.group(1)) >= 0.5
+
+
+def fence(element: Element) -> tuple[str, str, str]:
+    """What an ``mfenced`` draws: before, after, and between its parts (one character each,
+    the last one repeated)."""
+    attrs = element.attrs
+    separators = "".join(attrs.get("separators", ",").split())
+    return attrs.get("open", "(").strip(), attrs.get("close", ")").strip(), separators

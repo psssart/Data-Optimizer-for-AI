@@ -24,11 +24,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from dataopt.engine_sdk import webpage
+from dataopt.engine_sdk.mathml import to_tex
 from dataopt.engine_sdk.models import EngineWarning
 from dataopt.engine_sdk.webpage import Element
 
@@ -149,13 +151,17 @@ class Marks:
         lines = []
         for line in markdown.split("\n"):
             if self.word in line:
-                line = re.sub(
-                    rf"{self.word}f\d+x", lambda m: self.formulas.get(m.group(), m.group()), line
-                )
+                in_table = line.lstrip().startswith("|")
+                line = re.sub(rf"{self.word}f\d+x", partial(self._formula, in_table=in_table), line)
                 lines.extend(self._with_listings(line))
             else:
                 lines.append(line)
         return "\n".join(lines)
+
+    def _formula(self, mark: re.Match[str], *, in_table: bool) -> str:
+        tex = self.formulas.get(mark.group(), mark.group())
+        # In a table's row, a "|" would end the cell.
+        return tex.replace("\\|", "\\Vert ").replace("|", "\\vert ") if in_table else tex
 
     def missing_from(self, markdown: str) -> list[EngineWarning]:
         """A warning when the engine left marks out of its Markdown: their content is lost."""
@@ -214,7 +220,7 @@ def cleaned_copy(
     ``images``: embed local images and report the others. ``remote_links``: keep the address
     of an image on the web, for an engine that links it and never fetches.
     ``marks``: for an engine that can't read MathML and spoils code, write marks for formulas
-    and for this code (see ``Marks``); a formula without TeX becomes its characters.
+    and for this code (see ``Marks``); a formula without TeX is written as LaTeX (``mathml``).
     Raises ``OSError`` when the page can't be read."""
     text = webpage.decode(source.read_bytes()).text
     xml = source.suffix.lower() == ".xhtml" or webpage.is_xml(text)
@@ -428,13 +434,15 @@ def _unused_word(text: str) -> str:
 
 
 def _tex(math: Element) -> str | None:
-    """The formula's TeX between dollar signs, if the page has it."""
+    """The formula's TeX between dollar signs: the page's own, or made from the MathML."""
+    tex = None
     for element in math.elements():
         if element.tag == "annotation" and "tex" in element.attrs.get("encoding", "").lower():
             tex = " ".join(element.text().split())
-            mark = "$$" if math.attrs.get("display") == "block" else "$"
-            return f"{mark}{tex}{mark}" if tex else None
-    return None
+            break
+    tex = tex or to_tex(math)
+    mark = "$$" if math.attrs.get("display") == "block" else "$"
+    return f"{mark}{tex}{mark}" if tex else None
 
 
 class ImageSource(ABC):

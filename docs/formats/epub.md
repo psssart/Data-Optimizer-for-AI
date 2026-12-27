@@ -74,8 +74,8 @@ EPUB readers are not used: they differ in what they take for content. Different 
 
 | Engine | How | What differs |
 |---|---|---|
-| [Docling](../engines/docling.md#epub-books) | Its HTML backend; no models. | MathML without TeX becomes its characters (a fraction 2/15 is `215`). |
-| [MinerU](../engines/mineru.md#epub-books) | Its HTML reader; no models. | MathML becomes LaTeX. The numbers and coverage checks compare it with the formula's characters, so a book full of fractions and matrices can fail them without a loss. |
+| [Docling](../engines/docling.md#epub-books) | Its HTML backend; no models. | MathML becomes [LaTeX](html.md#the-cleaned-copy) made by the adapter. |
+| [MinerU](../engines/mineru.md#epub-books) | Its HTML reader; no models. | MathML becomes LaTeX by MinerU's own rules. |
 
 ## Results on real books (2026-12-27)
 
@@ -85,8 +85,9 @@ fonts (1) and a mathematics book (94). On the 11th Gen Intel(R) Core(TM) i7-1170
 book took 1 to 12 s with Docling and MinerU, 24 s for the mathematics book with MinerU, start
 included.
 
-All checks passed, except for MinerU on the mathematics book: 96.5 % of the text and half of the
-numbers were found, for the reason in the table above.
+All checks passed, with one exception: MinerU on the mathematics book got a warning for 2 of 3,971
+numbers, a false alarm (`{825,826}`, a set of two numbers, reads like 825826). All 2,240 compared
+formulas of that book, which has only MathML, match its text with both engines.
 
 ## Warnings
 
