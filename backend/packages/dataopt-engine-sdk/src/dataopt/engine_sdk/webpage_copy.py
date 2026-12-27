@@ -18,10 +18,11 @@ import shutil
 import tempfile
 import textwrap
 import unicodedata
+from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
@@ -79,6 +80,7 @@ class ImageProblem(StrEnum):
     MISSING = "missing"
     UNSUPPORTED = "unsupported"
     TOO_LARGE = "too_large"
+    PROTECTED = "protected"
 
 
 _PROBLEM_TEXT = {
@@ -87,7 +89,21 @@ _PROBLEM_TEXT = {
     ImageProblem.MISSING: ("images_not_found", "not found next to the page"),
     ImageProblem.UNSUPPORTED: ("images_unsupported", "in a format that can't be read"),
     ImageProblem.TOO_LARGE: ("images_too_large", "too large"),
+    ImageProblem.PROTECTED: ("images_protected", "copy-protected"),
 }
+
+
+def image_warnings(problems: Counter[ImageProblem], source: str = "page") -> list[EngineWarning]:
+    """A warning per reason for the images that are not in the copy of a ``page`` or ``book``."""
+    found = []
+    for problem in ImageProblem:
+        if count := problems[problem]:
+            code, reason = _PROBLEM_TEXT[problem]
+            if source == "book" and problem is ImageProblem.MISSING:
+                reason = "not found in the book"
+            images = "1 image is" if count == 1 else f"{count} images are"
+            found.append(EngineWarning(code=code, message=f"{images} left out: {reason}."))
+    return found
 
 
 MarkedCode = Literal["in_items", "all"]
@@ -98,10 +114,20 @@ MarkedCode = Literal["in_items", "all"]
 class CleanedCopy:
     path: Path
     has_text: bool
-    warnings: list[EngineWarning]
-    """Images that are not in the copy, a warning per reason."""
-    images_left_out: int = 0
-    marks: Marks = field(default_factory=lambda: Marks("", {}, {}))
+    has_images: bool
+    """It has images, or places where one was left out."""
+    problems: Counter[ImageProblem]
+    """Images that are not in the copy."""
+    marks: Marks
+
+    @property
+    def warnings(self) -> list[EngineWarning]:
+        """Images that are not in the copy, a warning per reason."""
+        return image_warnings(self.problems)
+
+    @property
+    def images_left_out(self) -> int:
+        return self.problems.total()
 
 
 @dataclass(frozen=True)
@@ -194,10 +220,29 @@ def cleaned_copy(
     xml = source.suffix.lower() == ".xhtml" or webpage.is_xml(text)
     root = webpage.parse(text, xml=xml)
     webpage.mark_left_out(root)
+    found = PageImages(source.parent, root, remote_links=remote_links) if images else None
+    with written_copy(root, workdir, found, marks=marks, word=_unused_word(text)) as copy:
+        yield copy
+
+
+@contextmanager
+def written_copy(
+    root: Element,
+    workdir: Path,
+    images: ImageSource | None,
+    *,
+    marks: MarkedCode | None,
+    word: str | None = None,
+    local_links: bool = True,
+) -> Iterator[CleanedCopy]:
+    """The copy of a tree whose left out parts are marked, for ``cleaned_copy`` and a book's
+    sections. ``word`` starts the marks (by default one that is not in the text).
+    ``local_links``: keep the address of links to other files."""
     writer = _Writer(
-        PageImages(source.parent, root, remote_links=remote_links) if images else None,
-        Marks(_unused_word(text), {}, {}) if marks else None,
+        images,
+        Marks(word or _unused_word(root.text()), {}, {}) if marks else None,
         mark_all_code=marks == "all",
+        local_links=local_links,
     )
     markup = writer.page(root)
     has_text = any(block.text.strip() for block in webpage.read_blocks(root))
@@ -208,8 +253,8 @@ def cleaned_copy(
         yield CleanedCopy(
             path,
             has_text,
-            writer.warnings(),
-            writer.images_left_out,
+            writer.has_images,
+            images.problems if images else Counter(),
             writer.marks or Marks("", {}, {}),
         )
     finally:
@@ -218,11 +263,18 @@ def cleaned_copy(
 
 class _Writer:
     def __init__(
-        self, images: PageImages | None, marks: Marks | None, *, mark_all_code: bool
+        self,
+        images: ImageSource | None,
+        marks: Marks | None,
+        *,
+        mark_all_code: bool,
+        local_links: bool,
     ) -> None:
         self._images = images
         self._mark_all_code = mark_all_code
+        self._local_links = local_links
         self.marks = marks
+        self.has_images = False
         self._parts: list[str] = []
 
     def page(self, root: Element) -> str:
@@ -232,21 +284,6 @@ class _Writer:
         self._children(root, in_layout=False, in_item=False)
         self._parts.append("</body></html>\n")
         return "".join(self._parts)
-
-    @property
-    def images_left_out(self) -> int:
-        return self._images.problems.total() if self._images else 0
-
-    def warnings(self) -> list[EngineWarning]:
-        if self._images is None:
-            return []
-        found = []
-        for problem in ImageProblem:
-            if count := self._images.problems[problem]:
-                code, reason = _PROBLEM_TEXT[problem]
-                images = "1 image is" if count == 1 else f"{count} images are"
-                found.append(EngineWarning(code=code, message=f"{images} left out: {reason}."))
-        return found
 
     def _children(self, element: Element, *, in_layout: bool, in_item: bool) -> None:
         """``in_layout``: the innermost table around only arranges the page.
@@ -320,13 +357,15 @@ class _Writer:
         kept = {k: v for k, v in element.attrs.items() if k in _KEPT_ATTRIBUTES}
         if language := _language(element):
             kept["class"] = language
-        if kept.get("href", "").lstrip().startswith("#"):
-            del kept["href"]  # its target is not in the Markdown
+        address = kept.get("href", "").strip()
+        if address.startswith("#") or not (self._local_links or _is_absolute(address)):
+            kept.pop("href", None)  # its target is not in the Markdown
         elif "href" in kept:
             kept["href"] = readable_address(kept["href"])
         if element.tag == "input" and kept.get("type", "").lower() in ("hidden", "password"):
             kept.pop("value", None)
         if element.tag == "img" and self._images is not None:
+            self.has_images = True
             source = self._images.source(element)
             if source is not None:
                 kept["src"] = source
@@ -398,12 +437,11 @@ def _tex(math: Element) -> str | None:
     return None
 
 
-class PageImages:
-    """Finds what an ``<img>`` may show: embedded data, or a file in the page's folder."""
+class ImageSource(ABC):
+    """Finds what an ``<img>`` may show: embedded data, or a file that comes with the page."""
 
-    def __init__(self, folder: Path, root: Element, *, remote_links: bool = False) -> None:
+    def __init__(self, root: Element, *, remote_links: bool = False) -> None:
         self._remote_links = remote_links
-        self._folder = folder.resolve()
         self._remote_base = any(
             _is_remote(e.attrs.get("href", "")) for e in root.elements() if e.tag == "base"
         )
@@ -434,24 +472,43 @@ class PageImages:
             return None
         return found
 
+    @abstractmethod
+    def _read(self, address: str) -> bytes | ImageProblem:
+        """The file at a relative address, if it may be shown and ``_fits``."""
+
+    def _fits(self, size: int) -> bool:
+        return size <= MAX_IMAGE_BYTES and self._total + size <= MAX_TOTAL_BYTES
+
     def _embed(self, address: str) -> str | ImageProblem:
+        data = self._read(address)
+        if isinstance(data, ImageProblem):
+            return data
+        media_type = _media_type(data)
+        if media_type is None:
+            return ImageProblem.UNSUPPORTED
+        self._total += len(data)
+        return f"data:{media_type};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+class PageImages(ImageSource):
+    """The images of an HTML page: files in its folder or below."""
+
+    def __init__(self, folder: Path, root: Element, *, remote_links: bool = False) -> None:
+        super().__init__(root, remote_links=remote_links)
+        self._folder = folder.resolve()
+
+    def _read(self, address: str) -> bytes | ImageProblem:
         path = self._local_path(address)
         if isinstance(path, ImageProblem):
             return path
         try:
             if not path.is_file():
                 return ImageProblem.MISSING
-            size = path.stat().st_size
-            if size > MAX_IMAGE_BYTES or self._total + size > MAX_TOTAL_BYTES:
+            if not self._fits(path.stat().st_size):
                 return ImageProblem.TOO_LARGE
-            data = path.read_bytes()
+            return path.read_bytes()
         except OSError:
             return ImageProblem.MISSING
-        media_type = _media_type(data)
-        if media_type is None:
-            return ImageProblem.UNSUPPORTED
-        self._total += len(data)
-        return f"data:{media_type};base64,{base64.b64encode(data).decode('ascii')}"
 
     def _local_path(self, address: str) -> Path | ImageProblem:
         """The file a relative address names, if it is in the page's folder. The address is
@@ -473,6 +530,11 @@ def _scheme(address: str) -> str:
         return urlsplit(address).scheme
     except ValueError:
         return ""
+
+
+def _is_absolute(address: str) -> bool:
+    """It names its own scheme or host (the web, ``mailto:``), not a file near the page."""
+    return address.startswith("//") or bool(_scheme(address))
 
 
 def _is_remote(address: str) -> bool:

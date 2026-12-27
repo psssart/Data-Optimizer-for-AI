@@ -5,8 +5,8 @@ previewable. The book is read with `dataopt.engine_sdk.book`, which uses the sta
 and lives in the SDK because engines can't import the core. Nothing is extracted to disk or fetched,
 and the source file is never changed.
 
-Only the Fake engine reads books so far; with Docling, MinerU or Marker a book fails with
-`unsupported_format`.
+Docling and MinerU read books, from a [cleaned copy](#the-cleaned-copy) of each section. Marker does
+not yet: with it a book fails with `unsupported_format`.
 
 ## Reading a book
 
@@ -52,6 +52,42 @@ Left out and counted, in non-whitespace characters (`DocumentProperties.book`, s
 
 A contents page that is not marked as one is text.
 
+## The cleaned copy
+
+Engines don't get the book but, one section after the other, the
+[cleaned copy](html.md#the-cleaned-copy) web pages get (`dataopt.engine_sdk.book_copy`). Their own
+EPUB readers are not used: they differ in what they take for content. Different from a web page:
+
+- **Images** are read from the book. `images_not_found` and the other image warnings count over the
+  whole book; `images_protected` are encrypted ones. SVG pictures are not read
+  (`images_unsupported`).
+- **Covers:** an SVG drawing without text that only shows pictures becomes those pictures.
+- **Links** to other places in the book lose their address, as the Markdown has no targets for them.
+- **Joining:** `convert_book` joins the sections' Markdown with a blank line and gives blocks,
+  pictures and warnings the section's number as their page. Picture files are named after the
+  section, and two sections writing the same file is an error.
+- Sections without text and images (contents pages) and unreadable ones are not given to the engine.
+- An engine error in a section fails the book and names the section, so a fallback engine can take
+  over.
+
+## Engines
+
+| Engine | How | What differs |
+|---|---|---|
+| [Docling](../engines/docling.md#epub-books) | Its HTML backend; no models. | MathML without TeX becomes its characters (a fraction 2/15 is `215`). |
+| [MinerU](../engines/mineru.md#epub-books) | Its HTML reader; no models. | MathML becomes LaTeX. The numbers and coverage checks compare it with the formula's characters, so a book full of fractions and matrices can fail them without a loss. |
+
+## Results on real books (2026-12-27)
+
+Docling 2.156.0 and MinerU 4.3.0 on two Project Gutenberg novels (8 and 28 sections) and three of the
+IDPF's EPUB 3 samples: a technical book with 102 listings (22), a poem with endnotes and obfuscated
+fonts (1) and a mathematics book (94). On the 11th Gen Intel(R) Core(TM) i7-11700KF, CPU only, a
+book took 1 to 12 s with Docling and MinerU, 24 s for the mathematics book with MinerU, start
+included.
+
+All checks passed, except for MinerU on the mathematics book: 96.5 % of the text and half of the
+numbers were found, for the reason in the table above.
+
 ## Warnings
 
 | Code | When |
@@ -64,4 +100,6 @@ A contents page that is not marked as one is text.
 ## Tests
 
 `dataopt-engine-sdk/tests/test_book.py` (package, protection, what is left out) and
-`dataopt-core/tests/test_epub_inspection.py`. `dataopt.engine_sdk.testing_book` builds small books.
+`dataopt-core/tests/test_epub_inspection.py`; the copy and the joining:
+`dataopt-engine-sdk/tests/test_book_copy.py`; real conversions in the engines' conversion tests.
+`dataopt.engine_sdk.testing_book` builds small books.

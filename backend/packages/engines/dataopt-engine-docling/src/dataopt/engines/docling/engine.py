@@ -35,6 +35,9 @@ HTML pages go through Docling's HTML backend, from the SDK's cleaned copy
 rule, which drops everything before the first heading, is off. The page is one page, and
 nothing is fetched. Docling can't read MathML and joins the lines of code in list
 items, so the copy has marks for those, which the adapter replaces with the content.
+
+EPUB books go the same way, one section after the other (``dataopt.engine_sdk.book_copy``): a
+section's number is the page. Docling's own EPUB backend is not used.
 """
 
 from __future__ import annotations
@@ -75,8 +78,9 @@ from dataopt.engine_sdk import (
     models_dir,
     source_format_of,
 )
+from dataopt.engine_sdk.book_copy import convert_book
 from dataopt.engine_sdk.hardware import gpu_unused_message
-from dataopt.engine_sdk.webpage_copy import cleaned_copy, readable_links
+from dataopt.engine_sdk.webpage_copy import CleanedCopy, cleaned_copy, readable_links
 from dataopt.engines.docling.options import DoclingSettings, InvalidOptions, resolve_settings
 
 if TYPE_CHECKING:
@@ -98,7 +102,7 @@ IMAGE_PLACEHOLDER = "<!-- image -->"
 PICTURE_SCALE = 2.0
 """Pictures are rendered at 144 dpi (72 dpi times this)."""
 PICTURE_DIR = "images"
-FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html", "epub")
 
 # Checked against the model cards (README front matter) of the downloaded models and
 # rapidocr's MODEL_LICENSES.md, for Docling 2.156.0.
@@ -257,6 +261,17 @@ class DoclingEngine(ConversionEngine):
             return self._convert_xlsx(request, settings, context)
         if source_format == "html":
             return self._convert_html(request, settings, context)
+        if source_format == "epub":
+            return convert_book(
+                request,
+                context,
+                lambda section, number: self._convert_copy(
+                    section, request, settings, context, f"section-{number}-"
+                ),
+                engine_id=ENGINE_ID,
+                engine_version=_docling_version(),
+                marks="in_items",
+            )
         if source_format != "pdf":
             raise EngineError(
                 ErrorCode.UNSUPPORTED_FORMAT, f"Docling cannot read {source_format} files here."
@@ -439,32 +454,45 @@ class DoclingEngine(ConversionEngine):
     def _convert_html(
         self, request: ConvertRequest, settings: DoclingSettings, context: ConversionContext
     ) -> ConvertedDocument:
-        from docling.datamodel.base_models import DocumentStream
-
         context.raise_if_cancelled()
         context.report_progress(0, None, "reading the page")
-        images = request.options.images
         try:
             with cleaned_copy(
                 request.input_path,
                 request.workdir,
-                images=images is not ImageMode.OFF,
+                images=request.options.images is not ImageMode.OFF,
                 marks="in_items",
             ) as page:
-                # As a stream: given a path, Docling makes relative links absolute paths of
-                # this computer.
-                stream = DocumentStream(name="page.html", stream=BytesIO(page.path.read_bytes()))
-                result = self._office_converter("html").convert(stream, raises_on_error=False)
+                document = self._convert_copy(page, request, settings, context)
         except OSError as exc:
             raise EngineError(
                 ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable page: {exc}"
             ) from exc
-        except Exception as exc:
-            raise _engine_error(exc, has_password=False, kind="page") from exc
-        context.raise_if_cancelled()
         warnings = list(page.warnings)
         if not page.has_text:
             warnings.append(EngineWarning(code="empty_document", message="Page has no text."))
+        return document.model_copy(update={"warnings": [*warnings, *document.warnings]})
+
+    def _convert_copy(
+        self,
+        page: CleanedCopy,
+        request: ConvertRequest,
+        settings: DoclingSettings,
+        context: ConversionContext,
+        picture_prefix: str = "",
+    ) -> ConvertedDocument:
+        """A cleaned copy as one page. ``picture_prefix`` starts the names of its pictures."""
+        from docling.datamodel.base_models import DocumentStream
+
+        try:
+            # As a stream: given a path, Docling makes relative links absolute paths of
+            # this computer.
+            stream = DocumentStream(name="page.html", stream=BytesIO(page.path.read_bytes()))
+            result = self._office_converter("html").convert(stream, raises_on_error=False)
+        except Exception as exc:
+            raise _engine_error(exc, has_password=False, kind="page") from exc
+        context.raise_if_cancelled()
+        warnings: list[EngineWarning] = []
         effective = {
             "profile": settings.profile,
             "backend": "docling HTML backend (no models, no OCR)",
@@ -472,7 +500,7 @@ class DoclingEngine(ConversionEngine):
         }
         document = _to_document(
             result,
-            images,
+            request.options.images,
             request.workdir,
             warnings,
             context,
@@ -480,6 +508,7 @@ class DoclingEngine(ConversionEngine):
             "",
             whole_document=True,
             known_missing=page.images_left_out,
+            picture_prefix=picture_prefix,
         )
         warnings += page.marks.missing_from(document.markdown)
         blocks = [
@@ -738,6 +767,7 @@ def _to_document(
     markdown_layers: frozenset[ContentLayer] | None = None,
     whole_document: bool = False,
     known_missing: int = 0,
+    picture_prefix: str = "",
 ) -> ConvertedDocument:
     """``markdown_layers``: Docling's content layers in the Markdown, by default only the
     body. The blocks have page headers and footers (furniture) too.
@@ -745,7 +775,8 @@ def _to_document(
     ``whole_document``: the source has no pages (a Word document). Everything is on page
     1, and footnotes and endnotes, which Docling counts as furniture, end the Markdown.
 
-    ``known_missing``: pictures already reported as missing.
+    ``known_missing``: pictures already reported as missing. ``picture_prefix``: starts
+    the names of the picture files, when the file is converted in parts.
     """
     from docling_core.types.doc import ContentLayer
 
@@ -780,7 +811,9 @@ def _to_document(
     document = result.document
     default_page = 1 if whole_document else None
     assets = (
-        _save_pictures(document, workdir, warnings, layers, default_page, known_missing)
+        _save_pictures(
+            document, workdir, warnings, layers, default_page, known_missing, picture_prefix
+        )
         if images is ImageMode.FILES
         else {}
     )
@@ -823,6 +856,7 @@ def _save_pictures(
     layers: frozenset[ContentLayer],
     default_page: int | None = None,
     known_missing: int = 0,
+    picture_prefix: str = "",
 ) -> dict[str, Asset]:
     """Save each body picture as a PNG and point the document at it, by picture ref.
 
@@ -842,7 +876,7 @@ def _save_pictures(
         if image is None or item.image is None:
             missing[page] += 1
             continue
-        relative = f"{PICTURE_DIR}/picture-{len(assets) + 1}.png"
+        relative = f"{PICTURE_DIR}/{picture_prefix}picture-{len(assets) + 1}.png"
         target = workdir / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         image.save(target, format="PNG")

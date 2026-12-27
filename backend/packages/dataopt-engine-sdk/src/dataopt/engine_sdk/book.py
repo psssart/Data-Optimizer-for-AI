@@ -198,6 +198,10 @@ class Book:
         except _READ_ERRORS as exc:
             raise BookError(f"{name} is damaged ({exc})") from exc
 
+    def size(self, name: str) -> int:
+        """Bytes of a file of the book (``resolve`` gives its name)."""
+        return self._zip.NameToInfo[name].file_size
+
     def resolve(self, address: str, base: str = "") -> str | None:
         """The name in the archive of a file that ``base`` (a file of the book) refers to, or
         ``None`` when the book has no such file. Never a place outside the book."""
@@ -385,6 +389,7 @@ class Book:
 
     def _page(self, path: str) -> SectionPage:
         root, decoded = self._parse(path)
+        _unwrap_drawn_images(root)
         if (path in self._contents_paths or "toc" in _types(root)) and _is_contents(root):
             root.children = [Element("div", {"epub:type": "toc"}, root.children)]
         notes = _note_targets(root)
@@ -436,6 +441,23 @@ def _note_targets(root: Element) -> frozenset[str]:
         and ("noteref" in _types(element) or webpage.role_of(element) == "doc-noteref")
         and (fragment := element.attrs.get("href", "").partition("#")[2])
     )
+
+
+def _unwrap_drawn_images(root: Element) -> None:
+    """Make an SVG that only shows pictures plain images. Books draw their covers so, to fill
+    the page, and engines don't look into it."""
+    for parent in (root, *root.elements()):
+        for index, child in enumerate(parent.children):
+            if not isinstance(child, Element) or child.tag != "svg" or _text_chars(child)[0]:
+                continue
+            addresses = [
+                e.attrs.get("xlink:href") or e.attrs.get("href")
+                for e in child.elements()
+                if e.tag == "image"
+            ]
+            pictures: list[Element | str] = [Element("img", {"src": a}) for a in addresses if a]
+            if pictures:
+                parent.children[index] = Element("div", children=pictures)
 
 
 def _types(element: Element) -> frozenset[str]:

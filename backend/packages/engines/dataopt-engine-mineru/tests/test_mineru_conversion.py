@@ -11,6 +11,7 @@ Run them in an engine environment with pytest installed, e.g. after
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 from pathlib import Path
@@ -31,6 +32,7 @@ from dataopt.engine_sdk import (
     PageRange,
     image_links,
 )
+from dataopt.engine_sdk.testing_book import Chapter, build_epub
 
 pytest.importorskip("mineru")
 MODELS = os.environ.get("DATAOPT_MINERU_TEST_MODELS")
@@ -441,3 +443,62 @@ def test_web_page_keeps_its_content_only(engine: MinerUEngine, tmp_path: Path) -
     assert [w.code for w in document.warnings] == ["images_outside_folder"]
     # The cleaned copy is gone: only the picture stays.
     assert [p.name for p in workdir.iterdir()] == ["images"]
+
+
+def _png(width: int) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, 40), "red").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _book(path: Path) -> Path:
+    """A cover, a contents page, two chapters with a picture each, code, a formula, a note."""
+    chapters: list[Chapter | str] = [
+        '<svg viewBox="0 0 9 9"><image href="one.png"/></svg>',
+        Chapter(
+            '<nav epub:type="toc"><a href="a.xhtml">List of chapters</a></nav>',
+            name="nav.xhtml",
+            properties="nav",
+        ),
+        """<h1>Chapter One</h1><p>It began<a epub:type="noteref" href="#n">1</a>, as
+        <a href="b.xhtml">later</a> told.</p><img src="one.png" alt=""/>
+        <ol><li><p>Run</p><pre><code class="language-sh">make a
+  make b</code></pre></li></ol>
+        <aside epub:type="footnote" id="n" hidden="">The hidden note.</aside>""",
+        """<h2>Chapter Two</h2><table><tr><th>Year</th><th>Units</th></tr><tr><td>2025</td>
+        <td>1024</td></tr></table><p>So <math><semantics><mi>b</mi><annotation
+        encoding="application/x-tex">b_1</annotation></semantics></math> holds.</p>
+        <img src="two.png" alt=""/>""",
+    ]
+    path.write_bytes(
+        build_epub(chapters, files={"OEBPS/one.png": _png(40), "OEBPS/two.png": _png(80)})
+    )
+    return path
+
+
+def test_book_is_converted_section_by_section(engine: MinerUEngine, tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    request = ConvertRequest(
+        input_path=_book(tmp_path / "book.epub"),
+        workdir=workdir,
+        options=ConvertOptions.model_validate({"device": "cpu"}),
+        source_format="epub",
+    )
+    document = engine.convert(request, ConversionContext(workdir=workdir))
+    markdown = document.markdown
+    order = ["# Chapter One", "It began", "make a\n", "The hidden note.", "## Chapter Two", "1024"]
+    positions = [markdown.index(text) for text in [*order, "$b_1$"]]
+    assert positions == sorted(positions), markdown
+    for text in ("List of chapters", "b.xhtml", "<a id", "dataoptmark", str(tmp_path)):
+        assert text not in markdown
+    assert document.page_count == 4 and document.warnings == []
+    assert {b.page for b in document.blocks} == {1, 3, 4}
+    assert next(b.page for b in document.blocks if "Chapter Two" in b.text) == 4
+    # Each section keeps its own pictures.
+    assert [a.page for a in document.assets] == [1, 3, 4]
+    written = [(workdir / a.path).read_bytes() for a in document.assets]
+    assert written[0] == written[1] != written[2]
+    assert all(a.path in markdown for a in document.assets)

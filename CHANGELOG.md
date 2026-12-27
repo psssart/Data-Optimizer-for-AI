@@ -9,6 +9,10 @@ tagged version as the release notes.
 
 ### Added
 
+- **EPUB (`.epub`) input**, read by Docling and MinerU. Books are converted section by section in
+  reading order, with their notes and images. The table of contents, printed page numbers and hidden
+  text are left out, and the report tells how much. Copy-protected books are refused; sections that
+  are missing or damaged get a warning that names them.
 - **HTML (`.html`, `.htm`, `.xhtml`) input**, read by all three engines. They get a cleaned copy of the
   page: menus, sidebars, page headers and footers and hidden text are left out, and the report
   tells how much. Images in the page or in its folder are kept; nothing is downloaded. Hidden text,

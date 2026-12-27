@@ -48,6 +48,9 @@ HTML pages: MinerU reads HTML with its own reader, without models, from the SDK'
 copy (``dataopt.engine_sdk.webpage_copy``). What is content is decided there, so the adapter
 hooks MinerU's own choice of the main part, which would drop more. The page is one page, and
 MinerU never fetches. This hook is required too.
+
+EPUB books go the same way, one section after the other (``dataopt.engine_sdk.book_copy``): a
+section's number is the page. MinerU's own EPUB reader is not used.
 """
 
 from __future__ import annotations
@@ -93,10 +96,11 @@ from dataopt.engine_sdk import (
     replace_image_links,
     source_format_of,
 )
+from dataopt.engine_sdk.book_copy import convert_book
 from dataopt.engine_sdk.hardware import gpu_unused_message
 from dataopt.engine_sdk.models import RESERVED_WORKDIR_NAMES
 from dataopt.engine_sdk.numfmt import display_cell
-from dataopt.engine_sdk.webpage_copy import cleaned_copy
+from dataopt.engine_sdk.webpage_copy import CleanedCopy, cleaned_copy
 from dataopt.engines.mineru.options import (
     GPU_DEVICES,
     Device,
@@ -115,7 +119,7 @@ PREPARED_MARKER = ".dataopt-prepared.json"
 MINERU_HOME_DIR = "mineru-home"
 ONNX_MODELS = "MinerU-4_models_onnx"
 TORCH_MODELS = "MinerU-4_models_torch"
-FORMATS = ("pdf", "pptx", "docx", "xlsx", "html")
+FORMATS = ("pdf", "pptx", "docx", "xlsx", "html", "epub")
 
 # MinerU's license is Apache-2.0 with additional terms (see LICENSE.md in the MinerU
 # repository); model licenses are from the model cards of the downloaded repositories.
@@ -315,6 +319,16 @@ class MinerUEngine(ConversionEngine):
             return _convert_workbook(request, settings, warnings, context)
         if source_format == "html":
             return _convert_page(request, settings, warnings, context)
+        if source_format == "epub":
+            document = convert_book(
+                request,
+                context,
+                lambda section, number: _convert_copy(section, request, settings, context, number),
+                engine_id=ENGINE_ID,
+                engine_version=mineru_version,
+                remote_links=request.options.images is ImageMode.FILES,
+            )
+            return document.model_copy(update={"warnings": [*warnings, *document.warnings]})
         problem = _backend_models_problem()
         if problem is not None:
             raise EngineError(ErrorCode.ENGINE_UNAVAILABLE, problem)
@@ -469,36 +483,44 @@ def _convert_page(
     context: ConversionContext,
 ) -> ConvertedDocument:
     """The cleaned copy of an HTML page through MinerU's own reader, all of it as content."""
-    from mineru.parser import MinerUParser
-
     context.raise_if_cancelled()
     context.report_progress(0, None, "reading the page")
-    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
     try:
-        with (
-            cleaned_copy(
-                request.input_path,
-                request.workdir,
-                images=request.options.images is not ImageMode.OFF,
-                remote_links=request.options.images is ImageMode.FILES,
-            ) as page,
-            _log_to(context),
-            _whole_page_hook(),
-        ):
-            middle = _parse(parser, request.model_copy(update={"input_path": page.path}), "")
+        with cleaned_copy(
+            request.input_path,
+            request.workdir,
+            images=request.options.images is not ImageMode.OFF,
+            remote_links=request.options.images is ImageMode.FILES,
+        ) as page:
+            document = _convert_copy(page, request, settings, context)
     except OSError as exc:
         raise EngineError(ErrorCode.UNSUPPORTED_DOCUMENT, f"Not a readable page: {exc}") from exc
+    return document.model_copy(update={"warnings": [*warnings, *page.warnings, *document.warnings]})
+
+
+def _convert_copy(
+    page: CleanedCopy,
+    request: ConvertRequest,
+    settings: MinerUSettings,
+    context: ConversionContext,
+    number: int = 1,
+) -> ConvertedDocument:
+    """A cleaned copy as one page with this number, which MinerU names its pictures after."""
+    from mineru.parser import MinerUParser
+
+    parser = MinerUParser(tier=settings.tier, parse_mode=settings.parse_mode, image_analysis=False)
+    with _log_to(context), _whole_page_hook():
+        middle = _parse(parser, request.model_copy(update={"input_path": page.path}), "")
     context.raise_if_cancelled()
-    warnings += page.warnings
     middle = _without_anchors(_one_page(middle))
+    pages = [p.model_copy(update={"page_idx": number - 1}) for p in middle.pages]
+    middle = middle.model_copy(update={"pages": pages})
     effective = {
         "profile": settings.profile.value,
         "backend": "MinerU HTML reader (no models, no OCR)",
         "cleaned_copy": True,
     }
-    return _to_document(
-        middle, request, warnings, context, effective, {}, frozenset(), unit="document"
-    )
+    return _to_document(middle, request, [], context, effective, {}, frozenset(), unit="document")
 
 
 def _without_anchors(middle: MiddleJson) -> MiddleJson:
