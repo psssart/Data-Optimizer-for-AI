@@ -157,7 +157,7 @@ EPUB = SourceFormat(
     extensions=(".epub",),
     media_type="application/epub+zip",
     unit=PageUnit.SECTION,
-    previewable=False,
+    previewable=True,
     inspect=inspect_epub,
 )
 

@@ -21,6 +21,8 @@ tagged version as the release notes.
   tells how much. Images in the page or in its folder are kept; nothing is downloaded. Hidden text,
   an uncertain character encoding, pages a script may build and images left out get warnings.
   Marker draws the copy into a PDF first and refuses pages over 250 drawn pages (`max_pages`).
+- Preview shows books next to their Markdown, one section at a time, in the same locked-down frame as
+  web pages. The section follows the Markdown.
 - Preview shows web pages next to their Markdown, in a frame without scripts, links or network
   access, or as their HTML source. Images in the page or its folder are shown.
 - **Excel (`.xlsx`, `.xlsm`) input**, read by all three engines. Each sheet becomes a page of the

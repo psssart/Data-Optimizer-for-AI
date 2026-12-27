@@ -1,7 +1,7 @@
 # EPUB books (`.epub`)
 
-Inspector: `dataopt.core.epub_inspection`. Registered as `epub`, name `EPUB`, unit `section`, not
-previewable. The book is read with `dataopt.engine_sdk.book`, which uses the standard library only
+Inspector: `dataopt.core.epub_inspection`. Registered as `epub`, name `EPUB`, unit `section`,
+previewable (see [Preview](#preview)). The book is read with `dataopt.engine_sdk.book`, which uses the standard library only
 and lives in the SDK because engines can't import the core. Nothing is extracted to disk or fetched,
 and the source file is never changed.
 
@@ -78,6 +78,20 @@ EPUB readers are not used: they differ in what they take for content. Different 
 | [MinerU](../engines/mineru.md#epub-books) | Its HTML reader; no models. | MathML becomes LaTeX by MinerU's own rules. |
 | [Marker](../engines/marker.md#epub-books) | The sections drawn into one PDF, which Marker's PDF pipeline reads. | Refuses books over 250 drawn pages (`max_pages`); links lose their address, nested lists their levels; needs Pango; slower. |
 
+## Preview
+
+The Preview screen shows the book one section at a time (`BookView`), picked from a list or with the
+arrows, and synced with the Markdown. `GET /results/source/sections` lists the sections with their
+first heading (`dataopt.core.epub_preview`), `GET /results/source/section` gives one, made safe by the
+rules of [web pages](html.md#preview) and shown in the same locked-down frame, or as its source.
+
+- It is the section as in the book: contents pages, navigation and hidden text are there too. Hidden
+  notes are shown, as the conversion reads them.
+- Linked stylesheets are not applied, so a section looks plainer than in a reading system.
+- Images follow the rules of the [cleaned copy](#the-cleaned-copy); the others are counted.
+- A section is loaded when it is shown, and the last 8 are kept.
+- A section that can't be read is in the list and says why.
+
 ## Results on real books (2026-12-27)
 
 Docling 2.156.0 and MinerU 4.3.0 on two Project Gutenberg novels (8 and 28 sections) and three of the
@@ -106,5 +120,6 @@ refused *Moby Dick* and the mathematics book as over 250 pages. *Pride and Preju
 
 `dataopt-engine-sdk/tests/test_book.py` (package, protection, what is left out) and
 `dataopt-core/tests/test_epub_inspection.py`; the copy and the joining:
-`dataopt-engine-sdk/tests/test_book_copy.py`; real conversions in the engines' conversion tests.
+`dataopt-engine-sdk/tests/test_book_copy.py`; the preview:
+`dataopt-core/tests/test_epub_preview.py`; real conversions in the engines' conversion tests.
 `dataopt.engine_sdk.testing_book` builds small books.

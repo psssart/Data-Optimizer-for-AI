@@ -75,6 +75,7 @@ describe("source formats", () => {
     expect(sourceViewer("xlsx", FORMATS)).toBe("xlsx");
     expect(sourceViewer("xlsx", [{ ...FORMATS[3]!, previewable: false }])).toBeNull();
     expect(sourceViewer("html", FORMATS)).toBe("html");
+    expect(sourceViewer("epub", FORMATS)).toBe("epub");
     expect(sourceViewer(null, FORMATS)).toBe("pdf");
   });
 });

@@ -48,6 +48,6 @@ export const FORMATS: FormatInfo[] = [
     extensions: [".epub"],
     media_type: "application/epub+zip",
     unit: "section",
-    previewable: false,
+    previewable: true,
   },
 ];

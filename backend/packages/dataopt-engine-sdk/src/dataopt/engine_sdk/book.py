@@ -106,6 +106,8 @@ class SectionPage:
     encoding_certain: bool
     left_out: dict[LeftOut, int]
     """Non-whitespace characters that are not content, by reason."""
+    text: str
+    """The file as written, decoded."""
 
 
 @dataclass
@@ -399,7 +401,7 @@ class Book:
             return _judge(element, notes)
 
         left_out = webpage.mark_left_out(root, judge)
-        return SectionPage(root, decoded.encoding, decoded.certain, left_out)
+        return SectionPage(root, decoded.encoding, decoded.certain, left_out, decoded.text)
 
 
 # --- what is not content -----------------------------------------------------------

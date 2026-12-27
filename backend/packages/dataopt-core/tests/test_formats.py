@@ -49,7 +49,7 @@ def test_registry_is_consistent() -> None:
     assert HTML.unit is PageUnit.DOCUMENT
     assert HTML.previewable
     assert EPUB.unit is PageUnit.SECTION
-    assert not EPUB.previewable
+    assert EPUB.previewable
 
 
 def test_only_a_whole_document_unit_is_not_numbered() -> None:

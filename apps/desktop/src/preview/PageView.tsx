@@ -5,13 +5,13 @@ import { cn } from "@/lib/utils";
 import { ModeSwitch, type ViewMode } from "./ModeSwitch";
 
 /**
- * An HTML page, laid out or as its source text.
+ * An HTML page, or a section of a book, laid out or as its source text.
  *
  * Laid out, it is in a frame without any permission: `sandbox=""` runs no script, submits no
  * form and opens nothing, and its origin is not the app's. The backend has already taken out
  * scripts and addresses and given the page a policy that loads nothing (`page_preview`), so
  * each of the two holds without the other. The source is the file as written, shown as text
- * only. The page is one unit: it has no page to follow.
+ * only. It has no pages to follow: `BookView` switches between sections.
  */
 export function PageView({
   page,
